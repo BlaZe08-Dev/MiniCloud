@@ -10,6 +10,15 @@ if ! flock -n 9; then echo "another gate run is in progress; waiting for it"; fl
 : > "$LOG"
 fail=0
 
+# ADR-0009: refuse to run any step on the wrong Go, so a mismatch is not reported as regressions.
+if ! go_check=$(scripts/check-go-version.sh 2>&1); then
+  echo "$go_check" | tee -a "$LOG"
+  echo "GATE FAILED (wrong Go version)" | tee -a "$LOG"
+  exit 1
+fi
+echo "$go_check" | tee -a "$LOG"
+export GOTOOLCHAIN=local
+
 step() {
   echo "== $*" >> "$LOG"
   if "$@" >> "$LOG" 2>&1; then echo "ok:     $*"; else echo "FAILED: $*"; fail=1; fi
