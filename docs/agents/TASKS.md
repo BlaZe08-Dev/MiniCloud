@@ -22,11 +22,17 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| V2-1 | Node and capability model (D3) and migration 000007 | Claude Code | to be assigned | — | V2-1a to V2-1d merged, V2-1e not started (ADR-0022 Accepted 2026-11-21) |
-| DEV-GOPIN-1 | The quality gate refuses the wrong Go version (tooling only) | Claude Code | owner review | agent/claude/DEV-GOPIN-1 | in progress (owner-approved 2026-11-29) |
+| V2-1 | Node and capability model (D3) and migration 000007 | Claude Code | per slice (see the V2-1 entry) | — | V2-1a to V2-1d merged, V2-1e in progress (ADR-0022 Accepted 2026-11-21) |
+| V2-1e | Node abuse tests (ADR-0022 slice V2-1e, tests only) | Claude Code | Gemini | agent/claude/V2-1e | in progress (owner-approved 2026-11-30) |
+
+### V2-1e — Node abuse tests (ADR-0022 slice V2-1e, tests only)
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-1e`. Status: in progress (owner-approved 2026-11-30).
+- Goal: the four abuse tests of ADR-0022 section 14.3 over the real HTTP API on a local-only server: `TestAbuse_Node_ForgedSequence` (T11) and `TestAbuse_Node_ImpersonationByKnownID` (T1, SEC-070) pin documented limits until V3-2; `TestAbuse_Node_HostileStrings` (T4) and `TestAbuse_Node_HardwareChurnBounded` (T3) prove the bounds.
+- Owned files: `tests/abuse/nodes_test.go` (new), `tests/security-tests.list`, `docs/agents/TASKS.md` (this entry and the V2-1, V2-1e, DEV-GOPIN-1 and DOC-SYNC-3 rows), `reports/claude/V2-1e.md`.
+- Out of scope: every production `.go` file, `tests/internal/sectest`, other test files, migrations, go.mod, go.sum, scripts, Makefile, AGENTS.md, ADRs, `docs/security/findings.md` (SEC-070 is already registered), README, CHANGELOG, PROJECT_STATE, `docs/post-v1/`.
 
 ### DEV-GOPIN-1 — The quality gate refuses the wrong Go version (tooling only)
-- Builder: Claude Code. Auditor: owner review. Branch: `agent/claude/DEV-GOPIN-1`. Status: in progress (owner-approved 2026-11-29).
+- Builder: Claude Code. Auditor: owner review. Branch: `agent/claude/DEV-GOPIN-1`. Status: merged in merge commit bd3dee0.
 - Goal: the quality gate refuses the wrong Go version (tooling only).
 - Owned files: `scripts/check-go-version.sh` (new), `scripts/gate.sh`, `Makefile` (the go-version target and its prerequisites), `reports/claude/DEV-GOPIN-1.md`.
 
@@ -119,8 +125,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 ### V2-1 — Node and capability model (D3)
 - Goal: device model D3 per `docs/post-v1/NODE_CAPABILITIES.md`: additive forward-only migration 000007 (000006 is taken by V2-0b) with `nodes` (identity only), `node_hardware`, `node_telemetry` and nullable `workers.node_id`; `node_tools` is designed in the V2-1 ADR but created in V4-3. Designed in [ADR-0022](../adr/0022-node-capability-model.md) (OD-08, OD-09 and OD-19 answered).
-- Builder: Claude Code. Auditor: Gemini (V2-1a, V2-1c, V2-1d), Claude Code (V2-1b). Status: [ADR-0022](../adr/0022-node-capability-model.md) is Accepted (2026-11-21, owner decision; `docs/agents/handoffs/V2-1-owner-acceptance.md`). Implementation slices V2-1a to V2-1d are merged; V2-1e is not started.
-- Slices (ADR-0022 Section 15): V2-1a (merged, PR #77 / audit PR #78), V2-1b (merged, PR #79 / audit PR #80), V2-1c (merged, PR #81 / audit PR #82), V2-1d (merged, PR #83 / audit PR #84), V2-1e (abuse tests, not started, not approved).
+- Builder: Claude Code. Auditor: Gemini (V2-1a, V2-1c, V2-1d), Claude Code (V2-1b). Status: [ADR-0022](../adr/0022-node-capability-model.md) is Accepted (2026-11-21, owner decision; `docs/agents/handoffs/V2-1-owner-acceptance.md`). Implementation slices V2-1a to V2-1d are merged; V2-1e is in progress.
+- Slices (ADR-0022 Section 15): V2-1a (merged, PR #77 / audit PR #78), V2-1b (merged, PR #79 / audit PR #80), V2-1c (merged, PR #81 / audit PR #82), V2-1d (merged, PR #83 / audit PR #84), V2-1e (abuse tests, in progress, owner-approved 2026-11-30, branch `agent/claude/V2-1e`).
 
 ### P4-21 — Docs part 2 from the P4-18 audit
 - Goal: Fix docs drift identified in P4-18 audit: README (configuration table, env error handling, dispatch statement, make targets, SEC-012 timeout clamping), phase4-plan.md (C21 assignment pass vs lease sweeper), schema.md (migrations 000004 & 000005 merged), field-limits.md (chk_attempts_last_error_size and 000004/000005 constraints), roadmap.md & state-machine.md (default policy wording), architecture.md (Scheduler row and Slice 3d default policy), ADR-0003 & ADR-0011 (amendment line for default policy), and .env.example (commented-out coordinator variables).
@@ -378,12 +384,13 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V2-1c | Node API, coordinator, config and docs (ADR-0022 slice V2-1c), plus V2-1b audit follow-ups | PR #81, merge commit 331c241; audit PR #82, merge commit 612e0f3 |
 | DEV-HOOKS-1 | Claude Code hooks and `make gate` quality gate (tooling only) | merge commit 448616e (includes flock serialization b13d95f) |
 | V2-1d | Worker reports its node (ADR-0022 slice V2-1d) | PR #83, merge commit 872034c; audit PR #84, merge commit 65246d9 |
+| DEV-GOPIN-1 | The quality gate refuses the wrong Go version (tooling only) | merge commit bd3dee0 |
+| DOC-SYNC-3 | Documentation sync round 3 (after V2-1d) | merge commit 6109c02 |
 
 Rows from PR #31 onward were added from `git log --merges`.
 
 ## Not started, not approved
 
-- [Proposed] V2-1e node abuse tests (ADR-0022 sections 14.3 and 15).
 - [Proposed] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
 - [Proposed] Flaky `TestLocalCore_MultiProcessIntegration` under load (`fifo_pull` jobs all claimed by one worker; passed 10/10 on rerun, owner observation 2026-11-24).
 - [Proposed] Move to Go 1.27: three tests fail on `go1.27.4` and pass on `go1.22.2` (`reports/claude/V2-1d.md`, `reports/gemini/V2-1d-audit.md` Point 0); needs an ADR-0009 amendment first.
