@@ -1,4 +1,4 @@
-.PHONY: all build test test-race test-docs gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security bench
+.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security bench
 
 BIN_DIR := bin
 
@@ -25,8 +25,12 @@ test-race:
 test-docs:
 	go test ./tests/docs
 
+# Fails on a Go version mismatch with go.mod (ADR-0009); gate, test-db, test-security and test-outage run it first.
+go-version:
+	@scripts/check-go-version.sh
+
 # AGENTS.md section 6 gates, logged to .gate.log; DB tests excluded (use test-db).
-gate:
+gate: go-version
 	./scripts/gate.sh
 
 fmt:
@@ -75,7 +79,7 @@ GRACE_TEST_COUNT := 1
 # One test process at a time per test database: the assignment pass advisory key is database-wide
 # (ADR-0017 INV-22, implementation note 15), so two test processes on one database make each
 # other's passes skip and the assignment tests fail.
-test-db:
+test-db: go-version
 	@if [ ! -f .env ]; then echo ".env file missing" >&2; exit 1; fi
 	@set -e; \
 	URL=$$(grep -E '^MINICLOUD_TEST_DATABASE_URL=' .env | cut -d= -f2-); \
@@ -104,7 +108,7 @@ SECURITY_TEST_LIST := tests/security-tests.list
 ALLOW_SHARED_DB ?=
 MINICLOUD_TEST_DATABASE_URL ?=
 
-test-security:
+test-security: go-version
 	@if [ ! -f $(SECURITY_TEST_LIST) ]; then echo "$(SECURITY_TEST_LIST) missing" >&2; exit 1; fi
 	@set -e; \
 	if [ -n "$${MINICLOUD_TEST_DATABASE_URL+x}" ]; then \
@@ -132,7 +136,7 @@ test-security:
 OUTAGE_TESTS := ^(TestPostgresWiring_DatabaseOutageAndRecovery|TestSecurity_PartD_Outage_MidDispatchAndMidCommit|TestSecurity_PartD_LeakScan)$$
 OUTAGE_TEST_COUNT := 3
 
-test-outage:
+test-outage: go-version
 	@printf '\033[1m\033[31mWARNING: test-outage STOPS AND STARTS THE SHARED minicloud-postgres CONTAINER.\033[0m\n' >&2
 	@printf '\033[1mEvery agent and worktree using 127.0.0.1:5433 loses its database during the run.\033[0m\n' >&2
 	@if [ "$(CONFIRM)" != "minicloud-postgres" ]; then echo "REFUSED: re-run as: make test-outage CONFIRM=minicloud-postgres" >&2; exit 1; fi
