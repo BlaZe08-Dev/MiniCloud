@@ -81,3 +81,51 @@ GATE FAILED (full log: .gate.log)
 
 ## AGENTS.md or ADR conflicts
 - None against AGENTS.md. The setup's expected `.gate.log` result (case 2) conflicts with its own Makefile prerequisite design. Reported above, not resolved silently.
+
+# Fix round 1
+
+Work tip (last commit before this report): 688dbb7
+Date: 2026-11-29
+
+## Change
+- F-01 (Minor, from orchestrator review of 0537814): a GOTOOLCHAIN value other than `local`
+  was only a warning, so `make test-db` / `make test-security` could run under go1.27.4 and
+  download it. `scripts/check-go-version.sh` now exits 1 with one line naming the value and
+  ADR-0009 (condition 2). Nothing else changed. Commit 688dbb7.
+- Decision on the .gate.log conflict (orchestrator): kept the `go-version` prerequisite; no
+  .gate.log on the make path is accepted.
+
+## Verify (executed)
+1. `GOTOOLCHAIN=go1.27.4 make test-db`:
+```
+GOTOOLCHAIN is 'go1.27.4', must be 'local' (docs/adr/0009-postgres-persistence-and-driver.md, condition 2)
+make: *** [Makefile:30: go-version] Error 1
+exit=2
+```
+   Module cache `ls ~/go/pkg/mod/golang.org/` before and after: identical (`toolchain@v0.0.1-go1.22.2.linux-amd64`, `x`). No toolchain downloaded.
+2. `GOTOOLCHAIN=go1.27.4 make test-security`: same message, exit=2.
+   `GOTOOLCHAIN=auto make gate`: `GOTOOLCHAIN is 'auto', must be 'local' (...)`, exit=2.
+   Module cache unchanged after all three.
+3. `GOTOOLCHAIN=local make gate` (go1.22.2):
+```
+PASS 574 SKIP 136 FAIL 0
+GATE PASSED (136 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+exit=0
+```
+   `GOTOOLCHAIN=local make test-db`: PASS 212 SKIP 0 FAIL 0, exit=0.
+   `GOTOOLCHAIN=local make test-security`: PASS 80 SKIP 0 FAIL 0, exit=0.
+   Note: the gate prints `ok: go version go1.22.2` twice, once from the make prerequisite and once from gate.sh. Harmless.
+4. Mutant (throwaway worktree `~/mc-mut-claude`, removed afterwards): warning restored.
+```
+mutant, check 1 (expect past check):
+warning: GOTOOLCHAIN is not 'local'
+ok:     go version go1.22.2
+exit=0
+```
+   Restored script after the same run:
+```
+GOTOOLCHAIN is 'go1.27.4', must be 'local' (docs/adr/0009-postgres-persistence-and-driver.md, condition 2)
+make: *** [Makefile:30: go-version] Error 1
+exit=2
+```
+5. `git diff --stat origin/main` (on 688dbb7): Makefile, scripts/check-go-version.sh, scripts/gate.sh, reports/claude/DEV-GOPIN-1.md. Only owned files.
