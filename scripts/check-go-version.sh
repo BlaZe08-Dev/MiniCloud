@@ -16,7 +16,8 @@ if [ "$have" != "$want" ]; then
 fi
 
 if [ "$(go env GOTOOLCHAIN)" != "local" ]; then
-  echo "warning: GOTOOLCHAIN is not 'local'; ADR-0009 requires it" >&2
+  echo "GOTOOLCHAIN is '$(go env GOTOOLCHAIN)', must be 'local' (docs/adr/0009-postgres-persistence-and-driver.md, condition 2)" >&2
+  exit 1
 fi
 
 echo "ok:     go version $have"
