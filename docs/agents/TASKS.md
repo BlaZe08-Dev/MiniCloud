@@ -12,7 +12,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | Resource | Held by | Notes |
 |---|---|---|
-| Next migration number | none (000007 next) | `000006_worker_executes_concurrently.sql` was merged in V2-0b (PR #63, ADR-0020). Next free migration number: 000007, expected taker V2-1 (node and capability model) |
+| Next migration number | none (000008 next) | `000007_node_capability_model.sql` was merged in V2-1b (PR #79, ADR-0022). Next free migration number: 000008 |
 | `go.mod` / `go.sum` | none | |
 | `internal/domain` | none | |
 | `internal/storage/storagetest` | none | Shared conformance suite |
@@ -22,22 +22,22 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| REL-2 | Record v1.1.0 release and checklist updates | Gemini | orchestrator review | agent/gemini/REL-2 | in progress |
-| V2-1 | Node and capability model (D3) and migration 000007 | Claude Code | to be assigned | not started | planned, after V2-0b; ADR-0022 is Accepted (2026-11-21); implementation slices V2-1a to V2-1e are planned and each needs an owner-approved task entry |
-| V2-1a | Node contract types, platform probe, node ID file, architecture test (ADR-0022 slice V2-1a) | Claude Code | to be assigned | agent/claude/V2-1a | in progress (owner-approved 2026-11-21) |
-| V2-1b | Migration 000007 and node storage: PostgreSQL, in-memory, conformance suite (ADR-0022 slice V2-1b) | Claude Code | to be assigned | agent/claude/V2-1b | in progress (owner-approved 2026-11-21) |
-| V2-1c | Node API, coordinator, config and docs (ADR-0022 slice V2-1c), plus V2-1b audit follow-ups | Claude Code | to be assigned | agent/claude/V2-1c | in progress (owner-approved 2026-11-21) |
-| V2-1d | Worker reports its node (ADR-0022 slice V2-1d) | Claude Code | to be assigned | agent/claude/V2-1d | in progress (owner-approved 2026-11-27) |
-| DEV-HOOKS-1 | Claude Code hooks and `make gate` quality gate (tooling only) | Claude Code | owner review | agent/claude/setup-hooks | in progress |
+| V2-1 | Node and capability model (D3) and migration 000007 | Claude Code | to be assigned | — | V2-1a to V2-1d merged, V2-1e not started (ADR-0022 Accepted 2026-11-21) |
+| DEV-GOPIN-1 | The quality gate refuses the wrong Go version (tooling only) | Claude Code | owner review | agent/claude/DEV-GOPIN-1 | in progress (owner-approved 2026-11-29) |
+
+### DEV-GOPIN-1 — The quality gate refuses the wrong Go version (tooling only)
+- Builder: Claude Code. Auditor: owner review. Branch: `agent/claude/DEV-GOPIN-1`. Status: in progress (owner-approved 2026-11-29).
+- Goal: the quality gate refuses the wrong Go version (tooling only).
+- Owned files: `scripts/check-go-version.sh` (new), `scripts/gate.sh`, `Makefile` (the go-version target and its prerequisites), `reports/claude/DEV-GOPIN-1.md`.
 
 ### DEV-HOOKS-1 — Claude Code hooks and `make gate` quality gate (tooling only)
-- Builder: Claude Code. Auditor: owner review. Branch: `agent/claude/setup-hooks`. Status: in progress.
+- Builder: Claude Code. Auditor: owner review. Branch: `agent/claude/setup-hooks`. Status: merged in merge commit 448616e (including flock serialization b13d95f).
 - Goal: enforce the AGENTS.md section 3 and 6 rules mechanically for Claude Code sessions: a `make gate` target (gofmt -l, go vet, go build, make test-docs, `go test -race` with the database URL unset, PASS/SKIP/FAIL counts, log in `.gate.log`), a PreToolUse guard for the forbidden git and database commands and for `.env` and `go.sum` edits, a PostToolUse gofmt and vet check on edited Go files, and a Stop hook that runs the gate only when the `.go` state changed since the last pass. No new rules: AGENTS.md stays the single source.
 - Owned files: `.claude/` (`settings.json`, `hooks/`), `scripts/gate.sh`, `Makefile` (the `gate` target and its `.PHONY` entry only), `docs/agents/templates/`, `.gitignore` (the `.gate.log`, `.gate.hash` and `.gate.lock` lines only), `docs/agents/TASKS.md` (this entry), `reports/claude/DEV-HOOKS-1*.md`.
 - Out of scope: any `.go` file outside a throwaway failure check that is reverted, `go.mod`/`go.sum`, `AGENTS.md`, `CLAUDE.md`, ADRs, migrations, `make test-db` and any database or Docker change.
 
 ### REL-2 — Record v1.1.0 release and checklist updates (docs only)
-- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/REL-2`. Status: in progress.
+- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/REL-2`. Status: merged in PR #72 (merge commit 588fcfd).
 - Goal: record v1.1.0 release in PROJECT_STATE and README, finalize RELEASE_CHECKLIST build/release steps, move REL-1 and V1x-03 to Done, and fix F-V2-2-02 location path in review record.
 - Owned files: `docs/PROJECT_STATE.md`, `README.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md`, `docs/agents/reviews/V2-2.md`, `reports/gemini/REL-2.md`.
 
@@ -117,10 +117,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - [Proposed] V4 design line: design a validation step before an attempt is accepted as successful; currently success is decided solely by exit code and error field (`domain.IsFailedOutcome` in `internal/domain/failure.go:7`). Source: ARCH-REVIEW-1 scenario 10.
 - [Proposed] Measure before changing locks: SEC-036 and SEC-037 are Informational; the V2-2 results in `docs/benchmarks/` are the first measurement; do not change `s.mu` or collapse the poll queries until a measured need exists. Do not draw performance conclusions yourself. Source: ARCH-REVIEW-1, SEC-036, SEC-037.
 
-### V2-1 — Node and capability model (placeholder; full spec to be written by the orchestrator)
+### V2-1 — Node and capability model (D3)
 - Goal: device model D3 per `docs/post-v1/NODE_CAPABILITIES.md`: additive forward-only migration 000007 (000006 is taken by V2-0b) with `nodes` (identity only), `node_hardware`, `node_telemetry` and nullable `workers.node_id`; `node_tools` is designed in the V2-1 ADR but created in V4-3. Designed in [ADR-0022](../adr/0022-node-capability-model.md) (OD-08, OD-09 and OD-19 answered).
-- Builder: Claude Code. Auditor: to be assigned. Status: design only; [ADR-0022](../adr/0022-node-capability-model.md) is Accepted (2026-11-21, owner decision; `docs/agents/handoffs/V2-1-owner-acceptance.md`). The owner's answers Q1 to Q7 and OQ-8 are recorded in it and SEC-070 is registered. Open: OD-20 to OD-25 and the V2-3 worker-declines design item. No code until the owner approves a task entry for a slice.
-- Slices (ADR-0022 Section 15), each planned, needs an owner-approved task entry: V2-1a (contract types, platform adapter, node ID file), V2-1b (migration 000007, storage, conformance suite), V2-1c (API routes, coordinator, local-only decision, docs), V2-1d (worker reports its node), V2-1e (abuse tests).
+- Builder: Claude Code. Auditor: Gemini (V2-1a, V2-1c, V2-1d), Claude Code (V2-1b). Status: [ADR-0022](../adr/0022-node-capability-model.md) is Accepted (2026-11-21, owner decision; `docs/agents/handoffs/V2-1-owner-acceptance.md`). Implementation slices V2-1a to V2-1d are merged; V2-1e is not started.
+- Slices (ADR-0022 Section 15): V2-1a (merged, PR #77 / audit PR #78), V2-1b (merged, PR #79 / audit PR #80), V2-1c (merged, PR #81 / audit PR #82), V2-1d (merged, PR #83 / audit PR #84), V2-1e (abuse tests, not started, not approved).
 
 ### P4-21 — Docs part 2 from the P4-18 audit
 - Goal: Fix docs drift identified in P4-18 audit: README (configuration table, env error handling, dispatch statement, make targets, SEC-012 timeout clamping), phase4-plan.md (C21 assignment pass vs lease sweeper), schema.md (migrations 000004 & 000005 merged), field-limits.md (chk_attempts_last_error_size and 000004/000005 constraints), roadmap.md & state-machine.md (default policy wording), architecture.md (Scheduler row and Slice 3d default policy), ADR-0003 & ADR-0011 (amendment line for default policy), and .env.example (commented-out coordinator variables).
@@ -371,8 +371,23 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | DOC-SYNC-2 | Documentation sync round 2 | PR #69, merge commit b1a8bf9 |
 | V1x-03 | Worker reports its real version (internal/version) | PR #70, merge commit 0ec1f66 |
 | REL-1 | Prepare v1.1.0 release (CHANGELOG, release notes, release checklist) | PR #71, merge commit b55a1d8 |
+| REL-2 | Record v1.1.0 release and checklist updates | PR #72, merge commit 588fcfd |
+| V2-1-ADR | Node and capability model ADR-0022 design | PR #73, merge commit bce148d; audit PR #74, merge commit 17ba5c1; fix3 PR #75, merge commit 291b7e6; audit2 PR #76, merge commit 82c175a |
+| V2-1a | Node contract types, platform probe, node ID file, architecture test (ADR-0022 slice V2-1a) | PR #77, merge commit abd6190; audit PR #78, merge commit 0c62e08 |
+| V2-1b | Migration 000007 and node storage: PostgreSQL, in-memory, conformance suite (ADR-0022 slice V2-1b) | PR #79, merge commit e0abb28; audit PR #80, merge commit 411ea09 |
+| V2-1c | Node API, coordinator, config and docs (ADR-0022 slice V2-1c), plus V2-1b audit follow-ups | PR #81, merge commit 331c241; audit PR #82, merge commit 612e0f3 |
+| DEV-HOOKS-1 | Claude Code hooks and `make gate` quality gate (tooling only) | merge commit 448616e (includes flock serialization b13d95f) |
+| V2-1d | Worker reports its node (ADR-0022 slice V2-1d) | PR #83, merge commit 872034c; audit PR #84, merge commit 65246d9 |
 
 Rows from PR #31 onward were added from `git log --merges`.
+
+## Not started, not approved
+
+- [Proposed] V2-1e node abuse tests (ADR-0022 sections 14.3 and 15).
+- [Proposed] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
+- [Proposed] Flaky `TestLocalCore_MultiProcessIntegration` under load (`fifo_pull` jobs all claimed by one worker; passed 10/10 on rerun, owner observation 2026-11-24).
+- [Proposed] Move to Go 1.27: three tests fail on `go1.27.4` and pass on `go1.22.2` (`reports/claude/V2-1d.md`, `reports/gemini/V2-1d-audit.md` Point 0); needs an ADR-0009 amendment first.
+- [Proposed] OD-23 measurement run (telemetry interval and TTL), ADR-0022 section 16.
 
 ## Follow-ups
 

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Node and capability model — contract and platform probe (V2-1a, PR #77, audit PR #78, ADR-0022):** node domain contract types, limits and validation (`internal/domain`), `internal/platform` probe interface with Linux hardware/telemetry probe and fallback, race-safe node ID file with link publication, and platform isolation architecture test (`tests/architecture`).
+- **Node storage and migration `000007` (V2-1b, PR #79, audit PR #80, ADR-0022):** forward-only migration `000007_node_capability_model.sql` adding `nodes`, `node_hardware`, `node_telemetry`, and nullable `workers.node_id`; `ContentHash`, `HardwareUpdateLimit`, and node repository methods across PostgreSQL and in-memory implementations with shared conformance tests.
+- **Node API routes and coordinator methods (V2-1c, PR #81, audit PR #82, ADR-0022):** additive `/v1` node endpoints (`POST /v1/nodes/register`, `POST /v1/nodes/{id}/telemetry`, `GET /v1/nodes`, `GET /v1/nodes/{id}`), coordinator node methods, local-only network restriction, node configuration, and paged `ListNodes` / `CountNodes`.
+- **Worker node reporting (V2-1d, PR #83, audit PR #84, ADR-0022):** opt-in worker node registration and telemetry reporting (`internal/worker/node.go`, `internal/worker/client.go`) controlled by `MINICLOUD_NODE_REPORTING_ENABLED` (default `false`), `MINICLOUD_NODE_STATE_DIR`, and `MINICLOUD_NODE_TELEMETRY_INTERVAL` (no default).
+- **Quality gate and Claude Code hooks (DEV-HOOKS-1, merge commit `448616e`):** `make gate` target (`scripts/gate.sh`, serialized with `flock` in `b13d95f`) running `gofmt -l`, `go vet`, `go build`, `make test-docs`, and `go test -race` with `MINICLOUD_TEST_DATABASE_URL` unset; Claude Code PreToolUse, PostToolUse, and Stop hooks under `.claude/`.
+
 ## [1.1.0] - 2026-11-20
 
 MiniCloud v1.1.0 is a minor release introducing visible behaviour changes: real worker concurrency (V2-0) running up to `MINICLOUD_WORKER_SLOTS` (default 4) attempts in parallel, real slot reservation under the default `round_robin` policy for workers declaring concurrent execution (V2-0b), and byte-exact JSON payload delivery fixing payload corruption from HTML escaping (SEC-067). The release includes an additive `/v1` API change (optional `executes_concurrently` field on worker registration and worker views) and forward-only database migration `000006_worker_executes_concurrently.sql`.
