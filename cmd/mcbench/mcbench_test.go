@@ -290,3 +290,31 @@ func TestSmoke_AllScenariosAgainstFake(t *testing.T) {
 		t.Errorf("warmup/values = %d/%d", len(series[0].Warmup), len(series[0].Values))
 	}
 }
+
+// TestCoordinatorEnv_CarriesNodeInterval (NODE-HARDEN E0): s5's -node-interval reaches the coordinator,
+// which assigns it to every node, and wins over a value inherited from the caller's environment.
+func TestCoordinatorEnv_CarriesNodeInterval(t *testing.T) {
+	last := func(env []string, key string) (string, bool) {
+		v, ok := "", false
+		for _, kv := range env {
+			if k, val, found := strings.Cut(kv, "="); found && k == key {
+				v, ok = val, true
+			}
+		}
+		return v, ok
+	}
+	base := []string{"PATH=/bin", "MINICLOUD_NODE_TELEMETRY_INTERVAL=10s"}
+	env := coordinatorEnv(base, "127.0.0.1:18080", "postgres://x/y_test", "round_robin", 2*time.Second)
+	if v, _ := last(env, "MINICLOUD_NODE_TELEMETRY_INTERVAL"); v != "2s" {
+		t.Fatalf("coordinator MINICLOUD_NODE_TELEMETRY_INTERVAL = %q, want 2s (env %v)", v, env)
+	}
+	if v, _ := last(env, "MINICLOUD_HTTP_ADDR"); v != "127.0.0.1:18080" {
+		t.Fatalf("MINICLOUD_HTTP_ADDR = %q", v)
+	}
+	if len(base) != 2 || base[1] != "MINICLOUD_NODE_TELEMETRY_INTERVAL=10s" {
+		t.Fatalf("coordinatorEnv changed its input: %v", base)
+	}
+	if _, ok := last(coordinatorEnv(nil, "h", "d", "p", 0), "MINICLOUD_NODE_TELEMETRY_INTERVAL"); ok {
+		t.Fatal("without -node-interval the coordinator default must apply (no key set)")
+	}
+}
