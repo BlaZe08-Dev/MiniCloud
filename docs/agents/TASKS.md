@@ -23,16 +23,17 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | V2-1 | Node and capability model (D3) and migration 000007 | Claude Code | per slice (see the V2-1 entry) | — | all five slices merged (V2-1a to V2-1e; ADR-0022 Accepted 2026-11-21) |
-| V2-OD23 | Measure telemetry gaps for OD-23 (benchmark scenario s5) | Claude Code | Gemini | agent/claude/V2-OD23 | in progress (owner-approved 2026-11-30) |
-| DOC-SYNC-4 | Documentation sync round 4 | Gemini | orchestrator review | agent/gemini/DOC-SYNC-4 | in progress (owner-approved 2026-11-30) |
+| MOD-PATH | Rename the Go module path to match the repository (`github.com/BlaZe08-Dev/MiniCloud`) | Claude Code | Gemini | agent/claude/MOD-PATH | in progress (owner-approved 2026-11-30) |
 
-### V2-OD23 — Measure telemetry gaps for OD-23 (benchmark scenario s5)
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-OD23`. Status: in progress (owner-approved 2026-11-30).
-- Goal: add scenario `s5` to `cmd/mcbench` and keep four runs (`-node-interval` 2s and 10s, `-load` none and jobs) recording the gaps between consecutive `received_at` values and `sample_age_ms` per node. Measures only: no TTL, default or bound is chosen here; the owner sets them in an ADR-0022 amendment (section 16, OD-23).
-- Owned files: `cmd/mcbench/`, `docs/benchmarks/` (README and new s5 result files), `docs/agents/TASKS.md` (these rows), `reports/claude/V2-OD23.md`.
+### MOD-PATH — Rename the Go module path to match the repository
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/MOD-PATH`. Status: in progress (owner-approved 2026-11-30).
+- Goal: `go.mod` module `github.com/BlaZe08-Dev/MiniCloud` (was `.../Minicloud`), every `.go` import prefix, the live-doc lines that state the path, a `tests/docs` guard on the `go.mod` module line. History (`reports/`, handoffs, reviews, ADRs, benchmark results, `docs/security/findings.md`) is left as written.
+- Owned files: `go.mod`, every `.go` file (import path only, plus the new `tests/docs` test), `docs/release/RELEASE_CHECKLIST.md`, `docs/post-v1/CURRENT_BASELINE.md`, `CHANGELOG.md` ([Unreleased]), `docs/agents/TASKS.md` (these rows), `reports/claude/MOD-PATH.md`.
 
-### DOC-SYNC-4 — Documentation sync round 4
-- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-4`. Status: in progress (owner-approved 2026-11-30). Gemini does not edit this file in that task.
+### Planned before v1.2.0 (owner-approved 2026-11-30, not started)
+- GO-127
+- NODE-HARDEN
+- REL-3
 
 ### DEV-GOPIN-1 — The quality gate refuses the wrong Go version (tooling only)
 - Builder: Claude Code. Auditor: owner review. Branch: `agent/claude/DEV-GOPIN-1`. Status: merged in merge commit bd3dee0.
@@ -390,6 +391,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | DEV-GOPIN-1 | The quality gate refuses the wrong Go version (tooling only) | merge commit bd3dee0 |
 | DOC-SYNC-3 | Documentation sync round 3 (after V2-1d) | merge commit 6109c02 |
 | V2-1e | Node abuse tests (ADR-0022 slice V2-1e, tests only) | merge commit 43a1f3c; audit merge commit f71b488 |
+| DOC-SYNC-4 | Documentation sync round 4 | merge commit e54a83f |
+| V2-OD23 | Measure telemetry gaps for OD-23 (benchmark scenario s5) | merge commit 5e59429; audit merge commit 5aa4b5c |
 
 Rows from PR #31 onward were added from `git log --merges`.
 

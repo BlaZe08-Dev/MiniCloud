@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Worker node reporting (V2-1d, PR #83, audit PR #84, ADR-0022):** opt-in worker node registration and telemetry reporting (`internal/worker/node.go`, `internal/worker/client.go`) controlled by `MINICLOUD_NODE_REPORTING_ENABLED` (default `false`), `MINICLOUD_NODE_STATE_DIR`, and `MINICLOUD_NODE_TELEMETRY_INTERVAL` (no default).
 - **Quality gate and Claude Code hooks (DEV-HOOKS-1, merge commit `448616e`):** `make gate` target (`scripts/gate.sh`, serialized with `flock` in `b13d95f`) running `gofmt -l`, `go vet`, `go build`, `make test-docs`, and `go test -race` with `MINICLOUD_TEST_DATABASE_URL` unset; Claude Code PreToolUse, PostToolUse, and Stop hooks under `.claude/`.
 
+### Changed (breaking for importers)
+- **Go module path renamed (MOD-PATH):** `github.com/BlaZe08-Dev/Minicloud` is now `github.com/BlaZe08-Dev/MiniCloud`, matching the GitHub repository (Go module paths are case-sensitive, so the old spelling could not match the repository name). Done before v1.2.0 while nobody imports the module. `go install` and `-ldflags "-X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=<tag>"` must use the new path; with the old path `-X` silently does nothing. A test in `tests/docs` guards the `go.mod` module line.
+
 ## [1.1.0] - 2026-11-20
 
 MiniCloud v1.1.0 is a minor release introducing visible behaviour changes: real worker concurrency (V2-0) running up to `MINICLOUD_WORKER_SLOTS` (default 4) attempts in parallel, real slot reservation under the default `round_robin` policy for workers declaring concurrent execution (V2-0b), and byte-exact JSON payload delivery fixing payload corruption from HTML escaping (SEC-067). The release includes an additive `/v1` API change (optional `executes_concurrently` field on worker registration and worker views) and forward-only database migration `000006_worker_executes_concurrently.sql`.
