@@ -5,7 +5,7 @@
 ## How to run
 1. `make db-up`, then migrate your own database with the migrator (`MINICLOUD_DATABASE_URL=<own url> go run ./cmd/migrate`). `mcbench` never runs migrations; on an unmigrated database the coordinator refuses to start and `mcbench` says so.
 2. Close other work. `mcbench` aborts when the 1-minute load average exceeds `-max-load` (default 1.0). Do not raise it for a result you intend to keep; an override is recorded and marks the result `idle_check: overridden`.
-3. `make bench SCENARIO=s1 BENCH_OUT=docs/benchmarks` (scenarios `s1` to `s4`). Extra flags go in `BENCH_ARGS`, for example `BENCH_ARGS="-policy fifo_pull -workers 3 -slots 2"`. `make bench` reads `MINICLOUD_TEST_DATABASE_URL` from `.env` and allows only `BENCH_ALLOWED_DB` (default `minicloud_claude_test`) on `127.0.0.1:5433`; `minicloud_test` is always refused. Write results to a directory outside the repository first, so the recorded `dirty` flag stays false, then copy kept files here.
+3. `make bench SCENARIO=s1 BENCH_OUT=docs/benchmarks` (scenarios `s1` to `s5`). Extra flags go in `BENCH_ARGS`, for example `BENCH_ARGS="-policy fifo_pull -workers 3 -slots 2"`. `make bench` reads `MINICLOUD_TEST_DATABASE_URL` from `.env` and allows only `BENCH_ALLOWED_DB` (default `minicloud_claude_test`) on `127.0.0.1:5433`; `minicloud_test` is always refused. Write results to a directory outside the repository first, so the recorded `dirty` flag stays false, then copy kept files here.
 4. The coordinator, PostgreSQL, the workers and `mcbench` all run on the same machine and compete for CPU and memory. Results are noisy and are not comparable across machines. `cpu_cores` in the record means logical cores (the i3-7020U has 2 physical cores and 4 threads).
 5. The idle check reads only the 1-minute load average. Also wait until the 5-minute average is below 1.0 before you start.
 6. `make bench` builds the binaries first, and compiling raises the load, so the idle check may refuse. Run `make build` first, wait for the load to settle, then run `make bench`.
@@ -17,9 +17,21 @@
 - **s2 claim cost:** latency of `PollWork` (idle 204 and claiming 200) and of job submission, client-observed, with a probe worker registered over HTTP and no other worker running. Placeholder sample size `-polls 200`, `-claims 200`.
 - **s3 worker speed:** `sha256_loop` with fixed `-iterations`, `-n` repeats per worker (placeholder default 5, not the V2-3 value). Duration is attempt `finished_at` minus `started_at` on one coordinator clock: claim to commit, includes result delivery.
 - **s4 burst:** B jobs (`-b`) submitted at once into an idle cluster; time to first claim (earliest attempt `started_at` minus the first submit) and time to drain.
+- **s5 telemetry freshness (V2-OD23):** each worker reports its node (own state directory, `MINICLOUD_NODE_TELEMETRY_INTERVAL` from the required `-node-interval`, no default). The harness reads `GET /v1/nodes/{id}` every `-poll` (at most `-node-interval`/10, otherwise refused) for `-duration`, and records each distinct `received_at`, the gap between consecutive ones, `sample_age_ms` (derived as `received_at` minus `sampled_at`, both database-stamped) and the polls that saw no telemetry. The first report per node and the gap ending at the second are discarded as warm-up. `-load jobs` keeps the workers busy with `sleep` jobs (`-sleep-ms`, at most `-load-rate` per second, at most 2 x workers x slots unfinished). It measures only; it proposes no TTL, default or bound (OD-23 belongs to the owner).
 
 ## How to read a result
 Each run writes `<scenario>-<UTC date>-<short commit>.json` and `.md`. The JSON holds the command, parameters, the environment record, every warm-up value (labelled `warmup_discarded` and excluded from statistics), every recorded value and the statistics. Percentiles are nearest-rank; for N below 20 the p95 equals the maximum and the table says so. A series with N=0 shows `n/a` in the table and its JSON `stats` object holds only `"n": 0`. Nothing is trimmed and no mean is reported. A result whose environment record is incomplete is refused (`invalid`) and no file is written.
 
 ## Kept results
 The files in this directory come from real runs on the machine described in each file's environment record (commit `deaa293`, one run per scenario; S2 was re-run at commit `d07c59e` in fix round 1). They are not examples.
+
+S5 was run once per row at commit `a5192b1`, with `-workers 3 -slots 1 -sleep-ms 1000 -load-rate 4` and the policy default (`round_robin`):
+
+| file prefix | `-node-interval` | `-poll` | `-duration` | `-load` |
+|---|---|---|---|---|
+| `s5-2s-none-20261130-a5192b1` | 2s | 200ms | 300s | none |
+| `s5-2s-jobs-20261130-a5192b1` | 2s | 200ms | 300s | jobs |
+| `s5-10s-none-20261130-a5192b1` | 10s | 1s | 720s | none |
+| `s5-10s-jobs-20261130-a5192b1` | 10s | 1s | 720s | jobs |
+
+Each has a `.json` and a `.md`. The intervals are measurement points, not proposals. The `dirty` flag is true in these files because an untracked folder of the owner (`Claude outputs/`) was in the worktree; all code was committed.
