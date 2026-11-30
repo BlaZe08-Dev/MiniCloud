@@ -90,7 +90,7 @@ Limits are copied from migration `000007_node_capability_model.sql` and `interna
 | Field | Type | Bounds | Charset / rule | CHECK |
 | :--- | :--- | :--- | :--- | :--- |
 | `node_id` | `TEXT` | 36 bytes | lowercase RFC 9562 v4 UUID | `chk_nodes_id_uuid` |
-| `display_name` | `VARCHAR(64)` | 0..64 bytes | valid UTF-8, no control character, no NUL | `chk_nodes_display_name` (`octet_length`) |
+| `display_name` | `VARCHAR(64)` | 0..64 bytes | valid UTF-8, no rune in Unicode Cc, Cf, Zl or Zp (controls, bidi overrides, zero-width characters, U+FEFF, U+2028/U+2029; NODE-HARDEN), no NUL | `chk_nodes_display_name` (`octet_length`) |
 | `contract_version` | `SMALLINT` | supported set `{1}` | integer; other value is `400 UNSUPPORTED_CONTRACT_VERSION` | handler only |
 | `agent_version` | `VARCHAR(64)` | 0..64 bytes | no NUL | `chk_node_hardware_agent_version` |
 | `os`, `arch` | `VARCHAR(32)` | 1..32 bytes | `^[a-z0-9_]{1,32}$` | `chk_node_hardware_os_arch` |
@@ -105,7 +105,11 @@ Limits are copied from migration `000007_node_capability_model.sql` and `interna
 | `seq` | `BIGINT` | 1..2^53-1, required | must exceed the stored `seq` in the same session, else `409 TELEMETRY_OUT_OF_ORDER` | `chk_node_telemetry_seq` |
 | `limit` (`GET /v1/nodes`) | query | 1..500, default 100 (`domain.MaxNodePageSize`, `domain.DefaultNodePageSize`, placeholders, not measured) | decimal digits only | `400 INVALID_REQUEST` |
 | `after` (`GET /v1/nodes`) | query | 36 bytes | canonical node ID | `400 INVALID_REQUEST` |
-| `MINICLOUD_NODE_HARDWARE_MIN_INTERVAL` | duration (coordinator) | positive; default `60s` (placeholder, not measured) | strict parse; an error names the key and the value | startup |
+| `MINICLOUD_NODE_HARDWARE_MAX_CHANGES` | integer (coordinator) | `1`..`9`; default `3` (owner decision, 2026-11-30, OD-23) | strict parse; an error names the key and the value | startup |
+| `MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW` | duration (coordinator) | `1m`..`24h`; default `60m` (OD-23) | strict parse; an error names the key and the value | startup |
+| `MINICLOUD_NODE_HARDWARE_MIN_INTERVAL` | removed (NODE-HARDEN) | present at all is a startup error naming the two settings above | n/a | startup |
+| `MINICLOUD_NODE_TELEMETRY_INTERVAL` | duration (coordinator; ignored by the worker) | `1s`..`5m`; default `10s` (OD-23) | strict parse; an error names the key and the value | startup |
+| `telemetry_interval_ms` (received by the worker) | response | 1000..300000 | outside: the worker keeps the last valid interval and logs one warning | worker |
 | `MINICLOUD_NODE_MAX_COUNT` | integer (coordinator) | positive; default `10000` (placeholder, not measured) | strict parse; an error names the key and the value | startup |
 | hardware history | rows per node | newest 10 kept | `domain.MaxHardwareHistory` | pruning in the registration transaction |
 | request body | | 1 MiB | the global limit (section 2 of `docs/protocol.md`) | n/a |

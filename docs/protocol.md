@@ -575,16 +575,16 @@ Additive within `/v1`. The four node routes are **registered only when the coord
 
 ### 7.1 `POST /v1/nodes/register`
 
-**Request:** `node_id`, `display_name` (0..64 bytes, valid UTF-8, no control character), `contract_version` (must be `1`), `agent_version` (0..64 bytes, no NUL) and `hardware` (`os`, `arch` and the optional `cpu_model`, `cpu_logical_cores`, `cpu_physical_cores`, `memory_total_bytes`, `disk_total_bytes`, `gpu_count`, `gpu_model`, `gpu_vram_total_bytes`). An absent or `null` measurement is unknown (stored NULL); `0` is a measured zero. Limits: `docs/security/field-limits.md` section 4.
+**Request:** `node_id`, `display_name` (0..64 bytes, valid UTF-8, no rune in the Unicode categories Cc, Cf, Zl or Zp: controls, bidi overrides, zero-width characters, U+FEFF, U+2028/U+2029; so an emoji sequence joined by U+200D is refused), `contract_version` (must be `1`), `agent_version` (0..64 bytes, no NUL) and `hardware` (`os`, `arch` and the optional `cpu_model`, `cpu_logical_cores`, `cpu_physical_cores`, `memory_total_bytes`, `disk_total_bytes`, `gpu_count`, `gpu_model`, `gpu_vram_total_bytes`). An absent or `null` measurement is unknown (stored NULL); `0` is a measured zero. Limits: `docs/security/field-limits.md` section 4.
 
-**Response (200 OK):** `{"status":"REGISTERED","node_id":"...","hardware_version":3}`. Idempotent per `node_id`. A new hardware version is created only when the hardware content hash changed; at most the newest 10 versions are kept.
+**Response (200 OK):** `{"status":"REGISTERED","node_id":"...","hardware_version":3,"telemetry_interval_ms":10000}`. Idempotent per `node_id`. A new hardware version is created only when the hardware content hash changed; at most the newest 10 versions are kept. `telemetry_interval_ms` is the telemetry interval the coordinator assigns (`MINICLOUD_NODE_TELEMETRY_INTERVAL`, default 10 s, 1 s..5 min); it is stored for the node.
 
 | Status | Code | When |
 |---|---|---|
 | 400 | `MALFORMED_JSON` | the body cannot be decoded, including a value of the wrong JSON type (a string where a number is expected, a fraction or an integer beyond 64 bits) |
 | 400 | `INVALID_REQUEST` | a bad node ID, string or out-of-range value |
 | 400 | `UNSUPPORTED_CONTRACT_VERSION` | `contract_version` is absent or not in the supported set |
-| 429 | `RATE_LIMITED` | the hardware changed less than `MINICLOUD_NODE_HARDWARE_MIN_INTERVAL` after the newest version. `Retry-After` is whole seconds, rounded up, from the repository clock. The body is opaque (no stored hardware) and nothing is written. |
+| 429 | `RATE_LIMITED` | the hardware changed and the node already has `MINICLOUD_NODE_HARDWARE_MAX_CHANGES` (default 3) changed versions with `reported_at` inside the last `MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW` (default 60 min), on the repository clock. Version 1 never counts; an unchanged hash is never limited. `Retry-After` is whole seconds until enough changes have left the window, rounded up, at least 1. The body is opaque (no stored hardware) and nothing is written. |
 | 429 | `NODE_LIMIT_REACHED` | the node does not exist and the node count is at or above `MINICLOUD_NODE_MAX_COUNT`. **No `Retry-After` header.** Existing nodes still register and update. |
 
 The node ceiling is **soft**: the count check and the insert are not one transaction, so concurrent registrations of new IDs may overshoot it by at most the number of concurrent requests.
@@ -593,7 +593,7 @@ The node ceiling is **soft**: the count check and the insert are not one transac
 
 **Request:** `contract_version` (1), `session_id` (UUID, required), `seq` (1..2^53-1, required), `sample_age_ms` (0..2^31-1, default 0) and the optional `cpu_load_1m_milli`, `memory_available_bytes`, `disk_free_bytes`. `sampled_at` is the repository (database) receive time minus `sample_age_ms`; no client clock is used. A `sample_age_ms` that would put `sampled_at` before the node's `created_at` is rejected with 400 `INVALID_REQUEST`. This is enforced by storage on the database clock (in memory, the injected clock), in the same transaction as the write and with the same time value that is stored, so a coordinator clock that lags or leads never causes a rejection. Order of outcomes: unknown node 404 `NODE_NOT_FOUND` first; then this rule (400); then the session and sequence rule (409 `TELEMETRY_OUT_OF_ORDER`). A rejected report writes nothing.
 
-**Response (200 OK):** `{"status":"ACK"}`.
+**Response (200 OK):** `{"status":"ACK","telemetry_interval_ms":10000}`, the current assigned interval, so a changed coordinator setting reaches a running node within one report. An accepted report stores `expires_at = received_at + 3 x` the interval stored for the node before this reply (the one the node was following), on the database clock; then the node's stored interval becomes the current setting. A rejected report changes neither.
 
 | Status | Code | When |
 |---|---|---|
@@ -609,7 +609,7 @@ Summary only, ordered by `node_id` ascending. `limit` is 1..500 (default 100); `
 
 ### 7.4 `GET /v1/nodes/{node_id}`
 
-The full view: `node_id`, `display_name`, `created_at`, `last_seen_at`, `hardware` (`version`, `contract_version`, `agent_version`, `reported_at` and the hardware fields, or `null`), `telemetry` (`contract_version`, `received_at`, `sampled_at` and the three values, or `null`) and `worker_ids`. It carries neither `session_id` nor `seq`. Unknown values are JSON `null`, never `0`. This is the only response that carries the sensitive fields: `cpu_model`, `gpu_model`, the core and GPU counts, `memory_total_bytes`, `disk_total_bytes`, `gpu_vram_total_bytes`, `agent_version` and every telemetry value. 404 `NODE_NOT_FOUND` for an unknown node.
+The full view: `node_id`, `display_name`, `created_at`, `last_seen_at`, `telemetry_interval_ms` (the interval last assigned to the node), `hardware` (`version`, `contract_version`, `agent_version`, `reported_at` and the hardware fields, or `null`), `telemetry` (`contract_version`, `received_at`, `sampled_at`, `expires_at`, `stale` and the three values, or `null`) and `worker_ids`. `stale` is true when the database clock is at or past `expires_at`, that is after 3 assigned intervals without an accepted report. Stale telemetry is unknown, not a sign that the node is unhealthy: it never changes a worker's status, a lease or a job. It carries neither `session_id` nor `seq`. Unknown values are JSON `null`, never `0`. This is the only response that carries the sensitive fields: `cpu_model`, `gpu_model`, the core and GPU counts, `memory_total_bytes`, `disk_total_bytes`, `gpu_vram_total_bytes`, `agent_version` and every telemetry value. 404 `NODE_NOT_FOUND` for an unknown node.
 
 ### 7.5 The local-only rule and its honest limits
 
@@ -629,4 +629,15 @@ Opt-in: with `MINICLOUD_NODE_REPORTING_ENABLED` not `true` the worker sends no n
 
 `POST /v1/workers/register` carrying `node_id` answered 400: register again at once without it, detach, then register the node and the worker again (one fallback per failure).
 
-`POST /v1/nodes/{node_id}/telemetry` (only with `MINICLOUD_NODE_TELEMETRY_INTERVAL` set; no default): one report at a time, first report sent right after attach (not after one interval), then one per interval, `seq` from 1 and +1 per attempt, a failed report is never resent. 200 next after the interval. 409 `TELEMETRY_OUT_OF_ORDER` new `session_id`, `seq` 1. 404 detach and register the node and the worker again. 400 log the code and go on. 5xx, transport error or timeout wait the longer of the interval and the failure backoff.
+`POST /v1/nodes/{node_id}/telemetry` at the interval the coordinator assigns (`telemetry_interval_ms` in the 200 of either node route; the worker has no setting for it: `MINICLOUD_NODE_TELEMETRY_INTERVAL` in the worker environment is ignored with one info line). The worker accepts a value only within 1 s..5 min; anything else keeps the last valid interval and logs one warning. No telemetry is sent before the first valid value. One report at a time, first report sent right after attach (not after one interval), then one per interval (a new value applies from the next report), `seq` from 1 and +1 per attempt, a failed report is never resent. 200 next after the interval. 409 `TELEMETRY_OUT_OF_ORDER` new `session_id`, `seq` 1. 404 detach and register the node and the worker again. 400 log the code and go on. 5xx, transport error or timeout wait the longer of the interval and the failure backoff.
+
+### 7.7 Node settings (NODE-HARDEN, ADR-0022 Section 18)
+
+| Setting | Process | Default and bounds |
+|---|---|---|
+| `MINICLOUD_NODE_TELEMETRY_INTERVAL` | coordinator | `10s`, `1s`..`5m`; assigned to every node. Set on a worker it is ignored (one info line). |
+| `MINICLOUD_NODE_HARDWARE_MAX_CHANGES` | coordinator | `3`, integer `1`..`9`: changed hardware versions per node per window |
+| `MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW` | coordinator | `60m`, `1m`..`24h`: the rolling window |
+| `MINICLOUD_NODE_HARDWARE_MIN_INTERVAL` | removed | present at all, the coordinator refuses to start; the error names the two settings above |
+
+Out-of-range or unparsable values are startup errors naming the key. The contract version stays `1`.

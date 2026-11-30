@@ -243,6 +243,9 @@ All configuration is loaded from environment variables:
 | `MINICLOUD_COORDINATOR_URL` | `http://127.0.0.1:8080` | Worker, CLI (`mc`) | `internal/config/config.go`, `cmd/mc/main.go` | Base URL of the coordinator service |
 | `MINICLOUD_WORKER_ID` | `""` (auto-generated) | Worker | `internal/config/config.go`, `cmd/worker/main.go` | Identifier for the worker (defaults to `worker_<hostname>_<pid>`) |
 | `MINICLOUD_WORKER_SLOTS` | `4` | Worker | `internal/config/config.go` | Maximum attempts the worker executes concurrently, 1 to 1024 (ADR-0019; before V2-0 the worker ran one at a time). Both policies use up to this many (under `round_robin` since V2-0b, ADR-0020). `1` reproduces the serial V1 behaviour and is the operator rollback for V2-0b |
+| `MINICLOUD_NODE_TELEMETRY_INTERVAL` | `10s` | Coordinator (ignored by the worker, one info line) | `internal/config/config.go` | Telemetry interval assigned to every node, 1s..5m (ADR-0022 Section 18) |
+| `MINICLOUD_NODE_HARDWARE_MAX_CHANGES` | `3` | Coordinator | `internal/config/config.go` | Changed hardware versions per node per window, 1..9 (ADR-0022 Section 18) |
+| `MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW` | `60m` | Coordinator | `internal/config/config.go` | Rolling window for the hardware change limit, 1m..24h; `MINICLOUD_NODE_HARDWARE_MIN_INTERVAL` is removed and refuses startup |
 | `MINICLOUD_TEST_DATABASE_URL` | `""` | Test Suites | `internal/storage/postgres/testhelper_test.go` | Isolated database URL for PostgreSQL integration tests (DB name must end in `_test`) |
 
 Malformed or unparseable numeric or duration values stop service startup with an error naming the variable; unset or empty values take their defaults. Coordinator validation requires `MINICLOUD_DEFAULT_MAX_ATTEMPTS` to be between 1 and 20, and grace values (`MINICLOUD_STARTUP_GRACE_PERIOD` and `MINICLOUD_OUTAGE_GRACE_WINDOW`) to be at least the lease duration (`MINICLOUD_LEASE_DURATION`).
