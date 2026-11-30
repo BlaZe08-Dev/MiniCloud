@@ -290,8 +290,9 @@ func TestAPI_ErrorBodyIsNotHTMLEscaped(t *testing.T) {
 	if want := domain.ErrInvalidRequest.Error() + ": " + msg; er.Error.Message != want {
 		t.Fatalf("decoded message %q, want %q", er.Error.Message, want)
 	}
-	// encoding/json always escapes U+2028/U+2029 inside plain string values, even with HTML escaping off;
-	// only < > & are asserted raw here. Poll payloads are json.RawMessage and stay byte-exact (T1).
+	// Only < > & are asserted raw here. Since GO-127 writeJSON also leaves U+2028/U+2029 raw in plain
+	// string values (up to go1.22 encoding/json escaped them there). Poll payloads are json.RawMessage
+	// and stay byte-exact (T1).
 	for _, esc := range []string{"\\u003c", "\\u003e", "\\u0026"} {
 		if strings.Contains(string(raw), esc) {
 			t.Fatalf("error body still escapes %s: %s", esc, raw)
