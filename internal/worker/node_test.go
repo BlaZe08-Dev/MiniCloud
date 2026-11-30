@@ -55,6 +55,9 @@ type ntRig struct {
 	cfg    *config.WorkerConfig
 	logs   *syncBuffer
 	script func(path string, hit int, body string) ntReply
+	// intervalMS is the telemetry_interval_ms the fake coordinator's default 200 replies assign; 0
+	// leaves the field out.
+	intervalMS int64
 
 	mu       sync.Mutex
 	reqs     []ntReq
@@ -98,9 +101,17 @@ func ntLogs(t *testing.T) *syncBuffer {
 	return buf
 }
 
-func ntSetup(t *testing.T, cfg config.WorkerConfig, script func(path string, hit int, body string) ntReply) *ntRig {
+// ntCfg is a worker configuration plus the interval the fake coordinator assigns (0: none).
+type ntCfg struct {
+	config.WorkerConfig
+	interval time.Duration
+}
+
+func ntSetup(t *testing.T, c ntCfg, script func(path string, hit int, body string) ntReply) *ntRig {
 	t.Helper()
-	r := &ntRig{t: t, script: script, hits: map[string]int{}, logs: ntLogs(t), clock: workertest.NewFakeClock(time.Unix(1_700_000_000, 0))}
+	cfg := c.WorkerConfig
+	r := &ntRig{t: t, script: script, hits: map[string]int{}, logs: ntLogs(t), clock: workertest.NewFakeClock(time.Unix(1_700_000_000, 0)),
+		intervalMS: c.interval.Milliseconds()}
 	r.ts = httptest.NewServer(http.HandlerFunc(r.serve))
 	t.Cleanup(r.ts.Close)
 	cfg.WorkerID, cfg.CoordinatorURL, cfg.TotalSlots, cfg.HeartbeatInterval = "w1", r.ts.URL, 1, time.Hour
@@ -131,7 +142,7 @@ func (r *ntRig) serve(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if rep.status == 0 {
-		rep = ntDefault(req.URL.Path)
+		rep = r.ntDefault(req.URL.Path)
 	}
 	for k, v := range rep.header {
 		w.Header().Set(k, v)
@@ -140,14 +151,18 @@ func (r *ntRig) serve(w http.ResponseWriter, req *http.Request) {
 	_, _ = io.WriteString(w, rep.body)
 }
 
-func ntDefault(path string) ntReply {
+func (r *ntRig) ntDefault(path string) ntReply {
+	iv := ""
+	if r.intervalMS > 0 {
+		iv = fmt.Sprintf(`,"telemetry_interval_ms":%d`, r.intervalMS)
+	}
 	switch {
 	case path == ntPollPath:
 		return ntReply{status: http.StatusNoContent}
 	case path == "/v1/nodes/register":
-		return ntReply{status: 200, body: `{"status":"REGISTERED"}`}
+		return ntReply{status: 200, body: `{"status":"REGISTERED"` + iv + `}`}
 	case strings.HasSuffix(path, "/telemetry"):
-		return ntReply{status: 200, body: `{"status":"ACK"}`}
+		return ntReply{status: 200, body: `{"status":"ACK"` + iv + `}`}
 	}
 	return ntReply{status: 200, body: `{"status":"ACK"}`}
 }
@@ -303,8 +318,9 @@ func (r *ntRig) polls() int { return r.count("POST " + ntPollPath) }
 // and refuses an existing one that is wider (t.TempDir is 0775).
 func ntDir(t *testing.T) string { return filepath.Join(t.TempDir(), "state") }
 
-func ntOn(dir string, interval time.Duration) config.WorkerConfig {
-	return config.WorkerConfig{NodeReportingEnabled: true, NodeStateDir: dir, NodeTelemetryInterval: interval}
+// ntOn turns reporting on; interval is what the fake coordinator assigns (0: no interval).
+func ntOn(dir string, interval time.Duration) ntCfg {
+	return ntCfg{WorkerConfig: config.WorkerConfig{NodeReportingEnabled: true, NodeStateDir: dir}, interval: interval}
 }
 
 func ntField(t *testing.T, body, key string) any {
@@ -354,7 +370,7 @@ func TestWorker_RegistersNodeThenSelf(t *testing.T) {
 }
 
 func TestWorker_ReportingOff_LegacyRegistration(t *testing.T) {
-	r := ntSetup(t, config.WorkerConfig{}, nil)
+	r := ntSetup(t, ntCfg{}, nil)
 	var probeCalls int
 	var mu sync.Mutex
 	worker.SetProbeFactoryForTest(r.agent, func(string) platform.Probe {
@@ -421,7 +437,7 @@ func ntStateDirOff(t *testing.T, dir string, check func()) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	r := ntSetup(t, config.WorkerConfig{NodeStateDir: dir}, nil)
+	r := ntSetup(t, ntCfg{WorkerConfig: config.WorkerConfig{NodeStateDir: dir}}, nil)
 	worker.SetProbeFactoryForTest(r.agent, func(string) platform.Probe {
 		t.Error("the probe must not be built with node reporting off")
 		return &ntProbe{}
@@ -563,15 +579,25 @@ func TestWorker_ReportingOn_NoTelemetryIntervalSendsNoTelemetry(t *testing.T) {
 	if !strings.Contains(r.bodies(ntWorkReg)[0], `"node_id"`) {
 		t.Fatal("the worker registration did not carry node_id")
 	}
-	infos := 0
-	for _, line := range strings.Split(r.logs.String(), "\n") {
-		if strings.Contains(line, `"level":"INFO"`) && strings.Contains(line, "MINICLOUD_NODE_TELEMETRY_INTERVAL") {
-			infos++
+	// NODE-HARDEN: the coordinator assigned no interval (the reply has none), so no telemetry is sent
+	// and the refusal is logged once.
+	if n := ntCountLines(r.logs.String(), `"level":"WARN"`, "telemetry interval outside"); n != 1 {
+		t.Fatalf("warnings about the missing interval = %d, want 1", n)
+	}
+}
+
+func ntCountLines(logs string, parts ...string) int {
+	n := 0
+	for _, line := range strings.Split(logs, "\n") {
+		all := line != ""
+		for _, p := range parts {
+			all = all && strings.Contains(line, p)
+		}
+		if all {
+			n++
 		}
 	}
-	if infos != 1 {
-		t.Fatalf("info lines about the unset interval = %d, want 1", infos)
-	}
+	return n
 }
 
 func TestWorker_TelemetrySeqIncreasesAndRetryUsesNewSeq(t *testing.T) {
@@ -684,6 +710,8 @@ func TestWorker_Node429_RegistersWithNodeIDAndRetriesAfter(t *testing.T) {
 		{"not a number", map[string]string{"Retry-After": "soon"}, 60 * time.Second},
 		{"negative", map[string]string{"Retry-After": "-3"}, 60 * time.Second},
 		{"huge is capped at 24 h", map[string]string{"Retry-After": "99999999999"}, 24 * time.Hour},
+		// F-AUDIT-1 (e): "0" is floored at one second, so a 429 can never become a hot loop.
+		{"zero is floored at 1 s", map[string]string{"Retry-After": "0"}, time.Second},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -943,5 +971,223 @@ func TestWorker_NodeGoroutineStopsWithRun(t *testing.T) {
 			t.Fatalf("goroutines: %d after Run returned, baseline %d\n%s", runtime.NumGoroutine(), baseline, buf[:n])
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestWorker_FollowsAssignedTelemetryInterval (NODE-HARDEN): the worker waits the interval the
+// coordinator assigned in its last valid reply (registration, then every telemetry reply). A value
+// outside 1 s..5 min is refused: the last valid interval stays and one warning is logged per run of
+// the same bad value (an int64 that would overflow a Duration into range included).
+func TestWorker_FollowsAssignedTelemetryInterval(t *testing.T) {
+	assigned := []string{"5000", "999", "999", "300001", "9223372036854775807", "0", "2000"}
+	r := ntSetup(t, ntOn(ntDir(t), 2*time.Second), func(path string, hit int, _ string) ntReply {
+		if strings.HasSuffix(path, "/telemetry") && hit < len(assigned) {
+			return ntReply{status: 200, body: `{"status":"ACK","telemetry_interval_ms":` + assigned[hit] + `}`}
+		}
+		return ntReply{}
+	})
+	r.start()
+	r.waitCount("telemetry", 1) // the first report goes out at attach
+	var waits []time.Duration
+	for i := 1; i <= len(assigned); i++ {
+		waits = append(waits, r.tickNext())
+		r.waitCount("telemetry", i+1)
+	}
+	want := []time.Duration{5 * time.Second, 5 * time.Second, 5 * time.Second, 5 * time.Second, 5 * time.Second, 5 * time.Second, 2 * time.Second}
+	if !slices.Equal(waits, want) {
+		t.Fatalf("waits after each reply = %v, want %v", waits, want)
+	}
+	logs := r.logs.String()
+	for _, v := range []string{"999", "300001", "9223372036854775807", "0"} {
+		if got := ntCountLines(logs, `"level":"WARN"`, "telemetry interval outside", `"telemetry_interval_ms":`+v+`,`); got != 1 {
+			t.Errorf("warnings naming %s = %d, want 1", v, got)
+		}
+	}
+}
+
+// TestWorker_NoValidIntervalNoTelemetry (NODE-HARDEN): before the first valid assigned interval the
+// worker sends no telemetry, whether the registration reply has no interval or an out-of-bounds one.
+func TestWorker_NoValidIntervalNoTelemetry(t *testing.T) {
+	for _, iv := range []string{"0", "999", "300001", "-1000", `"10000"`} {
+		t.Run(iv, func(t *testing.T) {
+			r := ntSetup(t, ntOn(ntDir(t), 0), func(path string, _ int, _ string) ntReply {
+				if path == "/v1/nodes/register" {
+					return ntReply{status: 200, body: `{"status":"REGISTERED","telemetry_interval_ms":` + iv + `}`}
+				}
+				return ntReply{}
+			})
+			r.start()
+			r.waitCount(ntWorkReg, 1)
+			for i := 0; i < 3; i++ {
+				r.advanceUntilPoll(24 * time.Hour)
+			}
+			r.stop()
+			if n := r.count("telemetry"); n != 0 {
+				t.Fatalf("%d telemetry reports sent without a valid interval", n)
+			}
+			if n := ntCountLines(r.logs.String(), `"level":"WARN"`, "telemetry interval outside"); n != 1 {
+				t.Fatalf("warnings = %d, want 1", n)
+			}
+		})
+	}
+}
+
+// TestWorker_TelemetryIntervalEnvIgnored (NODE-HARDEN): MINICLOUD_NODE_TELEMETRY_INTERVAL belongs to
+// the coordinator. A worker that has it set (one shared .env) starts and works normally and logs one
+// info line naming the key; without it, no such line. With reporting on, the interval it follows is
+// the coordinator's, not anything local.
+func TestWorker_TelemetryIntervalEnvIgnored(t *testing.T) {
+	for _, set := range []bool{true, false} {
+		for _, reporting := range []bool{true, false} {
+			t.Run(fmt.Sprintf("set=%v reporting=%v", set, reporting), func(t *testing.T) {
+				c := ntCfg{}
+				if reporting {
+					c = ntOn(ntDir(t), 3*time.Second)
+				}
+				c.NodeTelemetryIntervalSet = set
+				r := ntSetup(t, c, nil)
+				r.start()
+				r.waitCount(ntWorkReg, 1)
+				if reporting {
+					r.waitCount("telemetry", 1)
+					if d := r.tickNext(); d != 3*time.Second {
+						t.Fatalf("telemetry wait = %v, want the coordinator's 3 s", d)
+					}
+				} else {
+					r.advanceUntilPoll(time.Hour)
+				}
+				r.stop()
+				want := 0
+				if set {
+					want = 1
+				}
+				if n := ntCountLines(r.logs.String(), `"level":"INFO"`, "MINICLOUD_NODE_TELEMETRY_INTERVAL is ignored by the worker"); n != want {
+					t.Fatalf("info lines naming the key = %d, want %d", n, want)
+				}
+			})
+		}
+	}
+}
+
+// TestWorker_ReattachStopsOldTelemetryTimer (F-AUDIT-2): register() on the work loop detaches the
+// node (400 to node_id, D5) while a telemetry timer is armed. The re-attach must stop that timer, so
+// exactly one telemetry timer is pending afterwards, not the stale one as well.
+func TestWorker_ReattachStopsOldTelemetryTimer(t *testing.T) {
+	gate := make(chan struct{})
+	r := ntSetup(t, ntOn(ntDir(t), 10*time.Second), func(path string, hit int, body string) ntReply {
+		switch {
+		case path == ntPollPath && hit == 0:
+			<-gate // poll only once the first telemetry timer is armed
+			return ntErr(404, "WORKER_NOT_FOUND", nil)
+		case path == "/v1/workers/register" && hit == 1:
+			return ntErr(400, "INVALID_REQUEST", nil) // the work loop's register() carries node_id
+		}
+		return ntReply{}
+	})
+	r.start()
+	ntWaitFor(t, "the first telemetry timer", func() bool { return len(r.nodeTimers()) >= 1 })
+	close(gate)
+	idle := func() int {
+		n := 0
+		for _, d := range r.clock.Requested() {
+			if d == worker.IdlePollInterval {
+				n++
+			}
+		}
+		return n
+	}
+	ntWaitFor(t, "re-attach, the second report and the work loop's idle wait", func() bool {
+		return r.count("telemetry") >= 2 && len(r.nodeTimers()) >= 2 && idle() >= 1
+	})
+	// The woken node goroutine and the work loop's second registration run concurrently, so only the
+	// counts are fixed: node 2, worker 4 (start, 400, fallback, re-attach), telemetry 2.
+	if n, w, tel := r.count(ntNodeReg), r.count(ntWorkReg), r.count("telemetry"); n != 2 || w != 4 || tel != 2 {
+		t.Fatalf("node %d worker %d telemetry %d, want 2, 4, 2: %v", n, w, tel, r.flow())
+	}
+	// No clock advance happened: the pending timers are the work loop's idle wait and the node's
+	// telemetry timers that were not stopped.
+	if got := r.clock.Pending(); got != 2 {
+		t.Fatalf("pending timers = %d, want 2 (idle wait + one telemetry timer); the old telemetry timer was not stopped", got)
+	}
+}
+
+// TestWorker_NodeErrorCodeSanitized (F-AUDIT-1 (c)): a coordinator error code that is not upper case,
+// digits and underscore (or is longer than 64 bytes) never reaches a log line.
+func TestWorker_NodeErrorCodeSanitized(t *testing.T) {
+	for _, code := range []string{"injected lower case", "INJECTED\nFORGED", strings.Repeat("A", 65)} {
+		t.Run(fmt.Sprintf("%.12q", code), func(t *testing.T) {
+			r := ntSetup(t, ntOn(ntDir(t), 0), func(path string, _ int, _ string) ntReply {
+				if path == "/v1/nodes/register" {
+					return ntErr(503, code, nil)
+				}
+				return ntReply{}
+			})
+			r.start()
+			ntWaitFor(t, "the first poll", func() bool { return r.polls() >= 1 }) // registration done
+			r.stop()
+			logs := r.logs.String()
+			if n := ntCountLines(logs, "node registration was not accepted", `"status":503`, `"code":""`); n != 1 {
+				t.Fatalf("want one warning with an empty code, got %d:\n%s", n, logs)
+			}
+			enc, _ := json.Marshal(code)
+			if strings.Contains(logs, strings.Trim(string(enc), `"`)) {
+				t.Fatalf("logs carry the hostile code %q:\n%s", code, logs)
+			}
+		})
+	}
+}
+
+// TestWorker_NodeResponseReadIsBounded (F-AUDIT-1 (d)): a node reply is read up to 64 KiB only. A 200
+// registration whose interval sits after 64 KiB of padding is cut off, so the interval is not taken
+// and no telemetry is sent.
+func TestWorker_NodeResponseReadIsBounded(t *testing.T) {
+	pad := strings.Repeat("x", 64<<10)
+	r := ntSetup(t, ntOn(ntDir(t), 0), func(path string, _ int, _ string) ntReply {
+		if path == "/v1/nodes/register" {
+			return ntReply{status: 200, body: `{"status":"REGISTERED","pad":"` + pad + `","telemetry_interval_ms":1000}`}
+		}
+		return ntReply{}
+	})
+	r.start()
+	r.waitCount(ntWorkReg, 1)
+	for i := 0; i < 3; i++ {
+		r.advanceUntilPoll(time.Hour)
+	}
+	r.stop()
+	if n := r.count("telemetry"); n != 0 {
+		t.Fatalf("%d telemetry reports: the interval past 64 KiB was read", n)
+	}
+	if !strings.Contains(r.bodies(ntWorkReg)[0], `"node_id"`) {
+		t.Fatal("a cut-off 200 must still attach the node")
+	}
+}
+
+// TestWorker_RegisterKeepsReattachedNode (F-AUDIT-1 (b), D5): register() detaches only the node ID it
+// sent. If the node goroutine re-attached while the request with node_id was in flight, the 400 must
+// not clear the new attachment (compare-and-swap, not an unconditional store) and must not wake the
+// node goroutine.
+func TestWorker_RegisterKeepsReattachedNode(t *testing.T) {
+	var a *worker.Agent
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		raw, _ := io.ReadAll(req.Body)
+		if req.URL.Path == "/v1/workers/register" && strings.Contains(string(raw), "node_id") {
+			worker.AttachNodeForTest(a, "re-attached") // the node goroutine re-attaches meanwhile
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"code":"INVALID_REQUEST","message":"x"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"status":"ACK"}`)
+	}))
+	t.Cleanup(ts.Close)
+	a = worker.NewAgent(&config.WorkerConfig{WorkerID: "w1", CoordinatorURL: ts.URL, TotalSlots: 1, HeartbeatInterval: time.Hour}, executor.NewRegistry())
+	worker.AttachNodeForTest(a, "first")
+	if err := worker.RegisterForTest(context.Background(), a); err != nil {
+		t.Fatal(err)
+	}
+	if got := worker.AttachedNodeForTest(a); got == nil || *got != "re-attached" {
+		t.Fatalf("attached node after the 400 = %v, want the re-attached one kept", got)
+	}
+	if worker.NodeWokenForTest(a) {
+		t.Fatal("the node goroutine was woken although its new attachment was kept")
 	}
 }

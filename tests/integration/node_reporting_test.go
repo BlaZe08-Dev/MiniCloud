@@ -67,7 +67,7 @@ func nrWait(t *testing.T, what string, cond func() bool) {
 func TestNodeReporting_LocalOnlyAttachesAndLegacyWithout(t *testing.T) {
 	t.Run("local-only coordinator: node registered, attached, telemetry sent", func(t *testing.T) {
 		url, stop := nrStart(t, true, config.WorkerConfig{
-			NodeReportingEnabled: true, NodeStateDir: filepath.Join(t.TempDir(), "state"), NodeTelemetryInterval: 50 * time.Millisecond})
+			NodeReportingEnabled: true, NodeStateDir: filepath.Join(t.TempDir(), "state")})
 		defer stop()
 		var workers struct {
 			Workers []map[string]any `json:"workers"`
@@ -101,7 +101,7 @@ func TestNodeReporting_LocalOnlyAttachesAndLegacyWithout(t *testing.T) {
 
 	t.Run("same worker against a coordinator that is not local-only: legacy, job runs", func(t *testing.T) {
 		url, stop := nrStart(t, false, config.WorkerConfig{
-			NodeReportingEnabled: true, NodeStateDir: filepath.Join(t.TempDir(), "state"), NodeTelemetryInterval: 50 * time.Millisecond})
+			NodeReportingEnabled: true, NodeStateDir: filepath.Join(t.TempDir(), "state")})
 		defer stop()
 		body, _ := json.Marshal(map[string]any{"task_type": "echo", "payload": map[string]string{"message": "hi"}})
 		nrWait(t, "the worker to register", func() bool {

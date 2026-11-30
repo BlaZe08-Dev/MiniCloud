@@ -66,35 +66,24 @@ func TestConfig_NodeIntervals_Validation(t *testing.T) {
 			t.Errorf("value %q: err = %v, want an error naming the key and the value", v, err)
 		}
 	}
-	// Worker side: MINICLOUD_NODE_TELEMETRY_INTERVAL, examined only when reporting is on.
+	// Worker side (NODE-HARDEN): MINICLOUD_NODE_TELEMETRY_INTERVAL is a coordinator key. The worker
+	// never parses it and never fails on it, whatever the value and whether reporting is on; it only
+	// records that the key is set, so it can log that it ignores it.
 	const tkey = "MINICLOUD_NODE_TELEMETRY_INTERVAL"
-	for _, v := range []string{"0s", "-5s", "5", "garbage"} {
+	for _, reporting := range []string{"true", "false"} {
+		for _, v := range []string{"0s", "-5s", "5", "garbage", "1ns", "45s"} {
+			unsetNodeWorkerEnv(t)
+			t.Setenv("MINICLOUD_NODE_REPORTING_ENABLED", reporting)
+			t.Setenv(tkey, v)
+			if cfg, err := config.LoadWorkerConfig(); err != nil || !cfg.NodeTelemetryIntervalSet {
+				t.Errorf("reporting=%s interval %q: cfg %+v err %v, want no error and the key recorded as set", reporting, v, cfg, err)
+			}
+		}
 		unsetNodeWorkerEnv(t)
-		t.Setenv("MINICLOUD_NODE_REPORTING_ENABLED", "true")
-		t.Setenv(tkey, v)
-		if _, err := config.LoadWorkerConfig(); err == nil || !strings.Contains(err.Error(), tkey) {
-			t.Errorf("interval %q: err = %v, want an error naming the key", v, err)
+		t.Setenv("MINICLOUD_NODE_REPORTING_ENABLED", reporting)
+		if cfg, err := config.LoadWorkerConfig(); err != nil || cfg.NodeTelemetryIntervalSet {
+			t.Errorf("reporting=%s, key unset: cfg %+v err %v, want not set", reporting, cfg, err)
 		}
-		t.Setenv("MINICLOUD_NODE_REPORTING_ENABLED", "false")
-		if _, err := config.LoadWorkerConfig(); err != nil {
-			t.Errorf("interval %q with reporting off: %v, want it ignored", v, err)
-		}
-	}
-	for _, set := range []bool{false, true} {
-		unsetNodeWorkerEnv(t)
-		t.Setenv("MINICLOUD_NODE_REPORTING_ENABLED", "true")
-		if set {
-			t.Setenv(tkey, "")
-		}
-		if cfg, err := config.LoadWorkerConfig(); err != nil || cfg.NodeTelemetryInterval != 0 {
-			t.Errorf("unset/empty (set=%v): %v, %v, want 0", set, cfg, err)
-		}
-	}
-	unsetNodeWorkerEnv(t)
-	t.Setenv("MINICLOUD_NODE_REPORTING_ENABLED", "true")
-	t.Setenv(tkey, "45s")
-	if cfg, err := config.LoadWorkerConfig(); err != nil || cfg.NodeTelemetryInterval != 45*time.Second {
-		t.Errorf("45s: %v, %v", cfg, err)
 	}
 }
 

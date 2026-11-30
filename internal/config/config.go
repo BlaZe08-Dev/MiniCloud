@@ -101,10 +101,12 @@ type WorkerConfig struct {
 
 	// Node reporting (ADR-0022 Section 4.5, V2-1d). Off unless NodeReportingEnabled is true; a state
 	// directory alone is not consent. NodeStateDir is stored as given; it is checked only when
-	// reporting is on. NodeTelemetryInterval 0 means unset (no default, OD-23).
-	NodeReportingEnabled  bool
-	NodeStateDir          string
-	NodeTelemetryInterval time.Duration
+	// reporting is on. The telemetry interval is assigned by the coordinator (OD-23):
+	// NodeTelemetryIntervalSet only records that MINICLOUD_NODE_TELEMETRY_INTERVAL (a coordinator key,
+	// often in the same .env) is set, so the worker can log that it ignores it.
+	NodeReportingEnabled     bool
+	NodeStateDir             string
+	NodeTelemetryIntervalSet bool
 }
 
 // LoadCoordinatorConfig loads and validates configuration from environment variables.
@@ -338,11 +340,13 @@ func LoadWorkerConfig() (*WorkerConfig, error) {
 	cfg := &WorkerConfig{
 		NodeReportingEnabled: reporting,
 		NodeStateDir:         getEnv("MINICLOUD_NODE_STATE_DIR", ""),
-		WorkerID:             getEnv("MINICLOUD_WORKER_ID", ""),
-		CoordinatorURL:       getEnv("MINICLOUD_COORDINATOR_URL", "http://127.0.0.1:8080"),
-		TotalSlots:           slots,
-		HeartbeatInterval:    heartbeat,
-		LogLevel:             getEnv("MINICLOUD_LOG_LEVEL", "info"),
+		// Never parsed by the worker and never an error here.
+		NodeTelemetryIntervalSet: os.Getenv("MINICLOUD_NODE_TELEMETRY_INTERVAL") != "",
+		WorkerID:                 getEnv("MINICLOUD_WORKER_ID", ""),
+		CoordinatorURL:           getEnv("MINICLOUD_COORDINATOR_URL", "http://127.0.0.1:8080"),
+		TotalSlots:               slots,
+		HeartbeatInterval:        heartbeat,
+		LogLevel:                 getEnv("MINICLOUD_LOG_LEVEL", "info"),
 	}
 
 	if cfg.CoordinatorURL == "" {
@@ -362,12 +366,6 @@ func LoadWorkerConfig() (*WorkerConfig, error) {
 	if cfg.NodeReportingEnabled {
 		if cfg.NodeStateDir != "" && !filepath.IsAbs(cfg.NodeStateDir) {
 			return nil, fmt.Errorf("MINICLOUD_NODE_STATE_DIR must be an absolute path")
-		}
-		if os.Getenv("MINICLOUD_NODE_TELEMETRY_INTERVAL") != "" { // unset or empty stays 0: no default (OD-23)
-			cfg.NodeTelemetryInterval, err = getPositiveDurationEnv("MINICLOUD_NODE_TELEMETRY_INTERVAL", 0)
-			if err != nil {
-				return nil, err
-			}
 		}
 	}
 
