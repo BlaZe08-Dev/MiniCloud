@@ -32,11 +32,12 @@ const fkNodeTelemetryNode = "node_telemetry_node_id_fkey"
 // RegisterNode implements storage.Repository, following ADR-0022 Section 8.1 step by step. Database
 // time is read once, after the node row lock, and that single value serves the rate-limit decision
 // and every timestamp the transaction writes, so the decision and the stored time agree.
-func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistration, minInterval time.Duration) (*domain.NodeRegistrationResult, error) {
+func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistration, minInterval, telemetryInterval time.Duration) (*domain.NodeRegistrationResult, error) {
 	if err := reg.Validate(); err != nil {
 		return nil, err
 	}
 	hash := reg.Hardware.ContentHash()
+	intervalMS := telemetryInterval.Milliseconds()
 
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -46,17 +47,18 @@ func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistrati
 
 	// Step 1: create the node if it is new; write nothing for an existing one.
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO nodes (id, display_name, created_at, last_seen_at)
-		VALUES ($1, $2, clock_timestamp(), clock_timestamp())
-		ON CONFLICT (id) DO NOTHING;`, reg.NodeID, reg.DisplayName); err != nil {
+		INSERT INTO nodes (id, display_name, created_at, last_seen_at, telemetry_interval_ms)
+		VALUES ($1, $2, clock_timestamp(), clock_timestamp(), $3)
+		ON CONFLICT (id) DO NOTHING;`, reg.NodeID, reg.DisplayName, intervalMS); err != nil {
 		return nil, mapPgError(err)
 	}
 
 	// Step 2: serialise concurrent registrations of this ID without a key update.
 	var storedName string
 	var lastSeenAt time.Time
+	var storedIntervalMS int64
 	if err := tx.QueryRow(ctx, `
-		SELECT display_name, last_seen_at FROM nodes WHERE id = $1 FOR NO KEY UPDATE;`, reg.NodeID).Scan(&storedName, &lastSeenAt); err != nil {
+		SELECT display_name, last_seen_at, telemetry_interval_ms FROM nodes WHERE id = $1 FOR NO KEY UPDATE;`, reg.NodeID).Scan(&storedName, &lastSeenAt, &storedIntervalMS); err != nil {
 		return nil, mapPgError(err)
 	}
 
@@ -85,7 +87,8 @@ func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistrati
 	}
 
 	updateNode := func() error {
-		_, err := tx.Exec(ctx, `UPDATE nodes SET display_name = $2, last_seen_at = $3 WHERE id = $1;`, reg.NodeID, reg.DisplayName, now)
+		_, err := tx.Exec(ctx, `UPDATE nodes SET display_name = $2, last_seen_at = $3, telemetry_interval_ms = $4 WHERE id = $1;`,
+			reg.NodeID, reg.DisplayName, now, intervalMS)
 		return err
 	}
 	insertHardware := func(version int) error {
@@ -113,10 +116,10 @@ func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistrati
 			return nil, mapPgError(err)
 		}
 	case newestHash == hash:
-		// Same hash: no hardware row, never limited. Write the nodes row only when the name
-		// changed or last_seen_at is at least one interval old.
+		// Same hash: no hardware row, never limited. Write the nodes row only when the name or the
+		// assigned interval changed or last_seen_at is at least one interval old.
 		_, seenRecently := domain.HardwareUpdateLimit(lastSeenAt, now, minInterval)
-		if storedName != reg.DisplayName || !seenRecently {
+		if storedName != reg.DisplayName || storedIntervalMS != intervalMS || !seenRecently {
 			if err := updateNode(); err != nil {
 				return nil, mapPgError(err)
 			}
@@ -144,7 +147,7 @@ func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistrati
 	if err := tx.Commit(ctx); err != nil {
 		return nil, mapPgError(err)
 	}
-	return &domain.NodeRegistrationResult{HardwareVersion: version}, nil
+	return &domain.NodeRegistrationResult{HardwareVersion: version, TelemetryInterval: telemetryInterval}, nil
 }
 
 // RecordNodeTelemetry implements storage.Repository (ADR-0022 Section 3.3). One transaction, two
@@ -153,8 +156,10 @@ func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistrati
 // runs); then sampled_at = dbNow - sample_age_ms strictly before created_at is ErrInvalidRequest
 // (nothing is written); then the conditional upsert, which is passed the same dbNow-derived values
 // so the stored sampled_at is the value that was checked. Zero upsert rows means ErrTelemetryOutOfOrder
-// and nothing changed.
-func (r *Repository) RecordNodeTelemetry(ctx context.Context, nodeID string, report domain.NodeTelemetryReport) error {
+// and nothing changed. The upsert also writes expires_at = dbNow + 3 x the interval read in statement 1
+// (the one stored before this report). An accepted report then stores telemetryInterval on the node
+// row, only when it differs, so a steady stream never writes nodes (ADR-0022 Section 8.3).
+func (r *Repository) RecordNodeTelemetry(ctx context.Context, nodeID string, report domain.NodeTelemetryReport, telemetryInterval time.Duration) error {
 	if err := report.Validate(); err != nil {
 		return err
 	}
@@ -165,7 +170,9 @@ func (r *Repository) RecordNodeTelemetry(ctx context.Context, nodeID string, rep
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var createdAt, dbNow time.Time
-	if err := tx.QueryRow(ctx, `SELECT created_at, clock_timestamp() FROM nodes WHERE id = $1 FOR KEY SHARE;`, nodeID).Scan(&createdAt, &dbNow); err != nil {
+	var prevIntervalMS int64
+	if err := tx.QueryRow(ctx, `SELECT created_at, clock_timestamp(), telemetry_interval_ms FROM nodes WHERE id = $1 FOR KEY SHARE;`,
+		nodeID).Scan(&createdAt, &dbNow, &prevIntervalMS); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNodeNotFound
 		}
@@ -180,18 +187,20 @@ func (r *Repository) RecordNodeTelemetry(ctx context.Context, nodeID string, rep
 	err = tx.QueryRow(ctx, `
 		INSERT INTO node_telemetry AS t
 			(node_id, contract_version, session_id, seq, received_at, sampled_at,
-			 cpu_load_1m_milli, memory_available_bytes, disk_free_bytes)
-		VALUES ($1, $2, $3, $4, $5, $9, $6, $7, $8)
+			 cpu_load_1m_milli, memory_available_bytes, disk_free_bytes, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $9, $6, $7, $8, $10)
 		ON CONFLICT (node_id) DO UPDATE SET
 			contract_version = EXCLUDED.contract_version, session_id = EXCLUDED.session_id,
 			seq = EXCLUDED.seq, received_at = EXCLUDED.received_at, sampled_at = EXCLUDED.sampled_at,
+			expires_at = EXCLUDED.expires_at,
 			cpu_load_1m_milli = EXCLUDED.cpu_load_1m_milli,
 			memory_available_bytes = EXCLUDED.memory_available_bytes,
 			disk_free_bytes = EXCLUDED.disk_free_bytes
 		WHERE t.session_id <> EXCLUDED.session_id OR t.seq < EXCLUDED.seq
 		RETURNING seq;`,
 		nodeID, report.ContractVersion, report.SessionID, report.Seq, dbNow,
-		report.CPULoad1mMilli, report.MemoryAvailableBytes, report.DiskFreeBytes, sampledAt).Scan(&seq)
+		report.CPULoad1mMilli, report.MemoryAvailableBytes, report.DiskFreeBytes, sampledAt,
+		domain.TelemetryExpiresAt(dbNow, time.Duration(prevIntervalMS)*time.Millisecond)).Scan(&seq)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrTelemetryOutOfOrder
@@ -201,6 +210,11 @@ func (r *Repository) RecordNodeTelemetry(ctx context.Context, nodeID string, rep
 			return domain.ErrNodeNotFound
 		}
 		return mapPgError(err)
+	}
+	if ms := telemetryInterval.Milliseconds(); ms != prevIntervalMS {
+		if _, err := tx.Exec(ctx, `UPDATE nodes SET telemetry_interval_ms = $2 WHERE id = $1;`, nodeID, ms); err != nil {
+			return mapPgError(err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return mapPgError(err)
@@ -283,7 +297,7 @@ func (r *Repository) loadNodeViews(ctx context.Context, only *string, afterID st
 	}
 
 	rows, err := tx.Query(ctx, `
-		SELECT id, display_name, created_at, last_seen_at FROM nodes
+		SELECT id, display_name, created_at, last_seen_at, telemetry_interval_ms FROM nodes
 		WHERE id = ANY($1) ORDER BY id;`, ids)
 	if err != nil {
 		return nil, mapPgError(err)
@@ -291,7 +305,7 @@ func (r *Repository) loadNodeViews(ctx context.Context, only *string, afterID st
 	byID := map[string]*domain.NodeView{}
 	for rows.Next() {
 		v := &domain.NodeView{WorkerIDs: []string{}}
-		if err := rows.Scan(&v.ID, &v.DisplayName, &v.CreatedAt, &v.LastSeenAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.DisplayName, &v.CreatedAt, &v.LastSeenAt, &v.TelemetryIntervalMS); err != nil {
 			rows.Close()
 			return nil, mapPgError(err)
 		}
@@ -334,7 +348,8 @@ func (r *Repository) loadNodeViews(ctx context.Context, only *string, afterID st
 	}
 
 	tRows, err := tx.Query(ctx, `
-		SELECT node_id, contract_version, received_at, sampled_at, cpu_load_1m_milli, memory_available_bytes, disk_free_bytes
+		SELECT node_id, contract_version, received_at, sampled_at, expires_at, clock_timestamp() >= expires_at,
+		       cpu_load_1m_milli, memory_available_bytes, disk_free_bytes
 		FROM node_telemetry WHERE node_id = ANY($1);`, ids)
 	if err != nil {
 		return nil, mapPgError(err)
@@ -342,12 +357,12 @@ func (r *Repository) loadNodeViews(ctx context.Context, only *string, afterID st
 	for tRows.Next() {
 		var nodeID string
 		var t domain.NodeTelemetryView
-		if err := tRows.Scan(&nodeID, &t.ContractVersion, &t.ReceivedAt, &t.SampledAt,
+		if err := tRows.Scan(&nodeID, &t.ContractVersion, &t.ReceivedAt, &t.SampledAt, &t.ExpiresAt, &t.Stale,
 			&t.CPULoad1mMilli, &t.MemoryAvailableBytes, &t.DiskFreeBytes); err != nil {
 			tRows.Close()
 			return nil, mapPgError(err)
 		}
-		t.ReceivedAt, t.SampledAt = t.ReceivedAt.UTC(), t.SampledAt.UTC()
+		t.ReceivedAt, t.SampledAt, t.ExpiresAt = t.ReceivedAt.UTC(), t.SampledAt.UTC(), t.ExpiresAt.UTC()
 		if v := byID[nodeID]; v != nil {
 			v.Telemetry = &t
 		}

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // ErrInvalidGraceConfiguration is returned when a grace setting is shorter than the attempt lease
@@ -57,6 +59,9 @@ type CoordinatorConfig struct {
 	// NodeMaxCount is MINICLOUD_NODE_MAX_COUNT: the soft ceiling on registered nodes (audit A-04).
 	// Default 10000, placeholder, not measured.
 	NodeMaxCount int
+	// NodeTelemetryInterval is MINICLOUD_NODE_TELEMETRY_INTERVAL (OD-23, owner decision 2026-11-30):
+	// the interval the coordinator assigns to every node. Default 10s, bounds 1s..5m.
+	NodeTelemetryInterval time.Duration
 	// NodeLocalOnly is decided once from HTTPAddr (IsLocalOnlyAddr) and never recomputed.
 	NodeLocalOnly bool
 }
@@ -200,6 +205,7 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 
 		NodeHardwareMinInterval: posDuration("MINICLOUD_NODE_HARDWARE_MIN_INTERVAL", DefaultNodeHardwareMinInterval),
 		NodeMaxCount:            posInt("MINICLOUD_NODE_MAX_COUNT", DefaultNodeMaxCount),
+		NodeTelemetryInterval:   plainDuration("MINICLOUD_NODE_TELEMETRY_INTERVAL", domain.DefaultTelemetryInterval),
 	}
 	cfg.NodeLocalOnly = IsLocalOnlyAddr(cfg.HTTPAddr)
 
@@ -208,6 +214,10 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 	}
 	if cfg.HTTPAddr == "" {
 		return nil, fmt.Errorf("MINICLOUD_HTTP_ADDR cannot be empty")
+	}
+	if d := cfg.NodeTelemetryInterval; d < domain.MinTelemetryInterval || d > domain.MaxTelemetryInterval {
+		return nil, fmt.Errorf("MINICLOUD_NODE_TELEMETRY_INTERVAL must be %v..%v (got %q)",
+			domain.MinTelemetryInterval, domain.MaxTelemetryInterval, os.Getenv("MINICLOUD_NODE_TELEMETRY_INTERVAL"))
 	}
 	if cfg.HeartbeatInterval <= 0 {
 		return nil, fmt.Errorf("MINICLOUD_HEARTBEAT_INTERVAL must be positive")

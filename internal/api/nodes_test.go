@@ -27,13 +27,13 @@ type nodeSpyRepo struct {
 	calls atomic.Int64
 }
 
-func (r *nodeSpyRepo) RegisterNode(ctx context.Context, reg domain.NodeRegistration, d time.Duration) (*domain.NodeRegistrationResult, error) {
+func (r *nodeSpyRepo) RegisterNode(ctx context.Context, reg domain.NodeRegistration, d, iv time.Duration) (*domain.NodeRegistrationResult, error) {
 	r.calls.Add(1)
-	return r.Repository.RegisterNode(ctx, reg, d)
+	return r.Repository.RegisterNode(ctx, reg, d, iv)
 }
-func (r *nodeSpyRepo) RecordNodeTelemetry(ctx context.Context, id string, rep domain.NodeTelemetryReport) error {
+func (r *nodeSpyRepo) RecordNodeTelemetry(ctx context.Context, id string, rep domain.NodeTelemetryReport, iv time.Duration) error {
 	r.calls.Add(1)
-	return r.Repository.RecordNodeTelemetry(ctx, id, rep)
+	return r.Repository.RecordNodeTelemetry(ctx, id, rep, iv)
 }
 func (r *nodeSpyRepo) GetNode(ctx context.Context, id string) (*domain.NodeView, error) {
 	r.calls.Add(1)
@@ -176,7 +176,7 @@ func TestAPI_RegisterNode_Validation(t *testing.T) {
 	good := `{"unknown_field":{"x":1},` + nodeBody(id, 17179869184)[1:]
 	for i := 0; i < 2; i++ {
 		st, _, b := e.post(t, "/v1/nodes/register", good)
-		want := fmt.Sprintf(`{"hardware_version":1,"node_id":%q,"status":"REGISTERED"}`+"\n", id)
+		want := fmt.Sprintf(`{"hardware_version":1,"node_id":%q,"status":"REGISTERED","telemetry_interval_ms":10000}`+"\n", id)
 		if st != 200 || b != want {
 			t.Fatalf("good registration #%d: %d %q, want 200 %q (idempotent, unknown fields ignored)", i+1, st, b, want)
 		}
@@ -225,7 +225,7 @@ func TestAPI_RegisterWorker_NodeIDOptional(t *testing.T) {
 				e := newNodeEnv(t, served)
 				// Register the known node straight in the repository so the not-served server,
 				// which has no node routes, also has a registered node to ignore.
-				_, err := e.repo.Repository.RegisterNode(context.Background(), domain.NodeRegistration{NodeID: known, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, time.Minute)
+				_, err := e.repo.Repository.RegisterNode(context.Background(), domain.NodeRegistration{NodeID: known, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, time.Minute, domain.DefaultTelemetryInterval)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -468,7 +468,7 @@ func TestAPI_NodeTelemetry_OutOfOrder409(t *testing.T) {
 	id := nid(1)
 	e.mustRegisterNode(t, id, 100)
 	path := "/v1/nodes/" + id + "/telemetry"
-	if st, _, b := e.post(t, path, telBody(nid(100), 2, 0)); st != 200 || b != `{"status":"ACK"}`+"\n" {
+	if st, _, b := e.post(t, path, telBody(nid(100), 2, 0)); st != 200 || b != `{"status":"ACK","telemetry_interval_ms":10000}`+"\n" {
 		t.Fatalf("first report: %d %q", st, b)
 	}
 	before, _ := e.repo.Repository.GetNode(context.Background(), id)
@@ -510,7 +510,7 @@ func TestAPI_NodeTelemetry_OutOfOrder409(t *testing.T) {
 func TestAPI_NodeRoutes_NotServedWhenNotLocalOnly(t *testing.T) {
 	e := newNodeEnv(t, false)
 	node := nid(1)
-	_, err := e.repo.Repository.RegisterNode(context.Background(), domain.NodeRegistration{NodeID: node, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, time.Minute)
+	_, err := e.repo.Repository.RegisterNode(context.Background(), domain.NodeRegistration{NodeID: node, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, time.Minute, domain.DefaultTelemetryInterval)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -542,7 +542,7 @@ func TestAPI_NodeRoutes_NotServedWhenNotLocalOnly(t *testing.T) {
 func TestAPI_RegisterWorker_NodeIDIgnoredWhenNotLocalOnly(t *testing.T) {
 	e := newNodeEnv(t, false)
 	known := nid(1)
-	if _, err := e.repo.Repository.RegisterNode(context.Background(), domain.NodeRegistration{NodeID: known, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, time.Minute); err != nil {
+	if _, err := e.repo.Repository.RegisterNode(context.Background(), domain.NodeRegistration{NodeID: known, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, time.Minute, domain.DefaultTelemetryInterval); err != nil {
 		t.Fatal(err)
 	}
 	wantResp := `{"heartbeat_interval_seconds":2,"status":"REGISTERED"}` + "\n"
@@ -708,5 +708,56 @@ func TestAPI_RegisterNode_NULByteIDNeverReachesRepository(t *testing.T) {
 	check("worker register node_id", "POST", "/v1/workers/register", workerBody("w1", `"`+nul+`"`), 400)
 	if bytes.Contains([]byte(nul), []byte{0}) {
 		t.Fatal("test bug: the literal must be a JSON escape")
+	}
+}
+
+// TestAPI_Node_TelemetryIntervalAssignedAndExpiry (NODE-HARDEN, OD-23): the registration and every
+// accepted telemetry reply carry the coordinator's telemetry_interval_ms; GET /v1/nodes/{id} shows the
+// assigned interval, expires_at (received_at + 3 x the interval the node was following) and stale,
+// which flips at expires_at on the repository clock.
+func TestAPI_Node_TelemetryIntervalAssignedAndExpiry(t *testing.T) {
+	e := newNodeEnv(t, true)
+	if err := e.svc.SetNodeTelemetryInterval(2 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	st, _, b := e.post(t, "/v1/nodes/register", nodeBody(nid(1), 100))
+	if st != 200 || !strings.Contains(b, `"telemetry_interval_ms":2000`) {
+		t.Fatalf("register: %d %s, want telemetry_interval_ms 2000", st, b)
+	}
+	e.clk.Advance(time.Minute)
+	// The setting changes while the node runs: the next reply carries it at once, while this report
+	// is judged by the 2 s the node was told.
+	if err := e.svc.SetNodeTelemetryInterval(20 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if st, _, b := e.post(t, "/v1/nodes/"+nid(1)+"/telemetry", telBody(nid(100), 1, 0)); st != 200 || b != `{"status":"ACK","telemetry_interval_ms":20000}`+"\n" {
+		t.Fatalf("telemetry: %d %q, want ACK with telemetry_interval_ms 20000", st, b)
+	}
+	view := func() map[string]any {
+		t.Helper()
+		st, _, b := e.get(t, "/v1/nodes/"+nid(1))
+		var v map[string]any
+		if st != 200 || json.Unmarshal([]byte(b), &v) != nil {
+			t.Fatalf("GET node: %d %s", st, b)
+		}
+		return v
+	}
+	v := view()
+	tel := v["telemetry"].(map[string]any)
+	recv, _ := time.Parse(time.RFC3339Nano, tel["received_at"].(string))
+	exp, _ := time.Parse(time.RFC3339Nano, tel["expires_at"].(string))
+	if v["telemetry_interval_ms"] != float64(20000) || exp.Sub(recv) != 6*time.Second || tel["stale"] != false {
+		t.Fatalf("view = %v, want interval 20000, expires_at = received_at + 6 s, stale false", v)
+	}
+	e.clk.Advance(6*time.Second - time.Millisecond)
+	if tel := view()["telemetry"].(map[string]any); tel["stale"] != false {
+		t.Fatalf("stale before expires_at: %v", tel)
+	}
+	e.clk.Advance(time.Millisecond)
+	if tel := view()["telemetry"].(map[string]any); tel["stale"] != true {
+		t.Fatalf("not stale at expires_at: %v", tel)
+	}
+	if err := e.svc.SetNodeTelemetryInterval(999 * time.Millisecond); err == nil {
+		t.Fatal("SetNodeTelemetryInterval(999ms) accepted, want the 1 s lower bound")
 	}
 }

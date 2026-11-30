@@ -165,3 +165,27 @@ func TestConfig_NodeMaxCount_Validation(t *testing.T) {
 		}
 	}
 }
+
+// TestConfig_NodeTelemetryInterval_Coordinator (NODE-HARDEN, OD-23): the coordinator setting
+// MINICLOUD_NODE_TELEMETRY_INTERVAL defaults to 10s, accepts 1s..5m inclusive, and any other value is
+// a startup error naming the key and the value.
+func TestConfig_NodeTelemetryInterval_Coordinator(t *testing.T) {
+	const key = "MINICLOUD_NODE_TELEMETRY_INTERVAL"
+	clearEnv()
+	t.Setenv(key, "")
+	if cfg, err := config.LoadCoordinatorConfig(); err != nil || cfg.NodeTelemetryInterval != 10*time.Second {
+		t.Fatalf("default = %v (err=%v), want 10s", cfg, err)
+	}
+	for v, want := range map[string]time.Duration{"1s": time.Second, "2s": 2 * time.Second, "5m": 5 * time.Minute, "1000ms": time.Second} {
+		t.Setenv(key, v)
+		if cfg, err := config.LoadCoordinatorConfig(); err != nil || cfg.NodeTelemetryInterval != want {
+			t.Errorf("%q: %v (err=%v), want %v", v, cfg, err, want)
+		}
+	}
+	for _, v := range []string{"999ms", "0s", "-1s", "5m1s", "1h", "10", "garbage"} {
+		t.Setenv(key, v)
+		if _, err := config.LoadCoordinatorConfig(); err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), v) {
+			t.Errorf("value %q: err = %v, want a startup error naming the key and the value", v, err)
+		}
+	}
+}

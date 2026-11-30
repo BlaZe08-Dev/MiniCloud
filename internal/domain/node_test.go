@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func i64(v int64) *int64         { return &v }
@@ -314,5 +315,25 @@ func TestNodeTelemetryReport_JSONIsFlat(t *testing.T) {
 	}
 	if err := r.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestDomain_TelemetryInterval (NODE-HARDEN, OD-23): the assigned interval is 1 s..5 min inclusive,
+// the default is 10 s, and expiry is received_at + 3 x interval.
+func TestDomain_TelemetryInterval(t *testing.T) {
+	if DefaultTelemetryInterval != 10*time.Second || TelemetryStaleMultiplier != 3 {
+		t.Fatalf("default %v multiplier %d, want 10s and 3 (owner decision)", DefaultTelemetryInterval, TelemetryStaleMultiplier)
+	}
+	for d, ok := range map[time.Duration]bool{
+		0: false, time.Second - 1: false, time.Second: true, 10 * time.Second: true,
+		5 * time.Minute: true, 5*time.Minute + 1: false, -time.Second: false,
+	} {
+		if err := ValidateTelemetryInterval(d); (err == nil) != ok || (err != nil && !errors.Is(err, ErrInvalidRequest)) {
+			t.Errorf("ValidateTelemetryInterval(%v) = %v, want ok=%v", d, err, ok)
+		}
+	}
+	recv := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	if got := TelemetryExpiresAt(recv, 2*time.Second); !got.Equal(recv.Add(6 * time.Second)) {
+		t.Fatalf("TelemetryExpiresAt = %v, want received_at + 6 s", got)
 	}
 }

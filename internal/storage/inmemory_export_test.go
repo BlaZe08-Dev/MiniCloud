@@ -31,6 +31,7 @@ type NodeRawTelemetryForTest struct {
 	Seq             int64
 	ReceivedAt      time.Time
 	SampledAt       time.Time
+	ExpiresAt       time.Time
 	Telemetry       domain.NodeTelemetry
 }
 
@@ -41,6 +42,7 @@ type NodeRawForTest struct {
 	DisplayName string
 	CreatedAt   time.Time
 	LastSeenAt  time.Time
+	IntervalMS  int64
 	Hardware    []NodeRawHardwareForTest
 	Telemetry   *NodeRawTelemetryForTest
 }
@@ -53,7 +55,8 @@ func (r *InMemoryRepository) NodeRawForTest(id string) NodeRawForTest {
 	if !ok {
 		return NodeRawForTest{}
 	}
-	out := NodeRawForTest{Exists: true, DisplayName: n.displayName, CreatedAt: n.createdAt, LastSeenAt: n.lastSeenAt}
+	out := NodeRawForTest{Exists: true, DisplayName: n.displayName, CreatedAt: n.createdAt, LastSeenAt: n.lastSeenAt,
+		IntervalMS: n.interval.Milliseconds()}
 	for _, h := range n.hardware {
 		out.Hardware = append(out.Hardware, NodeRawHardwareForTest{
 			Version: h.version, ContractVersion: h.contractVersion, AgentVersion: h.agentVersion,
@@ -63,7 +66,7 @@ func (r *InMemoryRepository) NodeRawForTest(id string) NodeRawForTest {
 	if t := n.telemetry; t != nil {
 		out.Telemetry = &NodeRawTelemetryForTest{
 			ContractVersion: t.contractVersion, SessionID: t.sessionID, Seq: t.seq,
-			ReceivedAt: t.receivedAt, SampledAt: t.sampledAt, Telemetry: cloneTelemetry(t.telemetry),
+			ReceivedAt: t.receivedAt, SampledAt: t.sampledAt, ExpiresAt: t.expiresAt, Telemetry: cloneTelemetry(t.telemetry),
 		}
 	}
 	return out

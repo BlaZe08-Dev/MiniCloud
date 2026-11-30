@@ -71,6 +71,33 @@ const (
 	MaxHardwareHistory = 10
 )
 
+// Telemetry interval and expiry (OD-23, owner decision 2026-11-30). The coordinator assigns the
+// interval; the worker cannot choose or extend it.
+const (
+	// DefaultTelemetryInterval is the coordinator's default MINICLOUD_NODE_TELEMETRY_INTERVAL.
+	DefaultTelemetryInterval = 10 * time.Second
+	// MinTelemetryInterval and MaxTelemetryInterval bound the assigned interval (1 s to 5 min).
+	MinTelemetryInterval = time.Second
+	MaxTelemetryInterval = 5 * time.Minute
+	// TelemetryStaleMultiplier: telemetry is stale after this many assigned intervals without an
+	// accepted report. Fixed by the owner, so a constant, not a setting.
+	TelemetryStaleMultiplier = 3
+)
+
+// ValidateTelemetryInterval checks MinTelemetryInterval..MaxTelemetryInterval.
+func ValidateTelemetryInterval(d time.Duration) error {
+	if d < MinTelemetryInterval || d > MaxTelemetryInterval {
+		return invalidNode("telemetry interval must be %v..%v, got %v", MinTelemetryInterval, MaxTelemetryInterval, d)
+	}
+	return nil
+}
+
+// TelemetryExpiresAt is received_at + TelemetryStaleMultiplier x interval, where interval is the one
+// stored for the node before the report (the interval the node was following when it sent it).
+func TelemetryExpiresAt(receivedAt time.Time, interval time.Duration) time.Time {
+	return receivedAt.Add(TelemetryStaleMultiplier * interval)
+}
+
 // Node listing page sizes (V2-1c, audit A-04). Both are placeholders, not measured.
 const (
 	// MaxNodePageSize is the largest page ListNodes and GET /v1/nodes serve.
@@ -435,9 +462,10 @@ func ceilSeconds(d time.Duration) time.Duration {
 }
 
 // NodeRegistrationResult is what a node registration returns (ADR-0022 Section 4.1): the
-// hardware version that is current after the call.
+// hardware version that is current after the call and the telemetry interval stored for the node.
 type NodeRegistrationResult struct {
-	HardwareVersion int
+	HardwareVersion   int
+	TelemetryInterval time.Duration
 }
 
 // NodeHardwareView is the current hardware row of a node as a read model. It carries no
@@ -451,11 +479,15 @@ type NodeHardwareView struct {
 }
 
 // NodeTelemetryView is the latest telemetry sample of a node as a read model. It does not carry
-// session_id and seq: those are write-path ordering state, not observations.
+// session_id and seq: those are write-path ordering state, not observations. Stale is computed at
+// read time on the repository clock (now >= ExpiresAt). Stale means the telemetry is unknown, never
+// that the node is unhealthy: leases, requeue and worker liveness never read it.
 type NodeTelemetryView struct {
 	ContractVersion int       `json:"contract_version"`
 	ReceivedAt      time.Time `json:"received_at"`
 	SampledAt       time.Time `json:"sampled_at"`
+	ExpiresAt       time.Time `json:"expires_at"`
+	Stale           bool      `json:"stale"`
 	NodeTelemetry
 }
 
@@ -463,11 +495,13 @@ type NodeTelemetryView struct {
 // none), the latest telemetry (nil when none) and the IDs of the workers that name the node.
 // Unknown values stay nil.
 type NodeView struct {
-	ID          string             `json:"node_id"`
-	DisplayName string             `json:"display_name"`
-	CreatedAt   time.Time          `json:"created_at"`
-	LastSeenAt  time.Time          `json:"last_seen_at"`
-	Hardware    *NodeHardwareView  `json:"hardware"`
-	Telemetry   *NodeTelemetryView `json:"telemetry"`
-	WorkerIDs   []string           `json:"worker_ids"`
+	ID          string    `json:"node_id"`
+	DisplayName string    `json:"display_name"`
+	CreatedAt   time.Time `json:"created_at"`
+	LastSeenAt  time.Time `json:"last_seen_at"`
+	// TelemetryIntervalMS is the interval last assigned to the node, in milliseconds.
+	TelemetryIntervalMS int64              `json:"telemetry_interval_ms"`
+	Hardware            *NodeHardwareView  `json:"hardware"`
+	Telemetry           *NodeTelemetryView `json:"telemetry"`
+	WorkerIDs           []string           `json:"worker_ids"`
 }

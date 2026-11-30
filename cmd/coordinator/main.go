@@ -67,6 +67,9 @@ func configureService(svc *coordinator.Service, cfg *config.CoordinatorConfig) e
 	if err := svc.SetNodeSettings(cfg.NodeHardwareMinInterval, cfg.NodeMaxCount); err != nil {
 		return fmt.Errorf("node settings: %w", err)
 	}
+	if err := svc.SetNodeTelemetryInterval(cfg.NodeTelemetryInterval); err != nil {
+		return fmt.Errorf("node settings: %w", err)
+	}
 	slog.Info("dispatch policy configured",
 		"policy", svc.DispatchPolicy(),
 		"assignment_accept_window", settings.AcceptWindow.String(),

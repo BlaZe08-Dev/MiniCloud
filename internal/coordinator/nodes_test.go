@@ -33,9 +33,9 @@ func (r *telemetrySpyRepo) CountNodes(ctx context.Context) (int, error) {
 	r.countNodes.Add(1)
 	return r.Repository.CountNodes(ctx)
 }
-func (r *telemetrySpyRepo) RecordNodeTelemetry(ctx context.Context, id string, rep domain.NodeTelemetryReport) error {
+func (r *telemetrySpyRepo) RecordNodeTelemetry(ctx context.Context, id string, rep domain.NodeTelemetryReport, iv time.Duration) error {
 	r.record.Add(1)
-	return r.Repository.RecordNodeTelemetry(ctx, id, rep)
+	return r.Repository.RecordNodeTelemetry(ctx, id, rep, iv)
 }
 
 // TestCoordinator_RecordNodeTelemetry_NoNodeViewReads guards audit F-01: the telemetry path reads
@@ -73,7 +73,7 @@ func TestCoordinator_RecordNodeTelemetry_NoNodeViewReads(t *testing.T) {
 		{2, 0, domain.ErrTelemetryOutOfOrder},
 		{3, 3600000, domain.ErrInvalidRequest}, // older than the node: rejected by storage
 	} {
-		err := svc.RecordNodeTelemetry(ctx, id, report(c.seq, c.age))
+		_, err := svc.RecordNodeTelemetry(ctx, id, report(c.seq, c.age))
 		calls++
 		if c.wantErr == nil && err != nil {
 			t.Fatalf("seq %d: %v", c.seq, err)

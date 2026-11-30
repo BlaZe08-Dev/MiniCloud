@@ -27,7 +27,8 @@ func shiftNodeTimestampsBack(t *testing.T, pool *pgxpool.Pool, d time.Duration) 
 	for _, q := range []string{
 		`UPDATE nodes SET created_at = created_at - $1::interval, last_seen_at = last_seen_at - $1::interval`,
 		`UPDATE node_hardware SET reported_at = reported_at - $1::interval`,
-		`UPDATE node_telemetry SET received_at = received_at - $1::interval, sampled_at = sampled_at - $1::interval`,
+		`UPDATE node_telemetry SET received_at = received_at - $1::interval, sampled_at = sampled_at - $1::interval,
+			expires_at = expires_at - $1::interval`,
 	} {
 		if _, err := pool.Exec(ctx, q, d); err != nil {
 			t.Fatalf("shift node timestamps back by %v: %v\n%s", d, err, q)
@@ -43,7 +44,8 @@ func dumpNode(t *testing.T, pool *pgxpool.Pool, nodeID string) storagetest.NodeD
 	ctx := context.Background()
 	var d storagetest.NodeDump
 	var created, seen time.Time
-	err := pool.QueryRow(ctx, `SELECT display_name, created_at, last_seen_at FROM nodes WHERE id = $1`, nodeID).Scan(&d.DisplayName, &created, &seen)
+	err := pool.QueryRow(ctx, `SELECT display_name, created_at, last_seen_at, telemetry_interval_ms FROM nodes WHERE id = $1`,
+		nodeID).Scan(&d.DisplayName, &created, &seen, &d.TelemetryIntervalMS)
 	if err != nil {
 		return storagetest.NodeDump{} // no such node
 	}
@@ -72,13 +74,13 @@ func dumpNode(t *testing.T, pool *pgxpool.Pool, nodeID string) storagetest.NodeD
 	rows.Close()
 
 	var tr storagetest.NodeTelemetryRow
-	var recv, samp time.Time
+	var recv, samp, exp time.Time
 	err = pool.QueryRow(ctx, `
-		SELECT contract_version, session_id, seq, received_at, sampled_at, cpu_load_1m_milli, memory_available_bytes, disk_free_bytes
-		FROM node_telemetry WHERE node_id = $1`, nodeID).Scan(&tr.ContractVersion, &tr.SessionID, &tr.Seq, &recv, &samp,
+		SELECT contract_version, session_id, seq, received_at, sampled_at, expires_at, cpu_load_1m_milli, memory_available_bytes, disk_free_bytes
+		FROM node_telemetry WHERE node_id = $1`, nodeID).Scan(&tr.ContractVersion, &tr.SessionID, &tr.Seq, &recv, &samp, &exp,
 		&tr.Telemetry.CPULoad1mMilli, &tr.Telemetry.MemoryAvailableBytes, &tr.Telemetry.DiskFreeBytes)
 	if err == nil {
-		tr.ReceivedAt, tr.SampledAt = fmtTS(recv), fmtTS(samp)
+		tr.ReceivedAt, tr.SampledAt, tr.ExpiresAt = fmtTS(recv), fmtTS(samp), fmtTS(exp)
 		d.Telemetry = &tr
 	}
 	return d
@@ -192,7 +194,7 @@ func TestPostgresRepository_Node_TelemetryUnknownNodeNeverReturns409(t *testing.
 	unknown := storagetest.NodeTestID(77)
 	session := storagetest.NodeTestID(100)
 	for _, seq := range []int64{1, 1, 2, 1 << 50, domain.MaxTelemetrySeq} {
-		err := repo.RecordNodeTelemetry(ctx, unknown, domain.NodeTelemetryReport{ContractVersion: 1, SessionID: session, Seq: seq})
+		err := repo.RecordNodeTelemetry(ctx, unknown, domain.NodeTelemetryReport{ContractVersion: 1, SessionID: session, Seq: seq}, domain.DefaultTelemetryInterval)
 		if errors.Is(err, domain.ErrTelemetryOutOfOrder) {
 			t.Fatalf("seq %d for a missing node returned ErrTelemetryOutOfOrder (the 409 path)", seq)
 		}
@@ -215,7 +217,7 @@ func TestPostgresRepository_Node_TelemetrySeq_ConcurrentSameSession_OneWins(t *t
 	_ = h
 	ctx := context.Background()
 	id := storagetest.NodeTestID(1)
-	if _, err := repo.RegisterNode(ctx, domain.NodeRegistration{NodeID: id, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, time.Minute); err != nil {
+	if _, err := repo.RegisterNode(ctx, domain.NodeRegistration{NodeID: id, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, time.Minute, domain.DefaultTelemetryInterval); err != nil {
 		t.Fatal(err)
 	}
 	session := storagetest.NodeTestID(100)
@@ -230,7 +232,7 @@ func TestPostgresRepository_Node_TelemetrySeq_ConcurrentSameSession_OneWins(t *t
 			load := int64(i)
 			<-start
 			results[i] = repo.RecordNodeTelemetry(ctx, id, domain.NodeTelemetryReport{
-				ContractVersion: 1, SessionID: session, Seq: 1, NodeTelemetry: domain.NodeTelemetry{CPULoad1mMilli: &load}})
+				ContractVersion: 1, SessionID: session, Seq: 1, NodeTelemetry: domain.NodeTelemetry{CPULoad1mMilli: &load}}, domain.DefaultTelemetryInterval)
 		}(i)
 	}
 	close(start)
@@ -278,7 +280,7 @@ func TestPostgresRepository_Node_ConcurrentRegister_GapFreeVersions(t *testing.T
 			reg := domain.NodeRegistration{NodeID: id, DisplayName: fmt.Sprintf("n%d", i), ContractVersion: 1,
 				Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64", MemoryTotalBytes: &mem}}
 			<-start
-			res, err := repo.RegisterNode(ctx, reg, 0)
+			res, err := repo.RegisterNode(ctx, reg, 0, domain.DefaultTelemetryInterval)
 			errs[i] = err
 			if err == nil {
 				versions[i] = res.HardwareVersion
@@ -338,7 +340,7 @@ func TestPostgresRepository_Node_ConcurrentSameContentRegister_OneVersion(t *tes
 			mem := int64(5)
 			reg := domain.NodeRegistration{NodeID: id, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64", MemoryTotalBytes: &mem}}
 			<-start
-			_, errs[i] = repo.RegisterNode(ctx, reg, time.Minute)
+			_, errs[i] = repo.RegisterNode(ctx, reg, time.Minute, domain.DefaultTelemetryInterval)
 		}(i)
 	}
 	close(start)
@@ -362,7 +364,7 @@ func TestPostgresRepository_Node_RegisterLocksNoKeyUpdate(t *testing.T) {
 	ctx := context.Background()
 	id := storagetest.NodeTestID(1)
 	reg := domain.NodeRegistration{NodeID: id, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}
-	if _, err := repo.RegisterNode(ctx, reg, time.Minute); err != nil {
+	if _, err := repo.RegisterNode(ctx, reg, time.Minute, domain.DefaultTelemetryInterval); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := pool.Begin(ctx)
@@ -377,7 +379,7 @@ func TestPostgresRepository_Node_RegisterLocksNoKeyUpdate(t *testing.T) {
 	reg.DisplayName = "renamed"
 	callCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if _, err := repo.RegisterNode(callCtx, reg, time.Minute); err != nil {
+	if _, err := repo.RegisterNode(callCtx, reg, time.Minute, domain.DefaultTelemetryInterval); err != nil {
 		t.Fatalf("RegisterNode blocked or failed while another transaction held FOR KEY SHARE on the node row: %v", err)
 	}
 }
@@ -392,7 +394,7 @@ func TestPostgresRepository_Node_MixedConcurrencyNoDeadlock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	id := storagetest.NodeTestID(1)
-	if _, err := repo.RegisterNode(ctx, domain.NodeRegistration{NodeID: id, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, 0); err != nil {
+	if _, err := repo.RegisterNode(ctx, domain.NodeRegistration{NodeID: id, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, 0, domain.DefaultTelemetryInterval); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -402,14 +404,14 @@ func TestPostgresRepository_Node_MixedConcurrencyNoDeadlock(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			mem := int64(i)
-			_, err := repo.RegisterNode(ctx, domain.NodeRegistration{NodeID: id, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64", MemoryTotalBytes: &mem}}, 0)
+			_, err := repo.RegisterNode(ctx, domain.NodeRegistration{NodeID: id, ContractVersion: 1, Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64", MemoryTotalBytes: &mem}}, 0, domain.DefaultTelemetryInterval)
 			if err != nil {
 				errc <- fmt.Errorf("register %d: %w", i, err)
 			}
 		}(i)
 		go func(i int) {
 			defer wg.Done()
-			err := repo.RecordNodeTelemetry(ctx, id, domain.NodeTelemetryReport{ContractVersion: 1, SessionID: storagetest.NodeTestID(200 + i), Seq: 1})
+			err := repo.RecordNodeTelemetry(ctx, id, domain.NodeTelemetryReport{ContractVersion: 1, SessionID: storagetest.NodeTestID(200 + i), Seq: 1}, domain.DefaultTelemetryInterval)
 			if err != nil && !errors.Is(err, domain.ErrTelemetryOutOfOrder) {
 				errc <- fmt.Errorf("telemetry %d: %w", i, err)
 			}
@@ -484,17 +486,17 @@ func TestPostgresRepository_Node_TelemetryTakesKeyShareOnNode(t *testing.T) {
 	h, pool, _ := newPostgresNodeHarnessWithPool(t)
 	node, session := storagetest.NodeTestID(1), storagetest.NodeTestID(100)
 	mustReg := domain.NodeRegistration{NodeID: node, DisplayName: "n", ContractVersion: domain.ContractVersion, AgentVersion: "v1", Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}
-	if _, err := h.Repo.RegisterNode(ctx, mustReg, time.Minute); err != nil {
+	if _, err := h.Repo.RegisterNode(ctx, mustReg, time.Minute, domain.DefaultTelemetryInterval); err != nil {
 		t.Fatal(err)
 	}
 	report := func(seq int64) domain.NodeTelemetryReport {
 		return domain.NodeTelemetryReport{ContractVersion: domain.ContractVersion, SessionID: session, Seq: seq}
 	}
-	if err := h.Repo.RecordNodeTelemetry(ctx, node, report(1)); err != nil {
+	if err := h.Repo.RecordNodeTelemetry(ctx, node, report(1), domain.DefaultTelemetryInterval); err != nil {
 		t.Fatalf("first report: %v", err)
 	}
 	// No lock held: a greater seq succeeds at once.
-	if err := h.Repo.RecordNodeTelemetry(ctx, node, report(2)); err != nil {
+	if err := h.Repo.RecordNodeTelemetry(ctx, node, report(2), domain.DefaultTelemetryInterval); err != nil {
 		t.Fatalf("report with no lock held: %v", err)
 	}
 
@@ -510,7 +512,7 @@ func TestPostgresRepository_Node_TelemetryTakesKeyShareOnNode(t *testing.T) {
 	blockedCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	start := time.Now()
-	err = h.Repo.RecordNodeTelemetry(blockedCtx, node, report(3))
+	err = h.Repo.RecordNodeTelemetry(blockedCtx, node, report(3), domain.DefaultTelemetryInterval)
 	elapsed := time.Since(start)
 	if err == nil {
 		t.Fatalf("report returned nil while the node row was held FOR UPDATE: the FOR KEY SHARE existence check is missing")
@@ -547,7 +549,7 @@ func TestPostgresRepository_Node_TelemetryOneTransactionTwoStatements(t *testing
 	h, pool, _ := newPostgresNodeHarnessWithPool(t)
 	node, session := storagetest.NodeTestID(1), storagetest.NodeTestID(100)
 	reg := domain.NodeRegistration{NodeID: node, DisplayName: "n", ContractVersion: domain.ContractVersion, AgentVersion: "v1", Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}
-	if _, err := h.Repo.RegisterNode(ctx, reg, time.Minute); err != nil {
+	if _, err := h.Repo.RegisterNode(ctx, reg, time.Minute, domain.DefaultTelemetryInterval); err != nil {
 		t.Fatal(err)
 	}
 	h.Advance(t, time.Hour)
@@ -565,7 +567,7 @@ func TestPostgresRepository_Node_TelemetryOneTransactionTwoStatements(t *testing
 	for seq := int64(1); seq <= 2; seq++ { // first report (insert path) and a later one (update path)
 		tr.Reset()
 		rep := domain.NodeTelemetryReport{ContractVersion: domain.ContractVersion, SessionID: session, Seq: seq, SampleAgeMS: 250}
-		if err := repo.RecordNodeTelemetry(ctx, node, rep); err != nil {
+		if err := repo.RecordNodeTelemetry(ctx, node, rep, domain.DefaultTelemetryInterval); err != nil {
 			t.Fatalf("seq %d: %v", seq, err)
 		}
 		var begins, commits, others int
@@ -583,4 +585,16 @@ func TestPostgresRepository_Node_TelemetryOneTransactionTwoStatements(t *testing
 			t.Fatalf("seq %d: %d begin, %d commit, %d statements, want 1, 1, 2; statements: %q", seq, begins, commits, others, tr.SQL())
 		}
 	}
+}
+
+func TestConformance_Node_TelemetryIntervalAssigned(t *testing.T) {
+	storagetest.RunNodeTelemetryIntervalAssignedConformance(t, newPostgresNodeHarness)
+}
+
+func TestConformance_Node_Telemetry_ExpiryUsesPreviousInterval(t *testing.T) {
+	storagetest.RunNodeTelemetryExpiryUsesPreviousIntervalConformance(t, newPostgresNodeHarness)
+}
+
+func TestConformance_Node_Telemetry_StaleAfterThreeIntervals(t *testing.T) {
+	storagetest.RunNodeTelemetryStaleAfterThreeIntervalsConformance(t, newPostgresNodeHarness)
 }

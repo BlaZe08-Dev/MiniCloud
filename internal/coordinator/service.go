@@ -104,8 +104,9 @@ type Service struct {
 	assignKick chan struct{}
 
 	// Node settings (nodes.go). Set by SetNodeSettings; read without s.mu (set at startup).
-	nodeMinInterval time.Duration
-	nodeMaxCount    int
+	nodeMinInterval       time.Duration
+	nodeMaxCount          int
+	nodeTelemetryInterval time.Duration
 }
 
 // NewService constructs a new Coordinator Service. Dispatch flows through repo.DispatchNextJob
@@ -117,20 +118,21 @@ func NewService(repo storage.Repository, sched scheduler.Scheduler, reg *executo
 		workerTimeout = 10 * time.Second
 	}
 	return &Service{
-		repo:               repo,
-		scheduler:          sched,
-		executorReg:        reg,
-		clock:              realClock{},
-		workerTimeout:      workerTimeout,
-		leaseDuration:      domain.DefaultLeaseDuration,
-		defaultMaxAttempts: DefaultMaxAttempts,
-		assignment:         DefaultAssignmentSettings(),
-		startupGrace:       DefaultStartupGracePeriod,
-		outageWindow:       DefaultOutageGraceWindow,
-		sweepRand:          newSweepRand(),
-		assignKick:         make(chan struct{}, 1),
-		nodeMinInterval:    DefaultNodeHardwareMinInterval,
-		nodeMaxCount:       DefaultNodeMaxCount,
+		repo:                  repo,
+		scheduler:             sched,
+		executorReg:           reg,
+		clock:                 realClock{},
+		workerTimeout:         workerTimeout,
+		leaseDuration:         domain.DefaultLeaseDuration,
+		defaultMaxAttempts:    DefaultMaxAttempts,
+		assignment:            DefaultAssignmentSettings(),
+		startupGrace:          DefaultStartupGracePeriod,
+		outageWindow:          DefaultOutageGraceWindow,
+		sweepRand:             newSweepRand(),
+		assignKick:            make(chan struct{}, 1),
+		nodeMinInterval:       DefaultNodeHardwareMinInterval,
+		nodeMaxCount:          DefaultNodeMaxCount,
+		nodeTelemetryInterval: domain.DefaultTelemetryInterval,
 	}
 }
 

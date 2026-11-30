@@ -46,6 +46,7 @@ func testConfig() *config.CoordinatorConfig {
 		// V2-1c node settings, as LoadCoordinatorConfig fills them.
 		NodeHardwareMinInterval: config.DefaultNodeHardwareMinInterval,
 		NodeMaxCount:            config.DefaultNodeMaxCount,
+		NodeTelemetryInterval:   domain.DefaultTelemetryInterval,
 	}
 }
 

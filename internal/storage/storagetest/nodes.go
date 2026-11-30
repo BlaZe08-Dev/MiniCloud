@@ -26,6 +26,9 @@ import (
 // NodeTestMinInterval is the minimum hardware interval these cases pass to RegisterNode.
 const NodeTestMinInterval = 60 * time.Second
 
+// NodeTestInterval is the telemetry interval these cases assign (the coordinator default).
+const NodeTestInterval = domain.DefaultTelemetryInterval
+
 // NodeHardwareRow is one stored node_hardware row, every column. Timestamps are UTC RFC 3339 strings
 // so rows compare with reflect.DeepEqual.
 type NodeHardwareRow struct {
@@ -44,6 +47,7 @@ type NodeTelemetryRow struct {
 	Seq             int64
 	ReceivedAt      string
 	SampledAt       string
+	ExpiresAt       string
 	Telemetry       domain.NodeTelemetry
 }
 
@@ -55,8 +59,10 @@ type NodeDump struct {
 	DisplayName string
 	CreatedAt   string
 	LastSeenAt  string
-	Hardware    []NodeHardwareRow
-	Telemetry   *NodeTelemetryRow
+	// TelemetryIntervalMS is nodes.telemetry_interval_ms.
+	TelemetryIntervalMS int64
+	Hardware            []NodeHardwareRow
+	Telemetry           *NodeTelemetryRow
 }
 
 // NodeHarness pairs a repository with the backend-specific hooks the node cases need.
@@ -99,7 +105,7 @@ func telemetryReport(session string, seq, ageMS, load int64) domain.NodeTelemetr
 
 func mustRegister(t *testing.T, h NodeHarness, reg domain.NodeRegistration) *domain.NodeRegistrationResult {
 	t.Helper()
-	res, err := h.Repo.RegisterNode(context.Background(), reg, NodeTestMinInterval)
+	res, err := h.Repo.RegisterNode(context.Background(), reg, NodeTestMinInterval, NodeTestInterval)
 	if err != nil {
 		t.Fatalf("RegisterNode(%s, %q, mem=%d): %v", reg.NodeID, reg.DisplayName, *reg.Hardware.MemoryTotalBytes, err)
 	}
@@ -117,7 +123,7 @@ func ageNodes(t *testing.T, h NodeHarness) {
 
 func mustTelemetry(t *testing.T, h NodeHarness, nodeID string, r domain.NodeTelemetryReport) {
 	t.Helper()
-	if err := h.Repo.RecordNodeTelemetry(context.Background(), nodeID, r); err != nil {
+	if err := h.Repo.RecordNodeTelemetry(context.Background(), nodeID, r, NodeTestInterval); err != nil {
 		t.Fatalf("RecordNodeTelemetry(session %s seq %d): %v", r.SessionID, r.Seq, err)
 	}
 }
@@ -214,7 +220,7 @@ func RunNodeInvalidRegistrationConformance(t *testing.T, newHarness func(t *test
 	r = nodeRegistration(NodeTestID(1), "n", -1)
 	bad["negative memory"] = r
 	for name, reg := range bad {
-		_, err := h.Repo.RegisterNode(ctx, reg, NodeTestMinInterval)
+		_, err := h.Repo.RegisterNode(ctx, reg, NodeTestMinInterval, NodeTestInterval)
 		if !errors.Is(err, domain.ErrInvalidRequest) {
 			t.Errorf("%s: err = %v, want ErrInvalidRequest", name, err)
 		}
@@ -313,7 +319,7 @@ func RunNodeHardwareRateLimitRejectsInsideIntervalConformance(t *testing.T, newH
 	h.Advance(t, 10*time.Second)
 	before := h.Dump(t, id)
 
-	_, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "must-not-be-written", 200), NodeTestMinInterval)
+	_, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "must-not-be-written", 200), NodeTestMinInterval, NodeTestInterval)
 	expectRateLimited(t, err, 50*time.Second)
 	after := h.Dump(t, id)
 	if after.DisplayName != "kept" || after.LastSeenAt != before.LastSeenAt {
@@ -326,7 +332,7 @@ func RunNodeHardwareRateLimitRejectsInsideIntervalConformance(t *testing.T, newH
 	// Margin: one second inside the interval is still rejected, with a retry hint of one second.
 	h.Advance(t, NodeTestMinInterval-10*time.Second-2*time.Second)
 	before = h.Dump(t, id)
-	_, err = h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "must-not-be-written", 200), NodeTestMinInterval)
+	_, err = h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "must-not-be-written", 200), NodeTestMinInterval, NodeTestInterval)
 	expectRateLimited(t, err, 2*time.Second)
 	if after := h.Dump(t, id); !sameDump(before, after) {
 		t.Fatalf("a rejected registration (interval minus 2 s) changed stored state")
@@ -341,11 +347,11 @@ func RunNodeHardwareRateLimitAllowsAfterIntervalConformance(t *testing.T, newHar
 	mustRegister(t, h, nodeRegistration(id, "n", 100))
 
 	h.Advance(t, NodeTestMinInterval-time.Second)
-	if _, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 200), NodeTestMinInterval); !errors.Is(err, domain.ErrNodeRateLimited) {
+	if _, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 200), NodeTestMinInterval, NodeTestInterval); !errors.Is(err, domain.ErrNodeRateLimited) {
 		t.Fatalf("interval minus 1 s: err = %v, want a rate limit rejection", err)
 	}
 	h.Advance(t, 2*time.Second) // now interval plus 1 s after the stored reported_at
-	res, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 200), NodeTestMinInterval)
+	res, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 200), NodeTestMinInterval, NodeTestInterval)
 	if err != nil {
 		t.Fatalf("interval plus 1 s: %v", err)
 	}
@@ -353,7 +359,7 @@ func RunNodeHardwareRateLimitAllowsAfterIntervalConformance(t *testing.T, newHar
 		t.Fatalf("version = %d, want 2", res.HardwareVersion)
 	}
 	// The accepted write restarts the interval.
-	if _, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 300), NodeTestMinInterval); !errors.Is(err, domain.ErrNodeRateLimited) {
+	if _, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 300), NodeTestMinInterval, NodeTestInterval); !errors.Is(err, domain.ErrNodeRateLimited) {
 		t.Fatalf("a further change right after an accepted one: err = %v, want a rate limit rejection", err)
 	}
 }
@@ -430,7 +436,7 @@ func RunNodeRateLimitErrorCarriesRetryAfterConformance(t *testing.T, newHarness 
 		if s.advance > 0 {
 			h.Advance(t, s.advance)
 		}
-		_, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 200), NodeTestMinInterval)
+		_, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 200), NodeTestMinInterval, NodeTestInterval)
 		expectRateLimited(t, err, s.want)
 		var rl *domain.NodeRateLimitedError
 		if errors.As(err, &rl) && time.Duration(rl.RetryAfterSeconds())*time.Second != s.want {
@@ -453,7 +459,7 @@ func RunNodeTelemetryOutOfOrderRejectedConformance(t *testing.T, newHarness func
 	before := h.Dump(t, id)
 
 	for _, seq := range []int64{4, 3, 1} {
-		err := h.Repo.RecordNodeTelemetry(context.Background(), id, telemetryReport(s, seq, 999, 9000+seq))
+		err := h.Repo.RecordNodeTelemetry(context.Background(), id, telemetryReport(s, seq, 999, 9000+seq), NodeTestInterval)
 		if !errors.Is(err, domain.ErrTelemetryOutOfOrder) {
 			t.Fatalf("seq %d after 5 in the same session: err = %v, want ErrTelemetryOutOfOrder", seq, err)
 		}
@@ -482,7 +488,7 @@ func RunNodeTelemetryReplaySameSeqRejectedConformance(t *testing.T, newHarness f
 	mustTelemetry(t, h, id, telemetryReport(s, 7, 10, 500))
 	h.Advance(t, time.Second)
 	before := h.Dump(t, id)
-	err := h.Repo.RecordNodeTelemetry(context.Background(), id, telemetryReport(s, 7, 20, 600))
+	err := h.Repo.RecordNodeTelemetry(context.Background(), id, telemetryReport(s, 7, 20, 600), NodeTestInterval)
 	if !errors.Is(err, domain.ErrTelemetryOutOfOrder) {
 		t.Fatalf("replay of seq 7: err = %v, want ErrTelemetryOutOfOrder", err)
 	}
@@ -509,7 +515,7 @@ func RunNodeTelemetryNewSessionAcceptedAfterRestartConformance(t *testing.T, new
 		t.Fatalf("stored telemetry after the restart = %+v, want session %s seq 1 load 800", d.Telemetry, s2)
 	}
 	// The new session continues strictly: seq 1 again is a replay.
-	if err := h.Repo.RecordNodeTelemetry(context.Background(), id, telemetryReport(s2, 1, 10, 900)); !errors.Is(err, domain.ErrTelemetryOutOfOrder) {
+	if err := h.Repo.RecordNodeTelemetry(context.Background(), id, telemetryReport(s2, 1, 10, 900), NodeTestInterval); !errors.Is(err, domain.ErrTelemetryOutOfOrder) {
 		t.Fatalf("seq 1 of the live session again: err = %v, want ErrTelemetryOutOfOrder", err)
 	}
 	// Same seq in a different session is accepted.
@@ -565,7 +571,7 @@ func RunNodeTelemetrySampleAgeBeforeCreatedAtRejectedConformance(t *testing.T, n
 
 	// First report, age = elapsed + 1 s: rejected, and no telemetry row is created.
 	beforeFirst := h.Dump(t, id)
-	err := h.Repo.RecordNodeTelemetry(ctx, id, telemetryReport(s, 1, 11000, 500))
+	err := h.Repo.RecordNodeTelemetry(ctx, id, telemetryReport(s, 1, 11000, 500), NodeTestInterval)
 	if !errors.Is(err, domain.ErrInvalidRequest) {
 		t.Fatalf("first report with age elapsed+1s: err = %v, want ErrInvalidRequest", err)
 	}
@@ -582,7 +588,7 @@ func RunNodeTelemetrySampleAgeBeforeCreatedAtRejectedConformance(t *testing.T, n
 	}
 
 	// A greater seq with age elapsed+1s (12 s): rejected, stored sample byte-identical.
-	err = h.Repo.RecordNodeTelemetry(ctx, id, telemetryReport(s, 2, 12000, 999))
+	err = h.Repo.RecordNodeTelemetry(ctx, id, telemetryReport(s, 2, 12000, 999), NodeTestInterval)
 	if !errors.Is(err, domain.ErrInvalidRequest) {
 		t.Fatalf("report with age elapsed+1s: err = %v, want ErrInvalidRequest", err)
 	}
@@ -592,11 +598,11 @@ func RunNodeTelemetrySampleAgeBeforeCreatedAtRejectedConformance(t *testing.T, n
 
 	// Order of outcomes: the same report that is also a replay (same session, seq 1) is a 400-class
 	// error, not ErrTelemetryOutOfOrder; and an unknown node is ErrNodeNotFound first.
-	err = h.Repo.RecordNodeTelemetry(ctx, id, telemetryReport(s, 1, 12000, 999))
+	err = h.Repo.RecordNodeTelemetry(ctx, id, telemetryReport(s, 1, 12000, 999), NodeTestInterval)
 	if !errors.Is(err, domain.ErrInvalidRequest) || errors.Is(err, domain.ErrTelemetryOutOfOrder) {
 		t.Fatalf("replay with an impossible age: err = %v, want ErrInvalidRequest before ErrTelemetryOutOfOrder", err)
 	}
-	err = h.Repo.RecordNodeTelemetry(ctx, NodeTestID(9), telemetryReport(s, 1, 12000, 999))
+	err = h.Repo.RecordNodeTelemetry(ctx, NodeTestID(9), telemetryReport(s, 1, 12000, 999), NodeTestInterval)
 	if !errors.Is(err, domain.ErrNodeNotFound) {
 		t.Fatalf("unknown node with an impossible age: err = %v, want ErrNodeNotFound first", err)
 	}
@@ -641,7 +647,7 @@ func RunNodeTelemetryUnknownNodeConformance(t *testing.T, newHarness func(t *tes
 	h := newHarness(t)
 	unknown := NodeTestID(9)
 	for _, seq := range []int64{1, 2, 1 << 40, domain.MaxTelemetrySeq} {
-		err := h.Repo.RecordNodeTelemetry(context.Background(), unknown, telemetryReport(NodeTestID(100), seq, 0, 1))
+		err := h.Repo.RecordNodeTelemetry(context.Background(), unknown, telemetryReport(NodeTestID(100), seq, 0, 1), NodeTestInterval)
 		if !errors.Is(err, domain.ErrNodeNotFound) || errors.Is(err, domain.ErrTelemetryOutOfOrder) {
 			t.Fatalf("seq %d for an unknown node: err = %v, want ErrNodeNotFound", seq, err)
 		}
@@ -654,7 +660,7 @@ func RunNodeTelemetryUnknownNodeConformance(t *testing.T, newHarness func(t *tes
 	}
 	// An invalid report is a request error whatever the node.
 	bad := telemetryReport("nope", 1, 0, 1)
-	if err := h.Repo.RecordNodeTelemetry(context.Background(), unknown, bad); !errors.Is(err, domain.ErrInvalidRequest) {
+	if err := h.Repo.RecordNodeTelemetry(context.Background(), unknown, bad, NodeTestInterval); !errors.Is(err, domain.ErrInvalidRequest) {
 		t.Fatalf("invalid report: err = %v, want ErrInvalidRequest", err)
 	}
 }
@@ -965,5 +971,141 @@ func RunNodePagingConformance(t *testing.T, newHarness func(t *testing.T) NodeHa
 	}
 	if _, err := h.Repo.ListNodes(ctx, "a\x00b", 10); err != nil && !errors.Is(err, domain.ErrInvalidRequest) {
 		t.Errorf("ListNodes with a NUL cursor: %v, want nil or ErrInvalidRequest", err)
+	}
+}
+
+// RunNodeTelemetryIntervalAssignedConformance (NODE-HARDEN, OD-23): an accepted registration stores
+// the coordinator's interval as the node's assigned interval and returns it; a re-registration
+// with a new setting stores the new one even when nothing else changed; the read view shows it; a
+// rejected registration stores nothing.
+func RunNodeTelemetryIntervalAssignedConformance(t *testing.T, newHarness func(t *testing.T) NodeHarness) {
+	h := newHarness(t)
+	ctx := context.Background()
+	id := NodeTestID(1)
+	register := func(mem int64, interval time.Duration) (*domain.NodeRegistrationResult, error) {
+		return h.Repo.RegisterNode(ctx, nodeRegistration(id, "n", mem), NodeTestMinInterval, interval)
+	}
+
+	res, err := register(100, 2*time.Second)
+	if err != nil || res.TelemetryInterval != 2*time.Second {
+		t.Fatalf("first registration: res %+v err %v, want interval 2 s", res, err)
+	}
+	if d := h.Dump(t, id); d.TelemetryIntervalMS != 2000 {
+		t.Fatalf("stored interval = %d ms, want 2000", d.TelemetryIntervalMS)
+	}
+	if v := mustGetNode(t, h, id); v.TelemetryIntervalMS != 2000 {
+		t.Fatalf("view interval = %d ms, want 2000", v.TelemetryIntervalMS)
+	}
+
+	// Same hash, same name, last_seen_at fresh: only the changed setting makes this a write.
+	before := h.Dump(t, id)
+	if res, err = register(100, 20*time.Second); err != nil || res.TelemetryInterval != 20*time.Second {
+		t.Fatalf("re-registration: res %+v err %v, want interval 20 s", res, err)
+	}
+	after := h.Dump(t, id)
+	if after.TelemetryIntervalMS != 20000 {
+		t.Fatalf("stored interval after re-registration = %d ms, want 20000", after.TelemetryIntervalMS)
+	}
+	if !reflect.DeepEqual(before.Hardware, after.Hardware) {
+		t.Fatal("an interval change wrote a hardware row")
+	}
+
+	// A rate-limited registration writes nothing, the interval included.
+	before = h.Dump(t, id)
+	if _, err := register(200, 5*time.Second); !errors.Is(err, domain.ErrNodeRateLimited) {
+		t.Fatalf("changed hardware inside the limit: err = %v, want a rate limit rejection", err)
+	}
+	if after := h.Dump(t, id); !sameDump(before, after) {
+		t.Fatalf("a rejected registration changed stored state:\nbefore %+v\nafter  %+v", before, after)
+	}
+}
+
+// RunNodeTelemetryExpiryUsesPreviousIntervalConformance (NODE-HARDEN, OD-23): an accepted report
+// gets expires_at = received_at + 3 x the interval stored before it (the one the node was told), then
+// the coordinator's current interval is stored; a rejected (409) report changes neither.
+func RunNodeTelemetryExpiryUsesPreviousIntervalConformance(t *testing.T, newHarness func(t *testing.T) NodeHarness) {
+	h := newHarness(t)
+	ctx := context.Background()
+	id := NodeTestID(1)
+	if _, err := h.Repo.RegisterNode(ctx, nodeRegistration(id, "n", 100), NodeTestMinInterval, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	ageNodes(t, h)
+	s := NodeTestID(100)
+	expiry := func(d NodeDump) time.Duration {
+		t.Helper()
+		recv, err1 := time.Parse(time.RFC3339Nano, d.Telemetry.ReceivedAt)
+		exp, err2 := time.Parse(time.RFC3339Nano, d.Telemetry.ExpiresAt)
+		if err1 != nil || err2 != nil {
+			t.Fatalf("parse stored times: %v %v", err1, err2)
+		}
+		return exp.Sub(recv)
+	}
+
+	// The setting changed to 20 s; the report was sent under 10 s, so it expires after 30 s.
+	if err := h.Repo.RecordNodeTelemetry(ctx, id, telemetryReport(s, 1, 0, 1), 20*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	d := h.Dump(t, id)
+	if got := expiry(d); got != 30*time.Second {
+		t.Fatalf("expires_at - received_at = %v, want 3 x the previous 10 s = 30 s", got)
+	}
+	if d.TelemetryIntervalMS != 20000 {
+		t.Fatalf("stored interval = %d ms, want the new 20000", d.TelemetryIntervalMS)
+	}
+	// The next report was sent under 20 s.
+	if err := h.Repo.RecordNodeTelemetry(ctx, id, telemetryReport(s, 2, 0, 2), 20*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if got := expiry(h.Dump(t, id)); got != 60*time.Second {
+		t.Fatalf("expires_at - received_at = %v, want 3 x 20 s = 60 s", got)
+	}
+	v := mustGetNode(t, h, id)
+	if v.Telemetry == nil || !v.Telemetry.ExpiresAt.Equal(v.Telemetry.ReceivedAt.Add(60*time.Second)) {
+		t.Fatalf("view telemetry = %+v, want expires_at = received_at + 60 s", v.Telemetry)
+	}
+	// A rejected report changes nothing, the interval included.
+	before := h.Dump(t, id)
+	if err := h.Repo.RecordNodeTelemetry(ctx, id, telemetryReport(s, 2, 0, 3), 5*time.Second); !errors.Is(err, domain.ErrTelemetryOutOfOrder) {
+		t.Fatalf("replayed seq: err = %v, want ErrTelemetryOutOfOrder", err)
+	}
+	if after := h.Dump(t, id); !sameDump(before, after) {
+		t.Fatalf("a rejected report changed stored state:\nbefore %+v\nafter  %+v", before, after)
+	}
+}
+
+// RunNodeTelemetryStaleAfterThreeIntervalsConformance (NODE-HARDEN, OD-23): the read view's stale
+// flag is false before expires_at and true after it, on the repository clock. The exact boundary
+// (now == expires_at is stale) is proven on the in-memory clock by
+// TestInMemoryRepository_Node_StaleExactlyAtExpiresAt; PostgreSQL time cannot land on it, so this
+// case uses one-second margins on both sides.
+func RunNodeTelemetryStaleAfterThreeIntervalsConformance(t *testing.T, newHarness func(t *testing.T) NodeHarness) {
+	h := newHarness(t)
+	id := NodeTestID(1)
+	mustRegister(t, h, nodeRegistration(id, "n", 100))
+	ageNodes(t, h)
+	if v := mustGetNode(t, h, id); v.Telemetry != nil {
+		t.Fatalf("telemetry before any report: %+v", v.Telemetry)
+	}
+	mustTelemetry(t, h, id, telemetryReport(NodeTestID(100), 1, 0, 1))
+	if v := mustGetNode(t, h, id); v.Telemetry == nil || v.Telemetry.Stale {
+		t.Fatalf("fresh report reads stale: %+v", v.Telemetry)
+	}
+	h.Advance(t, domain.TelemetryStaleMultiplier*NodeTestInterval-time.Second)
+	if v := mustGetNode(t, h, id); v.Telemetry.Stale {
+		t.Fatalf("stale 1 s before expires_at: %+v", v.Telemetry)
+	}
+	h.Advance(t, 2*time.Second)
+	if v := mustGetNode(t, h, id); !v.Telemetry.Stale {
+		t.Fatalf("not stale 1 s after expires_at: %+v", v.Telemetry)
+	}
+	views, err := h.Repo.ListNodes(context.Background(), "", domain.MaxNodePageSize)
+	if err != nil || len(views) != 1 || views[0].Telemetry == nil || !views[0].Telemetry.Stale {
+		t.Fatalf("ListNodes after expiry: %v %+v", err, views)
+	}
+	// A new accepted report makes it fresh again.
+	mustTelemetry(t, h, id, telemetryReport(NodeTestID(100), 2, 0, 2))
+	if v := mustGetNode(t, h, id); v.Telemetry.Stale {
+		t.Fatalf("stale right after a new report: %+v", v.Telemetry)
 	}
 }

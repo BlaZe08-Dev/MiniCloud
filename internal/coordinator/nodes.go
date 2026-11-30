@@ -30,6 +30,16 @@ func (s *Service) SetNodeSettings(minInterval time.Duration, maxCount int) error
 	return nil
 }
 
+// SetNodeTelemetryInterval sets the telemetry interval the coordinator assigns to every node
+// (MINICLOUD_NODE_TELEMETRY_INTERVAL, OD-23): domain.MinTelemetryInterval..MaxTelemetryInterval.
+func (s *Service) SetNodeTelemetryInterval(d time.Duration) error {
+	if err := domain.ValidateTelemetryInterval(d); err != nil {
+		return err
+	}
+	s.nodeTelemetryInterval = d
+	return nil
+}
+
 // RegisterNode validates a node registration (ADR-0022 Section 9) and stores it. The node ceiling is
 // soft: before a new ID is registered, CountNodes is compared with the ceiling, but the check and
 // the insert are not one transaction, so concurrent registrations of new IDs may overshoot it by at
@@ -57,7 +67,7 @@ func (s *Service) RegisterNode(ctx context.Context, reg domain.NodeRegistration)
 			return nil, domain.ErrNodeLimitReached
 		}
 	}
-	res, err := s.repo.RegisterNode(ctx, reg, s.nodeMinInterval)
+	res, err := s.repo.RegisterNode(ctx, reg, s.nodeMinInterval, s.nodeTelemetryInterval)
 	if err != nil {
 		if errors.Is(err, domain.ErrNodeRateLimited) {
 			slog.Info("node registration rate limited", "node_id", reg.NodeID, "class", "rate_limited")
@@ -72,18 +82,23 @@ func (s *Service) RegisterNode(ctx context.Context, reg domain.NodeRegistration)
 // enforced by storage on the repository clock, in this order: unknown node (ErrNodeNotFound, 404),
 // then sample_age_ms putting sampled_at before the node's created_at (ErrInvalidRequest, 400), then
 // the session and sequence rule (ErrTelemetryOutOfOrder, 409). It never reads the node first
-// (ADR-0022 Section 8.3: one conditional upsert per report).
-func (s *Service) RecordNodeTelemetry(ctx context.Context, nodeID string, report domain.NodeTelemetryReport) error {
+// (ADR-0022 Section 8.3: one conditional upsert per report). An accepted report returns the
+// interval now assigned to the node, so a changed setting reaches a running node within one report.
+func (s *Service) RecordNodeTelemetry(ctx context.Context, nodeID string, report domain.NodeTelemetryReport) (time.Duration, error) {
 	if err := domain.ValidateNodeID(nodeID); err != nil {
-		return err
+		return 0, err
 	}
 	if !domain.IsSupportedContractVersion(report.ContractVersion) {
-		return domain.ErrUnsupportedContractVersion
+		return 0, domain.ErrUnsupportedContractVersion
 	}
 	if err := report.Validate(); err != nil {
-		return err
+		return 0, err
 	}
-	return s.repo.RecordNodeTelemetry(ctx, nodeID, report)
+	interval := s.nodeTelemetryInterval
+	if err := s.repo.RecordNodeTelemetry(ctx, nodeID, report, interval); err != nil {
+		return 0, err
+	}
+	return interval, nil
 }
 
 // GetNode returns the read model of one node.
