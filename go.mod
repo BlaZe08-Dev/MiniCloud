@@ -1,6 +1,6 @@
 module github.com/BlaZe08-Dev/MiniCloud
 
-go 1.22.2
+go 1.27.4
 
 require github.com/jackc/pgx/v5 v5.7.1
 
