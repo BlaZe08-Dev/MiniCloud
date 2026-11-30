@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/worker"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/worker"
 )
 
 // FakeClock is a manually advanced clock. It satisfies worker.Clock for the agent's timers and the

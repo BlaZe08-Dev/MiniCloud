@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/config"
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/executor"
-	"github.com/BlaZe08-Dev/Minicloud/internal/worker"
-	"github.com/BlaZe08-Dev/Minicloud/tests/internal/sectest"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/worker"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 // bigEchoTask replaces the built-in echo (the only task type the worker registers for besides sleep

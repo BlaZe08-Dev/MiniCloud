@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // failureSummary describes why a job failed, is being retried or was cancelled, using only fields

@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/BlaZe08-Dev/Minicloud/tests/internal/sectest"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 func TestMain(m *testing.M) {

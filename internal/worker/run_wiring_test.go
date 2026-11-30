@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/config"
-	"github.com/BlaZe08-Dev/Minicloud/internal/coordinator"
-	"github.com/BlaZe08-Dev/Minicloud/internal/executor"
-	"github.com/BlaZe08-Dev/Minicloud/internal/worker"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/worker"
 )
 
 // TestAgent_Run_ProductionPathStartsRenewals drives the entry point cmd/worker uses (Agent.Run:

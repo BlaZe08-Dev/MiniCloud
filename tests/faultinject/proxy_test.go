@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/tests/internal/sectest"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 // echoServer accepts connections and echoes bytes back.

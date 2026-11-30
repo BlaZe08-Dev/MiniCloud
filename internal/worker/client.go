@@ -16,12 +16,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/config"
-	"github.com/BlaZe08-Dev/Minicloud/internal/coordinator"
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/executor"
-	"github.com/BlaZe08-Dev/Minicloud/internal/platform"
-	"github.com/BlaZe08-Dev/Minicloud/internal/version"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/platform"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/version"
 )
 
 const (

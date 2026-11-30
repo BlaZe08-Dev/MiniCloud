@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/scheduler"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
 )
 
 const (

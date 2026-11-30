@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/coordinator"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
 )
 
 const (

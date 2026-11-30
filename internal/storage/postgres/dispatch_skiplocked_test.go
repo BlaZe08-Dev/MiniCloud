@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage/postgres"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres"
 )
 
 // TestPostgresRepository_DispatchNextJob_SkipsLockedHead guards the FOR UPDATE SKIP LOCKED of

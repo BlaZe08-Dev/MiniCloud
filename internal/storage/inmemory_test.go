@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage/storagetest"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/storagetest"
 )
 
 func TestInMemoryRepository_JobLifecycle(t *testing.T) {

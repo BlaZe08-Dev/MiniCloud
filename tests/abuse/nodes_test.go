@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/api"
-	"github.com/BlaZe08-Dev/Minicloud/internal/coordinator"
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/tests/internal/sectest"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/api"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 // Node abuse tests (ADR-0022 slice V2-1e, Sections 13 and 14.3). The node routes are served only

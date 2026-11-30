@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/queue"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/queue"
 )
 
 func TestInMemoryQueue_FIFO(t *testing.T) {

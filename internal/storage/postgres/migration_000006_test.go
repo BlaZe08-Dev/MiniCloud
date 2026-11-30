@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage/postgres"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres"
 )
 
 // All tests in this file build their schema with setupTestSchema, which refuses any database whose

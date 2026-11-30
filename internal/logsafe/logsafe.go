@@ -22,7 +22,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // ClassUnclassified is the label of an error that matches no known class.

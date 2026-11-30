@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/logsafe"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/logsafe"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 )
 
 // StaleHeartbeatLogEvery is the rate limit of the stale pass heartbeat ERROR log (ADR-0017

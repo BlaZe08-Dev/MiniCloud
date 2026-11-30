@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // writeNodeError maps a node error to the shared envelope and adds Retry-After (whole seconds, from

@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/logsafe"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/logsafe"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 )
 
 // AssignmentSettings are the round-robin inputs of the coordinator (ADR-0017 Section 5.5).

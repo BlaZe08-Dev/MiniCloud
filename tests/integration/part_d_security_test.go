@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/api"
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/api"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // safeBuffer is a thread-safe bytes buffer for capturing subprocess output.

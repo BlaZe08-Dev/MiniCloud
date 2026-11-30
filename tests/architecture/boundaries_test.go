@@ -12,14 +12,14 @@ import (
 // forbiddenDomainImports defines packages that internal/domain is strictly prohibited from importing.
 var forbiddenDomainImports = []string{
 	"net/http",
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage",
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage/postgres",
-	"github.com/BlaZe08-Dev/Minicloud/internal/scheduler",
-	"github.com/BlaZe08-Dev/Minicloud/internal/api",
-	"github.com/BlaZe08-Dev/Minicloud/internal/coordinator",
-	"github.com/BlaZe08-Dev/Minicloud/internal/worker",
-	"github.com/BlaZe08-Dev/Minicloud/internal/executor",
-	"github.com/BlaZe08-Dev/Minicloud/internal/queue",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/api",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/worker",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/executor",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/queue",
 	"github.com/jackc/pgx",
 }
 
@@ -27,25 +27,25 @@ var forbiddenDomainImports = []string{
 // (Coordinator depends on storage.Repository interface, not pgx or postgres implementation directly).
 var forbiddenCoordinatorImports = []string{
 	"github.com/jackc/pgx",
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage/postgres",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres",
 }
 
 // forbiddenExecutorImports defines packages that internal/executor must not import.
 var forbiddenExecutorImports = []string{
-	"github.com/BlaZe08-Dev/Minicloud/internal/scheduler",
-	"github.com/BlaZe08-Dev/Minicloud/internal/queue",
-	"github.com/BlaZe08-Dev/Minicloud/internal/coordinator",
-	"github.com/BlaZe08-Dev/Minicloud/internal/api",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/queue",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/api",
 }
 
 // forbiddenQueueImports defines packages that internal/queue must not import.
 var forbiddenQueueImports = []string{
-	"github.com/BlaZe08-Dev/Minicloud/internal/api",
-	"github.com/BlaZe08-Dev/Minicloud/internal/coordinator",
-	"github.com/BlaZe08-Dev/Minicloud/internal/worker",
-	"github.com/BlaZe08-Dev/Minicloud/internal/scheduler",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/api",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/worker",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler",
 	"github.com/jackc/pgx",
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage/postgres",
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres",
 }
 
 // checkPackageBoundaries scans the non-test files of one package directory. Test files are
@@ -116,7 +116,7 @@ func TestArchitecture_QueueIndependence(t *testing.T) {
 }
 
 // modulePath is the import path prefix of every project package.
-const modulePath = "github.com/BlaZe08-Dev/Minicloud/"
+const modulePath = "github.com/BlaZe08-Dev/MiniCloud/"
 
 // platformPackage is the OS adapter of ADR-0022 Section 6.2.
 const platformPackage = modulePath + "internal/platform"

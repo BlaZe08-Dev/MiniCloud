@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/platform"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/platform"
 )
 
 // The result-delivery backoff settings are unexported production constants. The external tests read

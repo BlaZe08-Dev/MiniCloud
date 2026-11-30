@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // Repository defines the interface for persisting jobs, attempts, and workers.

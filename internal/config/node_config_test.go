@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/config"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
 )
 
 func TestConfig_NodeLocalOnly_Table(t *testing.T) {

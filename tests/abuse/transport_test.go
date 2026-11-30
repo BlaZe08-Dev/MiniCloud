@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/tests/internal/sectest"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 func statusLine(raw string) string { return strings.SplitN(raw, "\r\n", 2)[0] }

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // InMemoryQueue implements Queue using concurrent-safe in-memory collections.

@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/version"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/version"
 )
 
 // TestVersion_Format: Version is non-empty, within the coordinator's 64 character cap (SEC-016)

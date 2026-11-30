@@ -13,7 +13,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // linuxProbe reads the sources of ADR-0022 Section 6.3 with the standard library only. All
