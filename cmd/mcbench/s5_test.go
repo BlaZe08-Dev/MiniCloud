@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -74,5 +75,12 @@ func TestCheckS5Flags(t *testing.T) {
 		if (err != nil) != c.wantError {
 			t.Errorf("%s: err=%v", c.name, err)
 		}
+	}
+}
+
+func TestMarkdown_TiedLargeSampleIsNotLabelledSmallN(t *testing.T) {
+	r := &Result{Scenario: "s5", Series: []Series{NewSeries("s5_sample_age_pooled", "ms", "", nil, make([]float64, 50))}}
+	if md := r.Markdown(); strings.Contains(md, "N<20") {
+		t.Errorf("N=50 labelled N<20:\n%s", md)
 	}
 }

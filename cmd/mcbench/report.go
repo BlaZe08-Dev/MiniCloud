@@ -129,7 +129,7 @@ func (r *Result) Markdown() string {
 			continue
 		}
 		p95 := fmt.Sprintf("%.3f", s.Stats.P95)
-		if s.Stats.P95IsMax {
+		if s.Stats.P95IsMax && s.Stats.N < 20 {
 			p95 += " (= max, N<20)"
 		}
 		fmt.Fprintf(&b, "| %s | %s | %d | %.3f | %.3f | %s | %.3f | %d |\n", s.Name, s.Unit, s.Stats.N, s.Stats.Min, s.Stats.Median, p95, s.Stats.Max, len(s.Warmup))

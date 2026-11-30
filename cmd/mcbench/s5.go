@@ -103,11 +103,11 @@ func S5Series(ids []string, tracks map[string]*NodeTrack) []Series {
 		aw, ak := t.ages()
 		pg, pgw, pa, paw = append(pg, t.Gaps...), append(pgw, t.WarmGaps...), append(pa, ak...), append(paw, aw...)
 		per = append(per,
-			NewSeries("s5_gap_node_"+shortID(id), "ms", "gap between consecutive distinct received_at; resolved only to the poll interval", t.WarmGaps, t.Gaps),
+			NewSeries("s5_gap_node_"+shortID(id), "ms", "gap between consecutive distinct received_at; differences of database-stamped received_at; a report missed between two polls merges two gaps", t.WarmGaps, t.Gaps),
 			NewSeries("s5_sample_age_node_"+shortID(id), "ms", "received_at minus sampled_at (database clock)", aw, ak))
 	}
 	out := []Series{
-		NewSeries("s5_gap_pooled", "ms", "gap between consecutive distinct received_at, all nodes; resolved only to the poll interval", pgw, pg),
+		NewSeries("s5_gap_pooled", "ms", "gap between consecutive distinct received_at, all nodes; differences of database-stamped received_at; a report missed between two polls merges two gaps", pgw, pg),
 		NewSeries("s5_sample_age_pooled", "ms", "sample_age_ms = received_at minus sampled_at (database clock), all nodes", paw, pa),
 	}
 	return append(out, per...)
@@ -249,7 +249,7 @@ func RunS5(a *API, p Params) ([]Series, []string, error) {
 	}
 	notes := []string{
 		fmt.Sprintf("poll interval %v, %d poll rounds over %d nodes, %d failed reads, longest spacing between rounds %v.", p.Poll, polls, len(ids), errs, maxSpacing.Round(time.Millisecond)),
-		"A gap is resolved only to the poll interval: the harness sees a report at the first poll after it arrived. Two reports between polls would look like one gap of double length.",
+		"Gap values are differences of database-stamped received_at values, so a gap is not rounded to the poll interval. The poll interval limits detection: a report replaced by the next one before a poll reads it is never seen, and the two gaps around it appear as one longer gap.",
 		"Warm-up: the first report per node and the gap that ends at the second report are discarded (labelled warmup_discarded) and excluded from statistics.",
 		"sample_age_ms is received_at minus sampled_at, both stamped by the database clock; the node view has no separate sample_age_ms field.",
 	}
