@@ -1,6 +1,6 @@
 # MiniCloud Post-V1 Roadmap
 
-Status: designed, not executed. V2-0 and V2-0b are merged; every row after V2-0b is planned; none is implemented.
+Status: V2-0, V2-0b, V2-2, and V2-1 are merged; the rest of the rows are planned and not implemented.
 
 ## Baseline
 

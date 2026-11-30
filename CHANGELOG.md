@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Node abuse tests (V2-1e, merge commit `43a1f3c`, audit merge commit `f71b488`, ADR-0022):** node abuse tests T1, T3, T4, and T11 in `tests/abuse/nodes_test.go`; `tests/security-tests.list` updated to 84 names.
+- **Go version pinning in quality gates (DEV-GOPIN-1, merge commit `bd3dee0`, ADR-0009):** `make gate`, `make test-db`, `make test-security`, and `make test-outage` refuse a Go version other than `go.mod`'s and a `GOTOOLCHAIN` other than `local` (`scripts/check-go-version.sh`).
 - **Node and capability model — contract and platform probe (V2-1a, PR #77, audit PR #78, ADR-0022):** node domain contract types, limits and validation (`internal/domain`), `internal/platform` probe interface with Linux hardware/telemetry probe and fallback, race-safe node ID file with link publication, and platform isolation architecture test (`tests/architecture`).
 - **Node storage and migration `000007` (V2-1b, PR #79, audit PR #80, ADR-0022):** forward-only migration `000007_node_capability_model.sql` adding `nodes`, `node_hardware`, `node_telemetry`, and nullable `workers.node_id`; `ContentHash`, `HardwareUpdateLimit`, and node repository methods across PostgreSQL and in-memory implementations with shared conformance tests.
 - **Node API routes and coordinator methods (V2-1c, PR #81, audit PR #82, ADR-0022):** additive `/v1` node endpoints (`POST /v1/nodes/register`, `POST /v1/nodes/{id}/telemetry`, `GET /v1/nodes`, `GET /v1/nodes/{id}`), coordinator node methods, local-only network restriction, node configuration, and paged `ListNodes` / `CountNodes`.
