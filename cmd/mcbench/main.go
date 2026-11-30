@@ -21,7 +21,7 @@ func main() {
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("mcbench", flag.ContinueOnError)
-	scenario := fs.String("scenario", "s1", "s1, s2, s3, s4")
+	scenario := fs.String("scenario", "s1", "s1, s2, s3, s4, s5")
 	dbURL := fs.String("db-url", os.Getenv("MINICLOUD_TEST_DATABASE_URL"), "own database URL (127.0.0.1:5433 only)")
 	allowedDB := fs.String("allowed-db", "", "the only database name this run may use (required)")
 	start := fs.Bool("start", true, "start coordinator and workers from -bin-dir; false targets -coordinator-url")
@@ -41,6 +41,11 @@ func run(args []string) error {
 	sleepMs := fs.Int("sleep-ms", 200, "sleep task duration")
 	iters := fs.Int("iterations", 200000, "sha256_loop iterations (S3 and sha256 S1/S4)")
 	maxLoad := fs.Float64("max-load", 1.0, "abort when the 1-minute load average exceeds this")
+	nodeInterval := fs.Duration("node-interval", 0, "s5 MINICLOUD_NODE_TELEMETRY_INTERVAL for every worker (required for s5, no default)")
+	duration := fs.Duration("duration", 0, "s5 run length")
+	poll := fs.Duration("poll", 0, "s5 how often GET /v1/nodes/{id} is read; at most -node-interval/10")
+	load := fs.String("load", "none", "s5 load: none or jobs (sleep jobs, uses -sleep-ms and -load-rate)")
+	loadRate := fs.Float64("load-rate", 0, "s5 -load jobs: at most this many sleep jobs submitted per second")
 	out := fs.String("out", "", "output directory (default: a new temporary directory)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -57,6 +62,14 @@ func run(args []string) error {
 	if *scenario == "s2" {
 		*workers = 0
 	}
+	if *scenario == "s5" {
+		if !*start || *workers < 1 {
+			return fmt.Errorf("s5 needs -start and at least one worker")
+		}
+		if err := CheckS5Flags(*nodeInterval, *poll, *duration, *load, *loadRate); err != nil {
+			return err
+		}
+	}
 	before, err := CheckIdle(readLoad, *maxLoad)
 	if err != nil {
 		return err
@@ -71,8 +84,19 @@ func run(args []string) error {
 	env.StartedAt = time.Now().UTC().Format(time.RFC3339)
 
 	runID := fmt.Sprintf("mcbench%d", time.Now().Unix())
+	var nodeDirs []string
 	if *start {
-		stop, err := startCluster(*binDir, *coordURL, *dbURL, *policy, *slots, *workers, runID)
+		stateRoot := ""
+		if *scenario == "s5" {
+			if stateRoot, err = os.MkdirTemp("", "mcbench-nodes-"); err != nil {
+				return err
+			}
+			defer os.RemoveAll(stateRoot)
+			for i := 1; i <= *workers; i++ {
+				nodeDirs = append(nodeDirs, filepath.Join(stateRoot, fmt.Sprintf("w%d", i)))
+			}
+		}
+		stop, err := startCluster(*binDir, *coordURL, *dbURL, *policy, *slots, *workers, runID, nodeDirs, *nodeInterval)
 		if stop != nil {
 			defer stop()
 		}
@@ -82,7 +106,8 @@ func run(args []string) error {
 	}
 	api := NewAPI(*coordURL)
 	p := Params{M: *m, B: *b, N: *n, Polls: *polls, Claims: *claims, Warmup: *warmup, Repeats: *repeats,
-		Task: *task, SleepMs: *sleepMs, Iterations: *iters, Workers: *workers, ProbeID: runID + "-probe"}
+		Task: *task, SleepMs: *sleepMs, Iterations: *iters, Workers: *workers, ProbeID: runID + "-probe",
+		Slots: *slots, NodeDirs: nodeDirs, Duration: *duration, Poll: *poll, Load: *load, LoadRate: *loadRate, Raw: map[string]any{}}
 	if *scenario == "s3" {
 		p.Task = "sha256_loop"
 	}
@@ -97,6 +122,8 @@ func run(args []string) error {
 		series, notes, err = RunS3(api, p)
 	case "s4":
 		series, notes, err = RunS4(api, p)
+	case "s5":
+		series, notes, err = RunS5(api, p)
 	default:
 		err = fmt.Errorf("unknown scenario %q", *scenario)
 	}
@@ -112,6 +139,11 @@ func run(args []string) error {
 		Params: map[string]any{"policy": *policy, "slots": *slots, "workers": *workers, "m": *m, "b": *b, "n": *n, "polls": *polls,
 			"claims": *claims, "warmup": *warmup, "repeats": *repeats, "task": p.Task, "sleep_ms": *sleepMs, "iterations": *iters},
 		Env: env, Series: series, Notes: notes}
+	if *scenario == "s5" {
+		res.Params["node_interval"], res.Params["duration"], res.Params["poll"] = nodeInterval.String(), duration.String(), poll.String()
+		res.Params["load"], res.Params["load_rate"] = *load, *loadRate
+		res.Raw = p.Raw
+	}
 	res.Finish(time.Now())
 	dir := *out
 	if dir == "" {
@@ -155,7 +187,7 @@ func redact(s string) string {
 }
 
 // startCluster starts one coordinator and the workers; it returns a stop function.
-func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, runID string) (func(), error) {
+func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, runID string, nodeDirs []string, nodeInterval time.Duration) (func(), error) {
 	u, _ := url.Parse(coordURL)
 	var procs []*exec.Cmd
 	stop := func() {
@@ -203,6 +235,10 @@ func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, ru
 		w := exec.Command(filepath.Join(binDir, "worker"))
 		w.Env = append(os.Environ(), "MINICLOUD_COORDINATOR_URL="+coordURL,
 			fmt.Sprintf("MINICLOUD_WORKER_ID=%s-w%d", runID, i+1), fmt.Sprintf("MINICLOUD_WORKER_SLOTS=%d", slots))
+		if len(nodeDirs) > i {
+			w.Env = append(w.Env, "MINICLOUD_NODE_REPORTING_ENABLED=true", "MINICLOUD_NODE_STATE_DIR="+nodeDirs[i],
+				"MINICLOUD_NODE_TELEMETRY_INTERVAL="+nodeInterval.String())
+		}
 		if err := w.Start(); err != nil {
 			return stop, err
 		}

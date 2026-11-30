@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -91,6 +92,7 @@ type Result struct {
 	Env           Environment    `json:"environment"`
 	Series        []Series       `json:"series"`
 	Notes         []string       `json:"notes,omitempty"`
+	Raw           map[string]any `json:"raw,omitempty"` // s5: every distinct report per node
 	Invalid       bool           `json:"invalid"`
 }
 
@@ -131,6 +133,18 @@ func (r *Result) Markdown() string {
 			p95 += " (= max, N<20)"
 		}
 		fmt.Fprintf(&b, "| %s | %s | %d | %.3f | %.3f | %s | %.3f | %d |\n", s.Name, s.Unit, s.Stats.N, s.Stats.Min, s.Stats.Median, p95, s.Stats.Max, len(s.Warmup))
+	}
+	if r.Scenario == "s5" {
+		b.WriteString("\n| series | N | p50 | p90 | p95 | p99 | max |\n|---|---|---|---|---|---|---|\n")
+		for _, s := range r.Series {
+			if s.Stats.N == 0 {
+				fmt.Fprintf(&b, "| %s | 0 | n/a | n/a | n/a | n/a | n/a |\n", s.Name)
+				continue
+			}
+			v := append([]float64(nil), s.Values...)
+			sort.Float64s(v)
+			fmt.Fprintf(&b, "| %s | %d | %.3f | %.3f | %.3f | %.3f | %.3f |\n", s.Name, len(v), Percentile(v, 50), Percentile(v, 90), Percentile(v, 95), Percentile(v, 99), v[len(v)-1])
+		}
 	}
 	for _, s := range r.Series {
 		if s.Note != "" {

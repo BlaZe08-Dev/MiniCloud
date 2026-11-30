@@ -13,6 +13,13 @@ type Params struct {
 	SleepMs, Iterations                     int
 	Workers                                 int
 	ProbeID                                 string
+	Slots                                   int
+	// s5: NodeDirs are the workers' state directories; Raw (made by the caller) receives the per-node records.
+	NodeDirs       []string
+	Duration, Poll time.Duration
+	Load           string
+	LoadRate       float64
+	Raw            map[string]any
 }
 
 func (p Params) payload() any {
