@@ -30,7 +30,7 @@ Base: origin/main 5aa4b5c (includes the V2-OD23 merge 5e59429). Go go1.22.2 (`ma
    - no flag: 0 hits.
    Gap: I did not run the binary to print its version. The default `v1.1.0` string appears in all three builds (including the new-path one, so that count proves nothing); the evidence is the presence or absence of `v0.0.0-modpath`.
 5. Mutant: go.mod module line changed to `.../Minicloud`: `TestModulePathMatchesRepository` FAIL (`go.mod module line = "module github.com/BlaZe08-Dev/Minicloud", want "module github.com/BlaZe08-Dev/MiniCloud"`), and `go build ./...` fails ("no required module provides package .../MiniCloud/internal/api"). Restored: test PASS. The mutant ran in this worktree, not a throwaway one, and was restored before committing.
-6. `git diff --stat origin/main`: 144 files, only owned files (143 `.go`/go.mod/doc files plus the new test). Non-rename `.go` lines in `git diff origin/main -- '*.go'`: 19, all in `tests/docs/modpath_test.go` (the file is 19 lines).
+6. `git diff --stat origin/main`: 144 files, only owned files (143 `.go`/go.mod/doc files plus the new test). Non-rename `.go` lines in `git diff origin/main -- '*.go'`: 19, all from `tests/docs/modpath_test.go` (20 lines; the one line that contains the path is filtered out by the grep).
 
 ## Not done / notes
 - No Gemini audit yet; no merge, PR or tag.
