@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/config"
-	"github.com/BlaZe08-Dev/Minicloud/internal/coordinator"
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/executor"
-	"github.com/BlaZe08-Dev/Minicloud/internal/version"
-	"github.com/BlaZe08-Dev/Minicloud/internal/worker"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/version"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/worker"
 )
 
 // TestReservationCap_FitsAcceptWindow: ADR-0020 Section 2.3, a worker can claim every reservation

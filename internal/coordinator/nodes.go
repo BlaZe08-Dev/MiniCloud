@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // Node settings defaults (ADR-0022 Section 4.1, audit A-04). Both are placeholders, not measured;

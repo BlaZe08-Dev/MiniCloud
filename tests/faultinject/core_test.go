@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/tests/internal/sectest"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 func setup(t *testing.T, kind string, workers ...string) *sectest.Rig {

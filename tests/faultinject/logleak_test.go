@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/tests/internal/sectest"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 // coordinatorLogLeaks returns the forbidden database detail found in coordinator log output: the

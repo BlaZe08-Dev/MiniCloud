@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 func fixture(name string) string { return filepath.Join("testdata", name) }

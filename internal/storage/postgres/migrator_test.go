@@ -15,7 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage/postgres"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres"
 )
 
 func setupTestSchema(t *testing.T) (*pgx.Conn, string) {

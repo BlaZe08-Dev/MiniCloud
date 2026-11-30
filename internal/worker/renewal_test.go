@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/config"
-	"github.com/BlaZe08-Dev/Minicloud/internal/coordinator"
-	"github.com/BlaZe08-Dev/Minicloud/internal/executor"
-	"github.com/BlaZe08-Dev/Minicloud/internal/worker"
-	"github.com/BlaZe08-Dev/Minicloud/internal/worker/workertest"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/worker"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/worker/workertest"
 )
 
 var t0 = time.Date(2026, 10, 28, 9, 0, 0, 0, time.UTC)

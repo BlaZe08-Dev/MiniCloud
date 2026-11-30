@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // AssignmentRepository is the assignment surface of ADR-0017 that slice 5a implements in memory.

@@ -3,7 +3,7 @@ package scheduler
 import (
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // Decision records the rationale and inputs for a scheduling action.

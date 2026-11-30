@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 func setupTestIO(t *testing.T) (*bytes.Buffer, *bytes.Buffer) {

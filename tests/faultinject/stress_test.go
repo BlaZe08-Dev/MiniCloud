@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/tests/internal/sectest"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 // TestFault_ManyWorkersManyJobs_Invariants (X-04): 8 workers with 2 slots each race for 80 jobs while

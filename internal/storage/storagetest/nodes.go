@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 )
 
 // Shared ADR-0022 node conformance cases (slice V2-1b). The in-memory and the PostgreSQL

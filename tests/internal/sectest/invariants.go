@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // CheckInvariants reads the stored state of the given jobs and fails the test on any violation of

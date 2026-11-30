@@ -38,7 +38,7 @@ This checklist documents the procedure for producing official MiniCloud releases
 
 1. Check compiled version in `internal/version/version.go`:
    - `internal/version.Version` must match the release tag (e.g. `v1.1.0`).
-   - If overriding via build flags, pass `-ldflags "-X github.com/BlaZe08-Dev/Minicloud/internal/version.Version=<tag>"`.
+   - If overriding via build flags, pass `-ldflags "-X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=<tag>"`.
 
 ---
 

@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // TestProbeFallback_OnlyOSArch builds the non-Linux fallback on any platform through the

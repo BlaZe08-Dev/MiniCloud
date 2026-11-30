@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/tests/internal/sectest"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 // TestAbuse_OversizeErrorText_RetryPath sends a failing attempt with error text around and far above

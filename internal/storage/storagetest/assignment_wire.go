@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // Shared cases for the ADR-0017 Section 5.1 wire values (slice 5c, part 2): the policy and fallback

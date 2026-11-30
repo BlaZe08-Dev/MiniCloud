@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 func att(no int, st domain.AttemptState, class domain.ErrorClass, msg string) *domain.Attempt {

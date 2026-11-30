@@ -12,10 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage/postgres"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage/storagetest"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/storagetest"
 )
 
 // shiftTimestampsBack moves every stored timestamp of the schema back by d. The database clock

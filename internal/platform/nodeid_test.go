@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 const otherUUID = "11111111-2222-4333-8444-555555555555"

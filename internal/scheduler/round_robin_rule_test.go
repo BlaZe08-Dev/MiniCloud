@@ -7,7 +7,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/scheduler"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
 )
 
 // propertyIterations is the iteration count the ADR requires for INV-4 and INV-4b (Section 6.4).

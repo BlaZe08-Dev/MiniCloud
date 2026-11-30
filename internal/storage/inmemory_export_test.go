@@ -3,7 +3,7 @@ package storage
 import (
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // HoldPassLockForTest takes the in-memory pass lock (the twin of the PostgreSQL advisory lock,

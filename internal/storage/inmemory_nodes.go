@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // In-memory node storage (ADR-0022, slice V2-1b). It follows the rules of the PostgreSQL

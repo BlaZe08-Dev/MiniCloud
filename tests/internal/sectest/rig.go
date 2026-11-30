@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/api"
-	"github.com/BlaZe08-Dev/Minicloud/internal/coordinator"
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/executor"
-	"github.com/BlaZe08-Dev/Minicloud/internal/scheduler"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage/postgres"
-	"github.com/BlaZe08-Dev/Minicloud/internal/worker/workertest"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/api"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/worker/workertest"
 )
 
 const (

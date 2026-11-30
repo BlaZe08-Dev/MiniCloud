@@ -8,7 +8,7 @@ import (
 	"context"
 	"runtime"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // Probe reports what this machine can tell; a field it cannot measure is nil (unknown).

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // RoundRobinScheduler selects workers cyclically from the set of eligible workers.

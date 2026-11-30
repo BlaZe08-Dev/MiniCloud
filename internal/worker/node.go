@@ -12,10 +12,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/logsafe"
-	"github.com/BlaZe08-Dev/Minicloud/internal/platform"
-	"github.com/BlaZe08-Dev/Minicloud/internal/version"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/logsafe"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/platform"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/version"
 )
 
 // Worker node reporting (ADR-0022 Sections 4.2, 4.3, 4.5 and 10, V2-1d). Opt-in: nothing in this

@@ -1,4 +1,4 @@
-module github.com/BlaZe08-Dev/Minicloud
+module github.com/BlaZe08-Dev/MiniCloud
 
 go 1.22.2
 

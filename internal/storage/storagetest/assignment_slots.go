@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/BlaZe08-Dev/Minicloud/internal/domain"
-	"github.com/BlaZe08-Dev/Minicloud/internal/storage"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 )
 
 // Shared ADR-0020 cases: the round-robin pass and the fallback claim use the worker's real slots.
