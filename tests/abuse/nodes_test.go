@@ -241,6 +241,15 @@ func TestAbuse_Node_HostileStrings(t *testing.T) {
 		"backspace":   "abc\x08\x08",
 		"escape_only": "\x1b",
 	}
+	// NODE-HARDEN: display_name also refuses Unicode Cf, Zl and Zp (cpu_model keeps the control-only rule).
+	hostileName := map[string]string{
+		"rlo_u202e":     "abc\u202Etxt.exe",
+		"zwsp_u200b":    "a\u200Bb",
+		"bom_ufeff":     "\uFEFFname",
+		"line_u2028":    "a\u2028b",
+		"para_u2029":    "a\u2029b",
+		"zwj_emoji_seq": "\U0001F468\u200D\U0001F469\u200D\U0001F467",
+	}
 	sectest.EachBackend(t, func(t *testing.T, kind string) {
 		n := newNodeRig(t, kind)
 		known := uuid4(t)
@@ -270,6 +279,23 @@ func TestAbuse_Node_HostileStrings(t *testing.T) {
 				}
 			}
 		}
+		for name, s := range hostileName {
+			for _, target := range []string{"new", "known"} {
+				id := known
+				if target == "new" {
+					id = uuid4(t)
+				}
+				body := nodeBody(id, "clean", 1<<34, "clean-cpu")
+				body["display_name"] = s
+				what := fmt.Sprintf("display_name %s on %s node", name, target)
+				enc, _ := json.Marshal(s)
+				expect(t, what, n.do("POST", "/v1/nodes/register", body), http.StatusBadRequest, "INVALID_REQUEST",
+					s, strings.Trim(string(enc), `"`))
+				if target == "new" {
+					expect(t, what+": GET", n.do("GET", "/v1/nodes/"+id, nil), http.StatusNotFound, "NODE_NOT_FOUND")
+				}
+			}
+		}
 		v := n.view(known)
 		if v.DisplayName != "clean" || v.Hardware == nil || v.Hardware.Version != 1 ||
 			v.Hardware.CPUModel == nil || *v.Hardware.CPUModel != "clean-cpu" {
@@ -279,6 +305,13 @@ func TestAbuse_Node_HostileStrings(t *testing.T) {
 		expect(t, "list nodes", list, http.StatusOK, "")
 		if strings.Contains(string(list.Body), "\x1b") || strings.Contains(string(list.Body), `\u001b`) {
 			t.Fatalf("list carries an escape byte: %s", list)
+		}
+		// Letters outside ASCII stay accepted.
+		for _, name := range []string{"Büro-Server", "東京ノード"} {
+			registered(t, "accepted name "+name, n.do("POST", "/v1/nodes/register", nodeBody(known, name, 1<<34, "clean-cpu")), 1)
+			if v := n.view(known); v.DisplayName != name {
+				t.Fatalf("display_name = %q, want %q", v.DisplayName, name)
+			}
 		}
 	})
 }

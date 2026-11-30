@@ -227,8 +227,10 @@ func ValidateDisplayName(s string) error {
 	if !utf8.ValidString(s) {
 		return invalidNode("display_name is not valid UTF-8")
 	}
-	if strings.IndexFunc(s, unicode.IsControl) >= 0 {
-		return invalidNode("display_name contains a control character")
+	// NODE-HARDEN: Cc (controls), Cf (format: bidi overrides, zero-width, BOM), Zl and Zp (line and
+	// paragraph separators) can reorder or hide text in a terminal or a UI.
+	if strings.IndexFunc(s, func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) }) >= 0 {
+		return invalidNode("display_name contains a control, format or separator character")
 	}
 	return nil
 }
