@@ -19,6 +19,7 @@ This checklist documents the procedure for producing official MiniCloud releases
 2. **Execute quality gates on `main`:**
    - Execute the gate commands in order:
      ```bash
+     scripts/check-go-version.sh                                   # must print "ok:     go version go1.27.4" (ADR-0009)
      gofmt -l .                                                    # must be empty
      go vet ./...
      go build ./...

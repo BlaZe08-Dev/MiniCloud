@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/BlaZe08-Dev/MiniCloud/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/release-v1.1.0-8DA697?style=flat-square&labelColor=171b1a" alt="Release v1.1.0"/></a>
-  <img src="https://img.shields.io/badge/Go-1.22.2-71A8A0?style=flat-square&labelColor=171b1a" alt="Go 1.22.2"/>
+  <img src="https://img.shields.io/badge/Go-1.27.4-71A8A0?style=flat-square&labelColor=171b1a" alt="Go 1.27.4"/>
   <img src="https://img.shields.io/badge/PostgreSQL-16-2F32FE?style=flat-square&labelColor=171b1a" alt="PostgreSQL 16"/>
   <img src="https://img.shields.io/badge/status-pre--production-EDA231?style=flat-square&labelColor=171b1a" alt="Pre-production"/>
 </p>
@@ -76,7 +76,7 @@ MiniCloud consists of four core executables and an authoritative PostgreSQL data
 
 The in-memory storage driver requires no external database container or configuration.
 
-Prerequisites: Go 1.22.2 and `make`. Run every command from the repository root. Terminals 1 and 2 stay in the foreground and log JSON; stop them with Ctrl-C when done.
+Prerequisites: Go 1.27.4 and `make`. Run every command from the repository root. Terminals 1 and 2 stay in the foreground and log JSON; stop them with Ctrl-C when done.
 
 Startup order: Start the coordinator first, wait until it is ready, then start the worker process, and finally submit jobs or inspect state with `mc`.
 

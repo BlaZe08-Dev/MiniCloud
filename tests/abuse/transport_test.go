@@ -77,9 +77,10 @@ func TestAbuse_PathParameters(t *testing.T) {
 		}
 	}
 	// Path cleaning: the standard mux redirects dot segments instead of resolving them in place.
+	// Since go1.26 the mux redirects with 307 (was 301 up to go1.25; GO-127).
 	out, _ := sectest.RawExchange(addr, []byte("GET /v1/jobs/../workers HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"), 3*time.Second)
-	if !strings.HasPrefix(statusLine(out), "HTTP/1.1 301") || strings.Contains(strings.ToLower(out), "location: http") {
-		t.Errorf("dot segments: %q, want a relative 301", statusLine(out))
+	if !strings.HasPrefix(statusLine(out), "HTTP/1.1 307") || strings.Contains(strings.ToLower(out), "location: http") {
+		t.Errorf("dot segments: %q, want a relative 307", statusLine(out))
 	}
 	if j := r.Job(job); j.State != "QUEUED" {
 		t.Errorf("hostile ids changed job state to %s", j.State)
@@ -143,7 +144,8 @@ func TestAbuse_HeaderAbuse(t *testing.T) {
 		{"obsolete line folding", "GET /healthz HTTP/1.1\r\nHost: x\r\nX-A: a\r\n b\r\nConnection: close\r\n\r\n", "HTTP/1.1 200"},
 		{"absolute-form target", "GET http://evil.example/healthz HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", "HTTP/1.1 200"},
 		{"spoofed forwarding headers", "GET /healthz HTTP/1.1\r\nHost: evil.example\r\nX-Forwarded-For: 6.6.6.6\r\nX-Forwarded-Host: evil.example\r\nX-Real-IP: 6.6.6.6\r\nConnection: close\r\n\r\n", "HTTP/1.1 200"},
-		{"20000 small headers", "GET /healthz HTTP/1.1\r\nHost: x\r\nConnection: close\r\n" + strings.Repeat("X-H: 1\r\n", 20000) + "\r\n", "HTTP/1.1 200"},
+		// go1.27 net/http refuses more than DefaultMaxHeaderValueCount (500) header values (GO-127; was 200).
+		{"20000 small headers", "GET /healthz HTTP/1.1\r\nHost: x\r\nConnection: close\r\n" + strings.Repeat("X-H: 1\r\n", 20000) + "\r\n", "HTTP/1.1 431"},
 		{"smuggling shape: body on GET", "GET /healthz HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 40\r\n\r\nGET /v1/jobs HTTP/1.1\r\nHost: x\r\n\r\n", "HTTP/1.1 200"},
 	}
 	for _, c := range cases {

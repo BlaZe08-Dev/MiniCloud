@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -78,18 +80,25 @@ type ErrorDetail struct {
 
 // writeJSON writes data as a JSON response.
 //
-// HTML escaping is off (SEC-067): with it on, < > & become 6-byte escapes and U+2028/U+2029
-// double in size, so a valid payload under 64 KiB could reach the worker over the 64 KiB check
-// in executor.Registry.Execute. The change is JSON-equivalent. X-Content-Type-Options: nosniff
-// is the guard that keeps raw < and > safe in an application/json body. It is set here, before
-// WriteHeader, and nowhere else in internal/api.
+// No HTML or JavaScript escaping (SEC-067): with it on, < > & become 6-byte escapes and
+// U+2028/U+2029 double in size, so a valid payload under 64 KiB could reach the worker over the
+// 64 KiB check in executor.Registry.Execute. The change is JSON-equivalent. X-Content-Type-Options:
+// nosniff is the guard that keeps raw < and > safe in an application/json body. It is set here,
+// before WriteHeader, and nowhere else in internal/api.
+//
+// The escaping is chosen here, not by the Go version (GO-127): from go1.27 the v1 Encoder runs on
+// encoding/json/v2 and SetEscapeHTML(false) no longer turns off U+2028/U+2029 escaping, which
+// broke SEC-067 again. v1 options keep the rest of the /v1 wire format (field names, omitempty,
+// nil slices and maps as null); the two escape options are the only change from v1.
 func writeJSON(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(data)
+	b, err := jsonv2.Marshal(data, json.DefaultOptionsV1(), jsontext.EscapeForHTML(false), jsontext.EscapeForJS(false))
+	if err != nil {
+		return // as before: an encoding error writes no body
+	}
+	_, _ = w.Write(append(b, '\n')) // trailing newline, as json.Encoder wrote
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {

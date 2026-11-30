@@ -22,18 +22,99 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| V2-1 | Node and capability model (D3) and migration 000007 | Claude Code | per slice (see the V2-1 entry) | — | all five slices merged (V2-1a to V2-1e; ADR-0022 Accepted 2026-11-21) |
-| MOD-PATH | Rename the Go module path to match the repository (`github.com/BlaZe08-Dev/MiniCloud`) | Claude Code | Gemini | agent/claude/MOD-PATH | in progress (owner-approved 2026-11-30) |
+| GO-127 | Move to Go 1.27.4, update dependencies, make API JSON escaping explicit | Claude Code | Gemini | agent/claude/GO-127 | in progress (owner-approved 2026-11-30) |
 
-### MOD-PATH — Rename the Go module path to match the repository
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/MOD-PATH`. Status: in progress (owner-approved 2026-11-30).
-- Goal: `go.mod` module `github.com/BlaZe08-Dev/MiniCloud` (was `.../Minicloud`), every `.go` import prefix, the live-doc lines that state the path, a `tests/docs` guard on the `go.mod` module line. History (`reports/`, handoffs, reviews, ADRs, benchmark results, `docs/security/findings.md`) is left as written.
-- Owned files: `go.mod`, every `.go` file (import path only, plus the new `tests/docs` test), `docs/release/RELEASE_CHECKLIST.md`, `docs/post-v1/CURRENT_BASELINE.md`, `CHANGELOG.md` ([Unreleased]), `docs/agents/TASKS.md` (these rows), `reports/claude/MOD-PATH.md`.
+### GO-127 — Move to Go 1.27.4, update dependencies, make API JSON escaping explicit
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/GO-127`. Status: in progress (owner-approved 2026-11-30).
+- Goal: release v1.2.0 on a supported Go. `go.mod` `go 1.27.4` (no `toolchain` line), dependencies at their latest minor and patch within the same major, and `writeJSON` choosing its JSON escaping explicitly (`encoding/json/v2`, v1 options, HTML and JavaScript escaping off) so the SEC-067 fix no longer depends on the Go version. The two Go-caused test changes (mux redirect 307, header-count 431) get new expected values. ADR-0009 amendment [Proposed].
+- Owned files: `go.mod`, `go.sum`, `internal/api/` (`writeJSON` and its tests), `tests/abuse/transport_test.go` (expected values only), `scripts/check-go-version.sh` (comment only), `docs/adr/0009-postgres-persistence-and-driver.md` (amendment section only), `README.md` (badge and prerequisites line), `docs/release/RELEASE_CHECKLIST.md`, `CHANGELOG.md` ([Unreleased]), `docs/security/findings.md` (SEC-067 row, one sentence), `docs/agents/TASKS.md` (these rows), `reports/claude/GO-127.md`.
 
 ### Planned before v1.2.0 (owner-approved 2026-11-30, not started)
-- GO-127
 - NODE-HARDEN
 - REL-3
+
+## Done
+
+| ID | Title | Merged in |
+|---|---|---|
+| P0-01 | Two-agent workflow files | PR #16, merge commit a9453fc |
+| P4-00 | Phase 4 design close-out | PR #17, merge commit f6c7ec8 |
+| P4-01 | Phase 4 design follow-up (round-5 minors) | PR #18, merge commit d28a3d1 |
+| P4-4a | Phase 4 slice 4a (domain FSM, in-memory parity, SEC-022 fix, memory-mode dispatch rewire) | PR #19, merge commit e7403a9 |
+| P4-02 | Phase 4 slice 4a doc updates and follow-up (minors) | PR #19, merge commit e7403a9 |
+| P4-4b | Phase 4 slice 4b (migration 000004, PostgreSQL parity) | PR #20, merge commit 7e58d4a |
+| P4-4c-a | Phase 4 slice 4c-a (lease renewal route, sweeper wiring, restart grace) | PR #21, merge commit fc451c9 |
+| P4-03 | Phase 4 slice 4a audit follow-up (minors, citation repair, task board) | PR #22, merge commit 3e8ab9e |
+| P4-4c-b | Phase 4 slice 4c-b (worker lease renewal & delivery) | PR #23, merge commit 3553c25 |
+| P0-03 | README refresh | PR #24, merge commit 28560f6 |
+| P4-4d | Phase 4 slice 4d (failure classification, bounded retries, cancel wins, failure presentation) | PR #25, merge commit f13d97f |
+| P4-T1 | Test safety guards, test-db false-green guard, migrator name guard | PR #26, merge commit 9fbbbcf |
+| P4-T2 | Citation checker scoping for frozen review records | PR #27, merge commit 1e20143 |
+| P4-05 | Phase 4 docs pass after slices 4a–4c | PR #28, merge commit c85a58f |
+| P4-4e | Phase 4 slice 4e (fault-injection suite, adversarial abuse suite, security review) | PR #29, merge commit 69396e5 |
+| P4-06a | Phase 4 docs pass (SEC-029/030, report rule, review imports) | PR #30, merge commit 92f9a73 |
+| P4-08a | ADR-0017 assignment-based round-robin (design) | PR #33, merge commit 74eb433 |
+| P4-09 | Worker execution timeout clamping (SEC-012) | PR #34, merge commit fc84042 |
+| P4-08b | ADR-0017 slice 5a: domain, pure policy and in-memory parity (no database) | PR #35, merge commit 2ca971b |
+| P4-10 | Worker response body limit and URL path escaping (SEC-060, SEC-061) | PR #36, merge commit cb51adc |
+| P4-11 | Register follow-ups and fix stale statuses | PR #37, merge commit f522de7 |
+| P4-08c | ADR-0017 slice 5b: migration 000005 and the PostgreSQL assignment repository | PR #38, merge commit 3b12ae5 |
+| P4-06b | Phase 4 docs pass (findings SEC-031..058, review records, protocol/failure-model) | PR #31, merge commit e93f484 |
+| P4-07 | CLI output sanitization (SEC-048 / F-4e-18) | PR #32, merge commit 79bf22a |
+| P4-12 | Friendlier make test-security guard | PR #39, merge commit a112e17 |
+| P4-08d | ADR-0017 slice 5c, part 1: coordinator loop, grace, binary wiring | PR #40, merge commit 4b45f0d |
+| P4-08e | ADR-0017 slice 5c, part 2: API fields and worker timing | PR #41, merge commit cbf7849 |
+| P4-14 | Fix backoff overflow (finding F-5c2-1) | PR #42, merge commit 2b87eb0 |
+| P4-15 | Register findings SEC-063..065 | PR #43, merge commit 7ba68ab |
+| P4-08f | ADR-0017 slice 5c, part 3: fault, abuse and property suites | PR #44, merge commit 6194127 |
+| P4-08g | Fix round for the P4-08f audit | PR #45, merge commit a3b60d0 |
+| P4-16 | Fix SEC-062 (older env helpers) | PR #46, merge commit 29b372e |
+| P4-17 | Default dispatch policy flips to round_robin | PR #47, merge commit c97b817 |
+| P4-20 | LeakScan worker poll retries under the default policy | PR #48, merge commit f4c6f5b |
+| P4-21 | Docs part 2 from the P4-18 audit | PR #49, merge commit 9c00672 |
+| P4-22 | SEC-066: no raw database error text in coordinator logs | PR #50, merge commit d7a397c |
+| P4-19 | Docs part 1: security and ADR records | PR #51, merge commit 2111407 |
+| (owner) | PROJECT_STATE update for the V1 gate (branch `docs/project-state-v1`) | PR #52, merge commit 05b47c2 |
+| (owner) | PROJECT_STATE citation-checker fix (branch `docs/project-state-fix`) | PR #53, merge commit 4df57d7 |
+| P4-23 | Archive unmerged audit records and review index | PR #54, merge commit 166c719 (tagged `v1.0.0`) |
+| PV-01 | Post-V1 documentation reconciliation and design freeze | PR #55, merge commit 6c2ef78 |
+| O1-check | Investigation: HTML escaping payload expansion (SEC-067) | PR #56, merge commit 7893aab |
+| V2-0 | Worker concurrency semantics (ADR-0019) | PR #57, merge commit 450aac7; audit fix round 1 PR #58, merge commit 28f5c61 |
+| PV-02 | Record proposed placement, cross-platform and AI-noise designs | PR #59, merge commit 140be14 |
+| V1x-02 | Fix SEC-067: stop HTML escaping inflating poll payloads | PR #60, merge commit 73c21cd; audit PR #61, merge commit 26b440a |
+| DOC-AUDIT-1 | Documentation accuracy and consistency audit | PR #62, merge commit c0351d6 |
+| V2-0b | Round-robin uses every free slot (ADR-0020, migration 000006) | PR #63, merge commit 211569b; audit PR #64, merge commit 3b8d486 |
+| ARCH-REVIEW-1 | Architectural review and stress scenarios | PR #65, merge commit e465578 |
+| DOC-SYNC-1 | Fix documentation drift found by DOC-AUDIT-1 (DA-1..12) | PR #66, merge commit 6fe5fa9 |
+| V2-2 | Workload generator and benchmark harness (`cmd/mcbench`, ADR-0021) | PR #67, merge commit f6ef868; audit PR #68, merge commit bd94138 |
+| DOC-SYNC-2 | Documentation sync round 2 | PR #69, merge commit b1a8bf9 |
+| V1x-03 | Worker reports its real version (internal/version) | PR #70, merge commit 0ec1f66 |
+| REL-1 | Prepare v1.1.0 release (CHANGELOG, release notes, release checklist) | PR #71, merge commit b55a1d8 |
+| REL-2 | Record v1.1.0 release and checklist updates | PR #72, merge commit 588fcfd |
+| V2-1-ADR | Node and capability model ADR-0022 design | PR #73, merge commit bce148d; audit PR #74, merge commit 17ba5c1; fix3 PR #75, merge commit 291b7e6; audit2 PR #76, merge commit 82c175a |
+| V2-1a | Node contract types, platform probe, node ID file, architecture test (ADR-0022 slice V2-1a) | PR #77, merge commit abd6190; audit PR #78, merge commit 0c62e08 |
+| V2-1b | Migration 000007 and node storage: PostgreSQL, in-memory, conformance suite (ADR-0022 slice V2-1b) | PR #79, merge commit e0abb28; audit PR #80, merge commit 411ea09 |
+| V2-1c | Node API, coordinator, config and docs (ADR-0022 slice V2-1c), plus V2-1b audit follow-ups | PR #81, merge commit 331c241; audit PR #82, merge commit 612e0f3 |
+| DEV-HOOKS-1 | Claude Code hooks and `make gate` quality gate (tooling only) | merge commit 448616e (includes flock serialization b13d95f) |
+| V2-1d | Worker reports its node (ADR-0022 slice V2-1d) | PR #83, merge commit 872034c; audit PR #84, merge commit 65246d9 |
+| DEV-GOPIN-1 | The quality gate refuses the wrong Go version (tooling only) | merge commit bd3dee0 |
+| DOC-SYNC-3 | Documentation sync round 3 (after V2-1d) | merge commit 6109c02 |
+| V2-1e | Node abuse tests (ADR-0022 slice V2-1e, tests only) | merge commit 43a1f3c; audit merge commit f71b488 |
+| DOC-SYNC-4 | Documentation sync round 4 | merge commit e54a83f |
+| V2-OD23 | Measure telemetry gaps for OD-23 (benchmark scenario s5) | merge commit 5e59429; audit merge commit 5aa4b5c |
+| V2-1 | Node and capability model (D3) and migration 000007 (parent; ADR-0022 Accepted 2026-11-21) | all five slices merged: V2-1a to V2-1e (rows above) |
+| MOD-PATH | Rename the Go module path to match the repository (`github.com/BlaZe08-Dev/MiniCloud`) | merge commit c8cb10e; auditor: orchestrator review (owner decision 2026-11-30, no Gemini audit) |
+
+Rows from PR #31 onward were added from `git log --merges`.
+
+## Done task details
+
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line).
+
+### MOD-PATH — Rename the Go module path to match the repository
+- Builder: Claude Code. Auditor: orchestrator review (owner decision 2026-11-30, no Gemini audit). Branch: `agent/claude/MOD-PATH`. Status: merged in merge commit c8cb10e.
+- Goal: `go.mod` module `github.com/BlaZe08-Dev/MiniCloud` (was `.../Minicloud`), every `.go` import prefix, the live-doc lines that state the path, a `tests/docs` guard on the `go.mod` module line. History (`reports/`, handoffs, reviews, ADRs, benchmark results, `docs/security/findings.md`) is left as written.
+- Owned files: `go.mod`, every `.go` file (import path only, plus the new `tests/docs` test), `docs/release/RELEASE_CHECKLIST.md`, `docs/post-v1/CURRENT_BASELINE.md`, `CHANGELOG.md` ([Unreleased]), `docs/agents/TASKS.md` (these rows), `reports/claude/MOD-PATH.md`.
 
 ### DEV-GOPIN-1 — The quality gate refuses the wrong Go version (tooling only)
 - Builder: Claude Code. Auditor: owner review. Branch: `agent/claude/DEV-GOPIN-1`. Status: merged in merge commit bd3dee0.
@@ -112,20 +193,6 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
   - Mutants M1 to M9 (M8 as M8a to M8d) each fail a named test and pass after restore; gates (`make test-docs`, `test-db`, `test-security`, the unset suite and `test-race`) pass; SEC-015 updated and SEC-068 registered.
   - Measure the `round_robin` assignment-pass overhead (V2-0 audit O-1: 8 `sleep` jobs of 5 s on one worker took 46.60 s under `round_robin` against 40.41 s under serial `fifo_pull`, about 6 s slower); results in the handoff.
 - Owned files (the files the branch actually touched, excluding evidence logs): `internal/domain/assignment.go`, `internal/domain/worker.go`, `internal/storage/inmemory_assignment.go`, `internal/storage/postgres/assignment.go`, `internal/storage/postgres/repository.go`, `internal/storage/postgres/migrations/000006_worker_executes_concurrently.sql`, `internal/worker/client.go`; tests `internal/domain/assignment_test.go`, `internal/storage/inmemory_assignment_test.go`, `internal/storage/postgres/assignment_test.go`, `internal/storage/postgres/migration_000005_test.go`, `internal/storage/postgres/migration_000006_test.go`, `internal/storage/storagetest/assignment_slots.go`, `internal/coordinator/assignment_test.go`, `internal/api/register_concurrent_test.go`, `internal/worker/real_slots_test.go`, `tests/abuse/real_slots_test.go`, `tests/faultinject/real_slots_test.go`, `tests/security-tests.list`; docs `CHANGELOG.md`, `README.md`, `docs/PROJECT_STATE.md`, `docs/adr/0017-assignment-round-robin.md`, `docs/adr/0020-round-robin-real-slots.md`, `docs/agents/TASKS.md`, `docs/agents/handoffs/V2-0b.md`, `docs/agents/handoffs/V2-0b-orchestrator-decisions.md`, `docs/agents/handoffs/V2-0b-evidence/`, `docs/fault-injection-plan.md`, `docs/protocol.md`, `docs/roadmap.md`, `docs/schema.md`, `docs/security/findings.md`, `docs/post-v1/` (ARCHITECTURE, IMPLEMENTATION_PLAN, ROADMAP, WORKFLOW_MODEL), `reports/claude/V2-0b.md`, `reports/claude/V2-0b-adr.md`.
-
-### V1.0.x maintenance candidates added by V2-0 (not started)
-- O1 (ADR-0019 Section 7, inferred, not tested): `coordinator.WorkAssignment.Payload` is a `json.RawMessage` that keeps the HTML-escaped bytes the coordinator sends, so a legal payload with many `<`, `>` or `&` characters may reach the worker longer than 64 KiB and be rejected by `executor.Registry.Execute` before decoding. Needs a reproduction test first (break before fix).
-- `TestLogSafe_AssignmentPassRefreshFailed_LogsClassOnly` (coordinator, pre-existing flake seen in `make test-db` during V2-0): its leak list contains "6543", which can match a log timestamp (for example `02:31:39.463654363`). Fix: use a sentinel that cannot appear in a timestamp.
-- `TestConcurrency_RenewalPanicTreatsLeaseAsLost` (worker, pre-existing flake seen in V2-0b unset runs and once on main 26b440a under parallel load; evidence `docs/agents/handoffs/V2-0b-evidence/preexisting-flake-main.txt`): times out waiting for j1's renewal; inferred cause: `BlockUntil(1, ...)` can match another fake-clock timer.
-- [Proposed] Candidate from V2-0b fix round 1 (ADR-0020 Section 2.3 amendment): map the refused fallback claim (`ErrWorkerNoCapacity`, now 503 `NO_WORKERS_AVAILABLE`) to 204 in a later patch, so the worker idles 200 ms instead of backing off up to `MaxPollBackoff` (3 s).
-- [Proposed] Candidate from V2-0b (ADR-0020 Q8, not a slice): trigger an assignment pass when a full worker frees a slot, to cut the per-wave `round_robin` overhead measured in `docs/agents/handoffs/V2-0b.md`.
-- F-V1x02-1 (V1x-02 audit, comment only): the `MaxPollResponseBytes` comment in `internal/worker/client.go` is stale after SEC-067 (poll payloads are no longer HTML-escaped, so the escaping headroom it describes no longer applies); update the comment.
-
-### Follow-up candidates from V2-2 audit and ARCH-REVIEW-1 (not started)
-- [Proposed] Refuse a second coordinator on the same database: currently no leader lock or startup guard exists in `cmd/coordinator/main.go:120-194` (only `pool.Ping` at line 163 and schema version check at line 176) or `internal/storage/postgres` (advisory locks are used only for migrations in `internal/storage/postgres/migrator.go:153` and round-robin pass serialization in `internal/storage/postgres/assignment.go:134`). A second coordinator connecting to the same database runs conflicting background sweeper/reaper loops and diverges memory state (SEC-028). Candidate: take a PostgreSQL advisory lock at coordinator startup (e.g. `pg_try_advisory_lock` on a dedicated connection) so a second coordinator exits immediately. Source: ARCH-REVIEW-1 weakness 3, SEC-028.
-- [Proposed] At-least-once contract: author a short document for task authors clarifying that a job may run twice following a partition or crash, late results are rejected, but external side effects executed by workers are not undone (at-least-once execution semantics under retries). Source: ARCH-REVIEW-1 scenarios 3 and 9, ADR-0014.
-- [Proposed] V4 design line: design a validation step before an attempt is accepted as successful; currently success is decided solely by exit code and error field (`domain.IsFailedOutcome` in `internal/domain/failure.go:7`). Source: ARCH-REVIEW-1 scenario 10.
-- [Proposed] Measure before changing locks: SEC-036 and SEC-037 are Informational; the V2-2 results in `docs/benchmarks/` are the first measurement; do not change `s.mu` or collapse the poll queries until a measured need exists. Do not draw performance conclusions yourself. Source: ARCH-REVIEW-1, SEC-036, SEC-037.
 
 ### V2-1 — Node and capability model (D3)
 - Goal: device model D3 per `docs/post-v1/NODE_CAPABILITIES.md`: additive forward-only migration 000007 (000006 is taken by V2-0b) with `nodes` (identity only), `node_hardware`, `node_telemetry` and nullable `workers.node_id`; `node_tools` is designed in the V2-1 ADR but created in V4-3. Designed in [ADR-0022](../adr/0022-node-capability-model.md) (OD-08, OD-09 and OD-19 answered).
@@ -324,84 +391,26 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Owned files: `docs/phase4-plan.md`, `docs/protocol.md`, `docs/state-machine.md`, `docs/adr/**`, `docs/security/**`, `docs/agents/**`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `tests/docs/citation_allowlist.txt`, `docs/roadmap.md`.
 - Out of scope: any code under `internal/`, `cmd/`, `tests/` (except `tests/docs/citation_allowlist.txt`), any database migrations.
 
-## Done
-
-| ID | Title | Merged in |
-|---|---|---|
-| P0-01 | Two-agent workflow files | PR #16, merge commit a9453fc |
-| P4-00 | Phase 4 design close-out | PR #17, merge commit f6c7ec8 |
-| P4-01 | Phase 4 design follow-up (round-5 minors) | PR #18, merge commit d28a3d1 |
-| P4-4a | Phase 4 slice 4a (domain FSM, in-memory parity, SEC-022 fix, memory-mode dispatch rewire) | PR #19, merge commit e7403a9 |
-| P4-02 | Phase 4 slice 4a doc updates and follow-up (minors) | PR #19, merge commit e7403a9 |
-| P4-4b | Phase 4 slice 4b (migration 000004, PostgreSQL parity) | PR #20, merge commit 7e58d4a |
-| P4-4c-a | Phase 4 slice 4c-a (lease renewal route, sweeper wiring, restart grace) | PR #21, merge commit fc451c9 |
-| P4-03 | Phase 4 slice 4a audit follow-up (minors, citation repair, task board) | PR #22, merge commit 3e8ab9e |
-| P4-4c-b | Phase 4 slice 4c-b (worker lease renewal & delivery) | PR #23, merge commit 3553c25 |
-| P0-03 | README refresh | PR #24, merge commit 28560f6 |
-| P4-4d | Phase 4 slice 4d (failure classification, bounded retries, cancel wins, failure presentation) | PR #25, merge commit f13d97f |
-| P4-T1 | Test safety guards, test-db false-green guard, migrator name guard | PR #26, merge commit 9fbbbcf |
-| P4-T2 | Citation checker scoping for frozen review records | PR #27, merge commit 1e20143 |
-| P4-05 | Phase 4 docs pass after slices 4a–4c | PR #28, merge commit c85a58f |
-| P4-4e | Phase 4 slice 4e (fault-injection suite, adversarial abuse suite, security review) | PR #29, merge commit 69396e5 |
-| P4-06a | Phase 4 docs pass (SEC-029/030, report rule, review imports) | PR #30, merge commit 92f9a73 |
-| P4-08a | ADR-0017 assignment-based round-robin (design) | PR #33, merge commit 74eb433 |
-| P4-09 | Worker execution timeout clamping (SEC-012) | PR #34, merge commit fc84042 |
-| P4-08b | ADR-0017 slice 5a: domain, pure policy and in-memory parity (no database) | PR #35, merge commit 2ca971b |
-| P4-10 | Worker response body limit and URL path escaping (SEC-060, SEC-061) | PR #36, merge commit cb51adc |
-| P4-11 | Register follow-ups and fix stale statuses | PR #37, merge commit f522de7 |
-| P4-08c | ADR-0017 slice 5b: migration 000005 and the PostgreSQL assignment repository | PR #38, merge commit 3b12ae5 |
-| P4-06b | Phase 4 docs pass (findings SEC-031..058, review records, protocol/failure-model) | PR #31, merge commit e93f484 |
-| P4-07 | CLI output sanitization (SEC-048 / F-4e-18) | PR #32, merge commit 79bf22a |
-| P4-12 | Friendlier make test-security guard | PR #39, merge commit a112e17 |
-| P4-08d | ADR-0017 slice 5c, part 1: coordinator loop, grace, binary wiring | PR #40, merge commit 4b45f0d |
-| P4-08e | ADR-0017 slice 5c, part 2: API fields and worker timing | PR #41, merge commit cbf7849 |
-| P4-14 | Fix backoff overflow (finding F-5c2-1) | PR #42, merge commit 2b87eb0 |
-| P4-15 | Register findings SEC-063..065 | PR #43, merge commit 7ba68ab |
-| P4-08f | ADR-0017 slice 5c, part 3: fault, abuse and property suites | PR #44, merge commit 6194127 |
-| P4-08g | Fix round for the P4-08f audit | PR #45, merge commit a3b60d0 |
-| P4-16 | Fix SEC-062 (older env helpers) | PR #46, merge commit 29b372e |
-| P4-17 | Default dispatch policy flips to round_robin | PR #47, merge commit c97b817 |
-| P4-20 | LeakScan worker poll retries under the default policy | PR #48, merge commit f4c6f5b |
-| P4-21 | Docs part 2 from the P4-18 audit | PR #49, merge commit 9c00672 |
-| P4-22 | SEC-066: no raw database error text in coordinator logs | PR #50, merge commit d7a397c |
-| P4-19 | Docs part 1: security and ADR records | PR #51, merge commit 2111407 |
-| (owner) | PROJECT_STATE update for the V1 gate (branch `docs/project-state-v1`) | PR #52, merge commit 05b47c2 |
-| (owner) | PROJECT_STATE citation-checker fix (branch `docs/project-state-fix`) | PR #53, merge commit 4df57d7 |
-| P4-23 | Archive unmerged audit records and review index | PR #54, merge commit 166c719 (tagged `v1.0.0`) |
-| PV-01 | Post-V1 documentation reconciliation and design freeze | PR #55, merge commit 6c2ef78 |
-| O1-check | Investigation: HTML escaping payload expansion (SEC-067) | PR #56, merge commit 7893aab |
-| V2-0 | Worker concurrency semantics (ADR-0019) | PR #57, merge commit 450aac7; audit fix round 1 PR #58, merge commit 28f5c61 |
-| PV-02 | Record proposed placement, cross-platform and AI-noise designs | PR #59, merge commit 140be14 |
-| V1x-02 | Fix SEC-067: stop HTML escaping inflating poll payloads | PR #60, merge commit 73c21cd; audit PR #61, merge commit 26b440a |
-| DOC-AUDIT-1 | Documentation accuracy and consistency audit | PR #62, merge commit c0351d6 |
-| V2-0b | Round-robin uses every free slot (ADR-0020, migration 000006) | PR #63, merge commit 211569b; audit PR #64, merge commit 3b8d486 |
-| ARCH-REVIEW-1 | Architectural review and stress scenarios | PR #65, merge commit e465578 |
-| DOC-SYNC-1 | Fix documentation drift found by DOC-AUDIT-1 (DA-1..12) | PR #66, merge commit 6fe5fa9 |
-| V2-2 | Workload generator and benchmark harness (`cmd/mcbench`, ADR-0021) | PR #67, merge commit f6ef868; audit PR #68, merge commit bd94138 |
-| DOC-SYNC-2 | Documentation sync round 2 | PR #69, merge commit b1a8bf9 |
-| V1x-03 | Worker reports its real version (internal/version) | PR #70, merge commit 0ec1f66 |
-| REL-1 | Prepare v1.1.0 release (CHANGELOG, release notes, release checklist) | PR #71, merge commit b55a1d8 |
-| REL-2 | Record v1.1.0 release and checklist updates | PR #72, merge commit 588fcfd |
-| V2-1-ADR | Node and capability model ADR-0022 design | PR #73, merge commit bce148d; audit PR #74, merge commit 17ba5c1; fix3 PR #75, merge commit 291b7e6; audit2 PR #76, merge commit 82c175a |
-| V2-1a | Node contract types, platform probe, node ID file, architecture test (ADR-0022 slice V2-1a) | PR #77, merge commit abd6190; audit PR #78, merge commit 0c62e08 |
-| V2-1b | Migration 000007 and node storage: PostgreSQL, in-memory, conformance suite (ADR-0022 slice V2-1b) | PR #79, merge commit e0abb28; audit PR #80, merge commit 411ea09 |
-| V2-1c | Node API, coordinator, config and docs (ADR-0022 slice V2-1c), plus V2-1b audit follow-ups | PR #81, merge commit 331c241; audit PR #82, merge commit 612e0f3 |
-| DEV-HOOKS-1 | Claude Code hooks and `make gate` quality gate (tooling only) | merge commit 448616e (includes flock serialization b13d95f) |
-| V2-1d | Worker reports its node (ADR-0022 slice V2-1d) | PR #83, merge commit 872034c; audit PR #84, merge commit 65246d9 |
-| DEV-GOPIN-1 | The quality gate refuses the wrong Go version (tooling only) | merge commit bd3dee0 |
-| DOC-SYNC-3 | Documentation sync round 3 (after V2-1d) | merge commit 6109c02 |
-| V2-1e | Node abuse tests (ADR-0022 slice V2-1e, tests only) | merge commit 43a1f3c; audit merge commit f71b488 |
-| DOC-SYNC-4 | Documentation sync round 4 | merge commit e54a83f |
-| V2-OD23 | Measure telemetry gaps for OD-23 (benchmark scenario s5) | merge commit 5e59429; audit merge commit 5aa4b5c |
-
-Rows from PR #31 onward were added from `git log --merges`.
-
 ## Not started, not approved
 
 - [Proposed] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
 - [Proposed] Flaky `TestLocalCore_MultiProcessIntegration` under load (`fifo_pull` jobs all claimed by one worker; passed 10/10 on rerun, owner observation 2026-11-24).
 - [Proposed] Move to Go 1.27: three tests fail on `go1.27.4` and pass on `go1.22.2` (`reports/claude/V2-1d.md`, `reports/gemini/V2-1d-audit.md` Point 0); needs an ADR-0009 amendment first.
 - [Proposed] Unicode format characters (for example U+202E, U+200B) are accepted in node display_name (allowed by ADR-0022 section 9); mc text output and logs escape them, mc JSON output and the API return them raw. Decide when mc nodes or V3 is designed. Source: reports/gemini/V2-1e-audit.md.
+
+### V1.0.x maintenance candidates added by V2-0 (not started)
+- O1 (ADR-0019 Section 7, inferred, not tested): `coordinator.WorkAssignment.Payload` is a `json.RawMessage` that keeps the HTML-escaped bytes the coordinator sends, so a legal payload with many `<`, `>` or `&` characters may reach the worker longer than 64 KiB and be rejected by `executor.Registry.Execute` before decoding. Needs a reproduction test first (break before fix).
+- `TestLogSafe_AssignmentPassRefreshFailed_LogsClassOnly` (coordinator, pre-existing flake seen in `make test-db` during V2-0): its leak list contains "6543", which can match a log timestamp (for example `02:31:39.463654363`). Fix: use a sentinel that cannot appear in a timestamp.
+- `TestConcurrency_RenewalPanicTreatsLeaseAsLost` (worker, pre-existing flake seen in V2-0b unset runs and once on main 26b440a under parallel load; evidence `docs/agents/handoffs/V2-0b-evidence/preexisting-flake-main.txt`): times out waiting for j1's renewal; inferred cause: `BlockUntil(1, ...)` can match another fake-clock timer.
+- [Proposed] Candidate from V2-0b fix round 1 (ADR-0020 Section 2.3 amendment): map the refused fallback claim (`ErrWorkerNoCapacity`, now 503 `NO_WORKERS_AVAILABLE`) to 204 in a later patch, so the worker idles 200 ms instead of backing off up to `MaxPollBackoff` (3 s).
+- [Proposed] Candidate from V2-0b (ADR-0020 Q8, not a slice): trigger an assignment pass when a full worker frees a slot, to cut the per-wave `round_robin` overhead measured in `docs/agents/handoffs/V2-0b.md`.
+- F-V1x02-1 (V1x-02 audit, comment only): the `MaxPollResponseBytes` comment in `internal/worker/client.go` is stale after SEC-067 (poll payloads are no longer HTML-escaped, so the escaping headroom it describes no longer applies); update the comment.
+
+### Follow-up candidates from V2-2 audit and ARCH-REVIEW-1 (not started)
+- [Proposed] Refuse a second coordinator on the same database: currently no leader lock or startup guard exists in `cmd/coordinator/main.go:120-194` (only `pool.Ping` at line 163 and schema version check at line 176) or `internal/storage/postgres` (advisory locks are used only for migrations in `internal/storage/postgres/migrator.go:153` and round-robin pass serialization in `internal/storage/postgres/assignment.go:134`). A second coordinator connecting to the same database runs conflicting background sweeper/reaper loops and diverges memory state (SEC-028). Candidate: take a PostgreSQL advisory lock at coordinator startup (e.g. `pg_try_advisory_lock` on a dedicated connection) so a second coordinator exits immediately. Source: ARCH-REVIEW-1 weakness 3, SEC-028.
+- [Proposed] At-least-once contract: author a short document for task authors clarifying that a job may run twice following a partition or crash, late results are rejected, but external side effects executed by workers are not undone (at-least-once execution semantics under retries). Source: ARCH-REVIEW-1 scenarios 3 and 9, ADR-0014.
+- [Proposed] V4 design line: design a validation step before an attempt is accepted as successful; currently success is decided solely by exit code and error field (`domain.IsFailedOutcome` in `internal/domain/failure.go:7`). Source: ARCH-REVIEW-1 scenario 10.
+- [Proposed] Measure before changing locks: SEC-036 and SEC-037 are Informational; the V2-2 results in `docs/benchmarks/` are the first measurement; do not change `s.mu` or collapse the poll queries until a measured need exists. Do not draw performance conclusions yourself. Source: ARCH-REVIEW-1, SEC-036, SEC-037.
 
 ## Follow-ups
 
