@@ -50,7 +50,9 @@ type nodeRun struct {
 	a        *Agent
 	probe    platform.Probe
 	nodeID   string
-	interval time.Duration // 0 = telemetry unset
+	interval time.Duration // assigned by the coordinator; 0 until the first valid value (no telemetry)
+	badMS    int64         // the last refused interval value, so a repeated bad value warns once
+	badSeen  bool
 
 	session string
 	seq     int64
@@ -66,6 +68,10 @@ type nodeRun struct {
 // startNode implements D9, D10 and the synchronous first registration of D2. It returns nil when
 // reporting is off. Any error is a startup configuration error: no HTTP request has been sent.
 func (a *Agent) startNode(ctx context.Context) (*nodeRun, error) {
+	if a.cfg.NodeTelemetryIntervalSet {
+		// The key belongs to the coordinator; one .env is often read by both processes.
+		slog.Info("MINICLOUD_NODE_TELEMETRY_INTERVAL is ignored by the worker: the telemetry interval is assigned by the coordinator")
+	}
 	if !a.cfg.NodeReportingEnabled {
 		if a.cfg.NodeStateDir != "" {
 			slog.Warn("MINICLOUD_NODE_STATE_DIR is ignored because MINICLOUD_NODE_REPORTING_ENABLED is not true")
@@ -84,13 +90,9 @@ func (a *Agent) startNode(ctx context.Context) (*nodeRun, error) {
 	if err != nil {
 		return nil, fmt.Errorf("MINICLOUD_NODE_REPORTING_ENABLED is true but the node identity cannot be loaded: %w", err)
 	}
-	n := &nodeRun{a: a, probe: a.newProbe(dir), nodeID: id, interval: a.cfg.NodeTelemetryInterval}
-	if n.interval > 0 {
-		if n.session, err = newSessionID(); err != nil {
-			return nil, fmt.Errorf("node telemetry session: %w", err)
-		}
-	} else {
-		slog.Info("node reporting is on but MINICLOUD_NODE_TELEMETRY_INTERVAL is not set; no telemetry will be sent")
+	n := &nodeRun{a: a, probe: a.newProbe(dir), nodeID: id}
+	if n.session, err = newSessionID(); err != nil {
+		return nil, fmt.Errorf("node telemetry session: %w", err)
 	}
 	out, retryAfter := n.registerNode(ctx)
 	n.apply(ctx, out, retryAfter, false)
@@ -150,6 +152,27 @@ func parseRetryAfter(h http.Header) time.Duration {
 	return min(max(time.Duration(min(secs, int64(maxRetryAfter/time.Second)))*time.Second, minRetryAfter), maxRetryAfter)
 }
 
+// takeInterval reads telemetry_interval_ms from a 200 reply (registration or telemetry). A value
+// outside domain.MinTelemetryInterval..MaxTelemetryInterval (an absent or undecodable one reads as 0)
+// is refused: the last valid interval stays, and a warning is logged once per run of the same bad
+// value, so a coordinator repeating it cannot flood the log.
+func (n *nodeRun) takeInterval(raw []byte) {
+	var body struct {
+		TelemetryIntervalMS int64 `json:"telemetry_interval_ms"`
+	}
+	_ = json.Unmarshal(raw, &body)
+	// Compared in milliseconds: converting a huge value to a Duration first could overflow into range.
+	if ms := body.TelemetryIntervalMS; ms >= domain.MinTelemetryInterval.Milliseconds() && ms <= domain.MaxTelemetryInterval.Milliseconds() {
+		n.interval, n.badSeen = time.Duration(ms)*time.Millisecond, false
+		return
+	}
+	if !n.badSeen || n.badMS != body.TelemetryIntervalMS {
+		n.badSeen, n.badMS = true, body.TelemetryIntervalMS
+		slog.Warn("coordinator assigned a telemetry interval outside 1s..5m; keeping the last valid one",
+			"telemetry_interval_ms", body.TelemetryIntervalMS, "kept", n.interval.String())
+	}
+}
+
 // registerNode sends POST /v1/nodes/register and classifies the answer (D3).
 func (n *nodeRun) registerNode(ctx context.Context) (nodeOutcome, time.Duration) {
 	hw, err := n.probe.Hardware(ctx)
@@ -176,6 +199,7 @@ func (n *nodeRun) registerNode(ctx context.Context) (nodeOutcome, time.Duration)
 	code := safeCode(errorCode(raw))
 	switch {
 	case status == http.StatusOK:
+		n.takeInterval(raw)
 		return outAttached, 0
 	case status == http.StatusTooManyRequests && code == "RATE_LIMITED":
 		return outRateLimited, parseRetryAfter(hdr)
@@ -230,9 +254,16 @@ func (n *nodeRun) apply(ctx context.Context, out nodeOutcome, retryAfter time.Du
 		id := n.nodeID
 		n.a.nodeAttached.Store(&id)
 		if wasAttached {
-			return // a re-sent registration: the worker row already has the node ID
+			// A re-sent registration: the worker row already has the node ID. If it brought the first
+			// valid interval, start telemetry.
+			if n.interval > 0 && n.telT == nil && !n.telNow {
+				n.telNow = true
+			}
+			return
 		}
 		slog.Info("node attached", "node_id", id)
+		// A timer armed before register() detached us must not fire a report early (F-AUDIT-2).
+		n.stop(&n.telT)
 		n.telNow = n.interval > 0
 		if inLoop {
 			// Give the worker row its node_id. If the coordinator rejects it, register() has
@@ -386,6 +417,8 @@ func (n *nodeRun) sendTelemetry(ctx context.Context) {
 	switch {
 	case status == http.StatusOK:
 		n.telFailures = 0
+		n.takeInterval(raw)
+		wait = n.interval
 	case status == http.StatusConflict && code == "TELEMETRY_OUT_OF_ORDER":
 		slog.Warn("node telemetry rejected as out of order; starting a new session", "status", status, "code", code)
 		if sid, err := newSessionID(); err == nil {

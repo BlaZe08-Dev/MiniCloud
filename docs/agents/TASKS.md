@@ -12,8 +12,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | Resource | Held by | Notes |
 |---|---|---|
-| Next migration number | none (000008 next) | `000007_node_capability_model.sql` was merged in V2-1b (PR #79, ADR-0022). Next free migration number: 000008 |
-| `go.mod` / `go.sum` | none | |
+| Next migration number | NODE-HARDEN (000008) | `000008_node_telemetry_interval.sql` is on `agent/claude/NODE-HARDEN`. Next free migration number after it merges: 000009 |
+| `go.mod` / `go.sum` | none | Released by GO-127 (merge commit 0510405): `go 1.27.4`, no `toolchain` line |
 | `internal/domain` | none | |
 | `internal/storage/storagetest` | none | Shared conformance suite |
 | `docs/security/findings.md` | none | Released; numbers proposed in handoffs are provisional and `docs/security/findings.md` is the authority |
@@ -22,21 +22,20 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| GO-127 | Move to Go 1.27.4, update dependencies, make API JSON escaping explicit | Claude Code | Gemini | agent/claude/GO-127 | in progress (owner-approved 2026-11-30) |
+| NODE-HARDEN | Coordinator-assigned telemetry interval, hardware change window, display_name rule (OD-23) | Claude Code | Gemini | agent/claude/NODE-HARDEN | in progress (owner-approved 2026-11-30) |
 
-### GO-127 — Move to Go 1.27.4, update dependencies, make API JSON escaping explicit
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/GO-127`. Status: in progress (owner-approved 2026-11-30).
-- Goal: release v1.2.0 on a supported Go. `go.mod` `go 1.27.4` (no `toolchain` line), dependencies at their latest minor and patch within the same major, and `writeJSON` choosing its JSON escaping explicitly (`encoding/json/v2`, v1 options, HTML and JavaScript escaping off) so the SEC-067 fix no longer depends on the Go version. The two Go-caused test changes (mux redirect 307, header-count 431) get new expected values. ADR-0009 amendment [Proposed].
-- Owned files: `go.mod`, `go.sum`, `internal/api/` (`writeJSON` and its tests), `tests/abuse/transport_test.go` (expected values only), `scripts/check-go-version.sh` (comment only), `docs/adr/0009-postgres-persistence-and-driver.md` (amendment section only), `README.md` (badge and prerequisites line), `docs/release/RELEASE_CHECKLIST.md`, `CHANGELOG.md` ([Unreleased]), `docs/security/findings.md` (SEC-067 row, one sentence), `docs/agents/TASKS.md` (these rows), `reports/claude/GO-127.md`.
+### NODE-HARDEN — Coordinator-assigned telemetry interval, hardware change window, display_name rule
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/NODE-HARDEN`. Status: in progress (owner-approved 2026-11-30).
+- Goal: carry out the owner's OD-23 decisions (owner decision, 2026-11-30): coordinator-assigned telemetry interval (default 10 s, 1 s..5 min) with `expires_at`/`stale`, at most 3 changed hardware versions per node per rolling 60 minutes, `display_name` refusing Unicode Cc/Cf/Zl/Zp, the V2-1d audit fixes F-AUDIT-1/2, mcbench s5 wiring, and the ADR-0022 amendment (Section 18). Migration 000008.
 
 ### Planned before v1.2.0 (owner-approved 2026-11-30, not started)
-- NODE-HARDEN
 - REL-3
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| GO-127 | Move to Go 1.27.4, update dependencies, make API JSON escaping explicit | merge commit 0510405, audit merge commit 67aaf49 |
 | P0-01 | Two-agent workflow files | PR #16, merge commit a9453fc |
 | P4-00 | Phase 4 design close-out | PR #17, merge commit f6c7ec8 |
 | P4-01 | Phase 4 design follow-up (round-5 minors) | PR #18, merge commit d28a3d1 |
@@ -110,6 +109,11 @@ Rows from PR #31 onward were added from `git log --merges`.
 ## Done task details
 
 Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line).
+
+### GO-127 — Move to Go 1.27.4, update dependencies, make API JSON escaping explicit
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/GO-127`. Status: done (merge commit 0510405, audit merge commit 67aaf49).
+- Goal: release v1.2.0 on a supported Go. `go.mod` `go 1.27.4` (no `toolchain` line), dependencies at their latest minor and patch within the same major, and `writeJSON` choosing its JSON escaping explicitly (`encoding/json/v2`, v1 options, HTML and JavaScript escaping off) so the SEC-067 fix no longer depends on the Go version. The two Go-caused test changes (mux redirect 307, header-count 431) get new expected values. ADR-0009 amendment [Proposed].
+- Owned files: `go.mod`, `go.sum`, `internal/api/` (`writeJSON` and its tests), `tests/abuse/transport_test.go` (expected values only), `scripts/check-go-version.sh` (comment only), `docs/adr/0009-postgres-persistence-and-driver.md` (amendment section only), `README.md` (badge and prerequisites line), `docs/release/RELEASE_CHECKLIST.md`, `CHANGELOG.md` ([Unreleased]), `docs/security/findings.md` (SEC-067 row, one sentence), `docs/agents/TASKS.md` (these rows), `reports/claude/GO-127.md`.
 
 ### MOD-PATH — Rename the Go module path to match the repository
 - Builder: Claude Code. Auditor: orchestrator review (owner decision 2026-11-30, no Gemini audit). Branch: `agent/claude/MOD-PATH`. Status: merged in merge commit c8cb10e.
@@ -393,10 +397,9 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 
 ## Not started, not approved
 
-- [Proposed] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
+- [Taken by NODE-HARDEN] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
 - [Proposed] Flaky `TestLocalCore_MultiProcessIntegration` under load (`fifo_pull` jobs all claimed by one worker; passed 10/10 on rerun, owner observation 2026-11-24).
-- [Proposed] Move to Go 1.27: three tests fail on `go1.27.4` and pass on `go1.22.2` (`reports/claude/V2-1d.md`, `reports/gemini/V2-1d-audit.md` Point 0); needs an ADR-0009 amendment first.
-- [Proposed] Unicode format characters (for example U+202E, U+200B) are accepted in node display_name (allowed by ADR-0022 section 9); mc text output and logs escape them, mc JSON output and the API return them raw. Decide when mc nodes or V3 is designed. Source: reports/gemini/V2-1e-audit.md.
+- [Taken by NODE-HARDEN] Unicode format characters (for example U+202E, U+200B) are accepted in node display_name (allowed by ADR-0022 section 9); mc text output and logs escape them, mc JSON output and the API return them raw. Decide when mc nodes or V3 is designed. Source: reports/gemini/V2-1e-audit.md.
 
 ### V1.0.x maintenance candidates added by V2-0 (not started)
 - O1 (ADR-0019 Section 7, inferred, not tested): `coordinator.WorkAssignment.Payload` is a `json.RawMessage` that keeps the HTML-escaped bytes the coordinator sends, so a legal payload with many `<`, `>` or `&` characters may reach the worker longer than 64 KiB and be rejected by `executor.Registry.Execute` before decoding. Needs a reproduction test first (break before fix).

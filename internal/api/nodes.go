@@ -41,9 +41,10 @@ func (h *Handler) HandleRegisterNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":           "REGISTERED",
-		"node_id":          reg.NodeID,
-		"hardware_version": res.HardwareVersion,
+		"status":                "REGISTERED",
+		"node_id":               reg.NodeID,
+		"hardware_version":      res.HardwareVersion,
+		"telemetry_interval_ms": res.TelemetryInterval.Milliseconds(),
 	})
 }
 
@@ -59,11 +60,12 @@ func (h *Handler) HandleNodeTelemetry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
 		return
 	}
-	if err := h.coord.RecordNodeTelemetry(r.Context(), nodeID, report); err != nil {
+	interval, err := h.coord.RecordNodeTelemetry(r.Context(), nodeID, report)
+	if err != nil {
 		writeNodeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ACK"})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ACK", "telemetry_interval_ms": interval.Milliseconds()})
 }
 
 // nodeSummary is one row of GET /v1/nodes: no hardware detail beyond os and arch, and no telemetry

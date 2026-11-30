@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func i64(v int64) *int64         { return &v }
@@ -202,6 +203,16 @@ func TestNodeRegistration_Validate_Table(t *testing.T) {
 		{"display_name NUL", func(r *NodeRegistration) { r.DisplayName = "a\x00b" }, false},
 		{"display_name escape", func(r *NodeRegistration) { r.DisplayName = "a\x1b[2Jb" }, false},
 		{"display_name newline", func(r *NodeRegistration) { r.DisplayName = "a\nb" }, false},
+		{"display_name Cf RLO U+202E", func(r *NodeRegistration) { r.DisplayName = "a\u202Eb" }, false},
+		{"display_name Cf ZWSP U+200B", func(r *NodeRegistration) { r.DisplayName = "a\u200Bb" }, false},
+		{"display_name Cf BOM U+FEFF", func(r *NodeRegistration) { r.DisplayName = "\uFEFFa" }, false},
+		{"display_name Cf ZWJ U+200D", func(r *NodeRegistration) { r.DisplayName = "\U0001F468\u200D\U0001F469" }, false},
+		{"display_name Cf soft hyphen U+00AD", func(r *NodeRegistration) { r.DisplayName = "a\u00ADb" }, false},
+		{"display_name Zl U+2028", func(r *NodeRegistration) { r.DisplayName = "a\u2028b" }, false},
+		{"display_name Zp U+2029", func(r *NodeRegistration) { r.DisplayName = "a\u2029b" }, false},
+		{"display_name Latin-1 letters", func(r *NodeRegistration) { r.DisplayName = "Büro-Server" }, true},
+		{"display_name CJK", func(r *NodeRegistration) { r.DisplayName = "東京ノード" }, true},
+		{"display_name single emoji and space", func(r *NodeRegistration) { r.DisplayName = "rack 1 \U0001F5A5" }, true},
 		{"agent_version 64 bytes", func(r *NodeRegistration) { r.AgentVersion = rep("v", 64) }, true},
 		{"agent_version 65 bytes", func(r *NodeRegistration) { r.AgentVersion = rep("v", 65) }, false},
 		{"agent_version NUL", func(r *NodeRegistration) { r.AgentVersion = "v\x00" }, false},
@@ -314,5 +325,25 @@ func TestNodeTelemetryReport_JSONIsFlat(t *testing.T) {
 	}
 	if err := r.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestDomain_TelemetryInterval (NODE-HARDEN, OD-23): the assigned interval is 1 s..5 min inclusive,
+// the default is 10 s, and expiry is received_at + 3 x interval.
+func TestDomain_TelemetryInterval(t *testing.T) {
+	if DefaultTelemetryInterval != 10*time.Second || TelemetryStaleMultiplier != 3 {
+		t.Fatalf("default %v multiplier %d, want 10s and 3 (owner decision)", DefaultTelemetryInterval, TelemetryStaleMultiplier)
+	}
+	for d, ok := range map[time.Duration]bool{
+		0: false, time.Second - 1: false, time.Second: true, 10 * time.Second: true,
+		5 * time.Minute: true, 5*time.Minute + 1: false, -time.Second: false,
+	} {
+		if err := ValidateTelemetryInterval(d); (err == nil) != ok || (err != nil && !errors.Is(err, ErrInvalidRequest)) {
+			t.Errorf("ValidateTelemetryInterval(%v) = %v, want ok=%v", d, err, ok)
+		}
+	}
+	recv := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	if got := TelemetryExpiresAt(recv, 2*time.Second); !got.Equal(recv.Add(6 * time.Second)) {
+		t.Fatalf("TelemetryExpiresAt = %v, want received_at + 6 s", got)
 	}
 }

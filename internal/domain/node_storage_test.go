@@ -185,49 +185,55 @@ func TestDomain_NodeHardwareContentHash_VersionsNotHashed(t *testing.T) {
 	}
 }
 
-// TestDomain_HardwareUpdateLimit is the table of clarification K3, including the three boundary
-// cases to the nanosecond (elapsed == interval - 1ns, == interval, == interval + 1ns).
-func TestDomain_HardwareUpdateLimit(t *testing.T) {
-	const iv = 60 * time.Second
-	base := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+// TestDomain_HardwareChangeLimit (OD-23) replaces the 60 s cooldown table of clarification K3: at
+// most MaxChanges changed versions in any rolling window. It covers the boundary at exactly the
+// window (to the nanosecond), version 1 inside the window, history whose oldest rows were pruned,
+// Retry-After rounding (up, whole seconds, at least 1 s), unsorted input and a lowered setting.
+func TestDomain_HardwareChangeLimit(t *testing.T) {
+	const w = time.Hour
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	p := HardwareChangePolicy{MaxChanges: 3, Window: w}
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	hv := func(v int, d time.Duration) HardwareVersionTime {
+		return HardwareVersionTime{Version: v, ReportedAt: ago(d)}
+	}
 	cases := []struct {
 		name        string
-		elapsed     time.Duration
-		interval    time.Duration
+		history     []HardwareVersionTime
+		p           HardwareChangePolicy
 		wantLimited bool
 		wantRetry   time.Duration
 	}{
-		{"zero elapsed", 0, iv, true, 60 * time.Second},
-		{"one nanosecond elapsed rounds up to the full interval", 1, iv, true, 60 * time.Second},
-		{"one second elapsed", time.Second, iv, true, 59 * time.Second},
-		{"half a second elapsed rounds 59.5 up to 60", 500 * time.Millisecond, iv, true, 60 * time.Second},
-		{"59.5 s elapsed rounds 0.5 up to 1", 59*time.Second + 500*time.Millisecond, iv, true, time.Second},
-		{"boundary minus one nanosecond", iv - 1, iv, true, time.Second},
-		{"boundary exactly", iv, iv, false, 0},
-		{"boundary plus one nanosecond", iv + 1, iv, false, 0},
-		{"long after", time.Hour, iv, false, 0},
-		{"clock moved back one second", -time.Second, iv, true, 60 * time.Second},
-		{"clock moved back one nanosecond", -1, iv, true, 60 * time.Second},
-		{"clock moved back by a lot", -24 * time.Hour, iv, true, 60 * time.Second},
-		{"non whole interval rounds up when clock moved back", -time.Second, 90*time.Second + time.Nanosecond, true, 91 * time.Second},
-		{"sub-second interval, limited, never below one second", 0, 100 * time.Millisecond, true, time.Second},
-		{"sub-second interval, boundary accepted", 100 * time.Millisecond, 100 * time.Millisecond, false, 0},
-		// Non-positive intervals are not valid configuration, but the function must stay total: a
-		// clock that moved backwards is always limited, and a limit is never below one second.
-		{"zero interval accepts zero elapsed", 0, 0, false, 0},
-		{"zero interval, clock moved back one nanosecond, limited with the one second floor", -1, 0, true, time.Second},
-		{"negative interval, clock moved back, still limited", -time.Second, -time.Hour, true, time.Second},
+		{"no history", nil, p, false, 0},
+		{"version 1 only, just registered", []HardwareVersionTime{hv(1, 0)}, p, false, 0},
+		{"version 1 inside the window is not counted", []HardwareVersionTime{hv(1, time.Minute), hv(2, 50*time.Second), hv(3, 40*time.Second)}, p, false, 0},
+		{"three changes inside: limited until the oldest leaves", []HardwareVersionTime{hv(1, 2*time.Minute), hv(2, 30*time.Minute), hv(3, 20*time.Minute), hv(4, 10*time.Minute)}, p, true, 30 * time.Minute},
+		{"unsorted input", []HardwareVersionTime{hv(4, 10*time.Minute), hv(2, 30*time.Minute), hv(3, 20*time.Minute)}, p, true, 30 * time.Minute},
+		{"oldest change exactly one window old has left", []HardwareVersionTime{hv(2, w), hv(3, 20*time.Minute), hv(4, 10*time.Minute)}, p, false, 0},
+		{"oldest change one nanosecond inside the window", []HardwareVersionTime{hv(2, w-1), hv(3, 20*time.Minute), hv(4, 10*time.Minute)}, p, true, time.Second},
+		{"oldest change one nanosecond outside the window", []HardwareVersionTime{hv(2, w+1), hv(3, 20*time.Minute), hv(4, 10*time.Minute)}, p, false, 0},
+		{"Retry-After rounds 0.5 s up to 1 s", []HardwareVersionTime{hv(2, w-500*time.Millisecond), hv(3, time.Minute), hv(4, 0)}, p, true, time.Second},
+		{"Retry-After rounds 29 min 59.25 s up to 30 min", []HardwareVersionTime{hv(2, 30*time.Minute+750*time.Millisecond), hv(3, time.Minute), hv(4, 0)}, p, true, 30 * time.Minute},
+		{"pruned history: versions 16..25, all changes", []HardwareVersionTime{hv(16, 9*w), hv(17, 8*w), hv(18, 7*w), hv(19, 6*w), hv(20, 5*w), hv(21, 4*w), hv(22, 3*w), hv(23, 40*time.Minute), hv(24, 30*time.Minute), hv(25, 20*time.Minute)}, p, true, 20 * time.Minute},
+		{"pruned history, two inside", []HardwareVersionTime{hv(16, 9*w), hv(17, 8*w), hv(18, 7*w), hv(19, 6*w), hv(20, 5*w), hv(21, 4*w), hv(22, 3*w), hv(23, 2*w), hv(24, 30*time.Minute), hv(25, 20*time.Minute)}, p, false, 0},
+		{"max 1: one change inside is enough", []HardwareVersionTime{hv(1, 2*w), hv(2, 15*time.Minute)}, HardwareChangePolicy{MaxChanges: 1, Window: w}, true, 45 * time.Minute},
+		{"setting lowered to 2 with 3 inside: wait for the second oldest", []HardwareVersionTime{hv(2, 50*time.Minute), hv(3, 40*time.Minute), hv(4, 10*time.Minute)}, HardwareChangePolicy{MaxChanges: 2, Window: w}, true, 20 * time.Minute},
+		{"max 9 with 9 changes inside (10 kept rows)", []HardwareVersionTime{hv(1, 59*time.Minute), hv(2, 50*time.Minute), hv(3, 45*time.Minute), hv(4, 40*time.Minute), hv(5, 35*time.Minute), hv(6, 30*time.Minute), hv(7, 25*time.Minute), hv(8, 20*time.Minute), hv(9, 15*time.Minute), hv(10, 10*time.Minute)}, HardwareChangePolicy{MaxChanges: 9, Window: w}, true, 10 * time.Minute},
+		{"clock moved back: a change in the future counts", []HardwareVersionTime{hv(2, -time.Minute), hv(3, -time.Minute), hv(4, -time.Minute)}, p, true, w + time.Minute},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, limited := HardwareUpdateLimit(base, base.Add(c.elapsed), c.interval)
+			got, limited := HardwareChangeLimit(c.history, now, c.p)
 			if limited != c.wantLimited || got != c.wantRetry {
-				t.Fatalf("HardwareUpdateLimit(elapsed=%v, interval=%v) = (%v, %v), want (%v, %v)", c.elapsed, c.interval, got, limited, c.wantRetry, c.wantLimited)
+				t.Fatalf("HardwareChangeLimit = (%v, %v), want (%v, %v)", got, limited, c.wantRetry, c.wantLimited)
 			}
 			if limited && (got < time.Second || got%time.Second != 0) {
 				t.Fatalf("retryAfter %v is not a whole number of seconds >= 1", got)
 			}
 		})
+	}
+	if MaxHardwareMaxChanges != MaxHardwareHistory-1 || DefaultHardwareMaxChanges != 3 || DefaultHardwareChangeWindow != time.Hour {
+		t.Fatal("limit constants differ from the owner decision (3 per 60 min, at most 9 with 10 kept rows)")
 	}
 }
 

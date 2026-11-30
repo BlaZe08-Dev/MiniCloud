@@ -804,7 +804,7 @@ Builder: Claude Code for V2-1b and V2-1c (migration, repository, locking); V2-1a
 
 - **OD-20** workers per node and the agent-process model (before V3-3). The design works for any number of workers per node.
 - **OD-21** score function, **OD-22** smoothing and hysteresis, **OD-24** job constraint fields (they define demand, Section 7.2), **OD-25** first non-Linux target.
-- **OD-23** time-to-live and interval values. This ADR sets no telemetry TTL, no telemetry interval default and no interval bounds; the 60 s hardware interval placeholder (OQ-8) is revisited with the same measurement. How they will be derived [Proposed]: (1) V2-1d makes the telemetry report interval a worker setting and records `received_at` for each report; (2) a measurement run, with the V2-2 harness or a scenario added to it, records the distribution of gaps between consecutive `received_at` values per node and the reported `sample_age_ms`, on the recorded environment, with real numbers; (3) the owner sets the telemetry TTL, the default interval and its bounds from those measured values (for example from a high percentile of the gap plus the measured sample age) and records them in an ADR amendment; (4) until then V2-3 cannot use telemetry as a constraint, which is safe because telemetry never guarantees capacity (Section 7.3). The hardware record TTL is derived the same way from the measured node re-registration interval. The headroom example values of Section 7.7 are benchmarked in the same way before any default exists.
+- **OD-23** **Answered (owner decision, 2026-11-30): see Section 18, the NODE-HARDEN amendment.** Original text: time-to-live and interval values. This ADR sets no telemetry TTL, no telemetry interval default and no interval bounds; the 60 s hardware interval placeholder (OQ-8) is revisited with the same measurement. How they will be derived [Proposed]: (1) V2-1d makes the telemetry report interval a worker setting and records `received_at` for each report; (2) a measurement run, with the V2-2 harness or a scenario added to it, records the distribution of gaps between consecutive `received_at` values per node and the reported `sample_age_ms`, on the recorded environment, with real numbers; (3) the owner sets the telemetry TTL, the default interval and its bounds from those measured values (for example from a high percentile of the gap plus the measured sample age) and records them in an ADR amendment; (4) until then V2-3 cannot use telemetry as a constraint, which is safe because telemetry never guarantees capacity (Section 7.3). The hardware record TTL is derived the same way from the measured node re-registration interval. The headroom example values of Section 7.7 are benchmarked in the same way before any default exists.
 - **Coordinator availability model and target scale.**
 - **D-1 (V2-3 design item): the worker makes the final decision before starting a job.** The direction is Decided (owner answer Q5); the mechanism is a new protocol and lifecycle design that V2-3 owns and this ADR does not design. Questions to answer: (1) what state does a claimed attempt reach when the worker declines, and which endpoint or field reports the decline; (2) does a decline consume a retry (`max_attempts`, ADR-0015) or not, and how is a worker that declines every job kept from starving a job; (3) how does a decline release node demand, given that demand is derived from the attempt row (Section 7.5), and which event does it write; (4) how does it interact with ADR-0019 (slots and concurrency: the slot is freed) and ADR-0020 (does a decline count as a lapse toward `MINICLOUD_ASSIGNMENT_MAX_LAPSES` and the fifo fallback, and how is the job kept from being re-offered to the same worker at once); (5) which input and which settings the worker uses for its own check, since the coordinator's telemetry is only an estimate; (6) how the coordinator's headroom test and the worker's final test avoid counting the same running job twice (`MemAvailable` already reflects running jobs, `reserved` also counts them).
 
@@ -816,3 +816,76 @@ Builder: Claude Code for V2-1b and V2-1c (migration, repository, locking); V2-1a
 - Node reporting is opt-in and only works against a coordinator whose `MINICLOUD_HTTP_ADDR` is a loopback address; on any other address the node features are off and every worker is a legacy worker until V3-2 adds authentication. [Decided: owner answers Q2 and Q6]
 - Identity, Observation and Authority stay separate: a UUID identifies, telemetry describes, authentication (V3-2) establishes trust. [Decided: owner principle]
 - Non-Linux machines report `os` and `arch` and nothing else until an adapter for them is built and tested. [Decided: OD-08]
+
+## 18. Amendment 2026-11-30: OD-23 values and node hardening (NODE-HARDEN) [Proposed]
+
+This section amends the ADR; earlier sections are not rewritten. Where they disagree with it, this section applies. It stays Proposed until the owner merges it. Task: NODE-HARDEN.
+
+### 18.1 Owner decisions (owner decision, 2026-11-30)
+
+Quoted from the owner's decision on OD-23, Part A:
+
+| Question | Decision |
+|---|---|
+| 1. Who controls reporting frequency? | C — Coordinator-assigned interval |
+| 2. Default reporting interval | 10 seconds |
+| 3. Allowed interval | 1 second–5 minutes |
+| 4. Hardware changes | Maximum 3 changed hardware versions per rolling 60 minutes, per node |
+
+> The coordinator assigns the interval during node registration and returns it in the registration response.
+> - Default: 10,000 ms.
+> - Minimum: 1,000 ms.
+> - Maximum: 300,000 ms.
+> - A node becomes stale when three reporting intervals have elapsed without an accepted report.
+> - The coordinator calculates expiry using its own database clock: expires_at = received_at + (3 × assigned_interval).
+> - The worker cannot choose or extend its own reporting interval.
+
+> Allow up to 3 accepted hardware changes in any rolling 60-minute window per node.
+> - Initial hardware registration does not count as a change.
+> - An identical hardware hash does not count and is never rate-limited.
+> - Reject the fourth change with 429 RATE_LIMITED and a meaningful Retry-After.
+> - Use database time and the existing per-node transaction lock to prevent concurrent registrations bypassing the limit.
+>
+> The existing 60-second cooldown should be considered superseded, not retained as an additional restriction.
+
+> Implementation guardrails
+> 1. Persist the coordinator-assigned interval so the coordinator remains authoritative.
+> 2. Calculate and update telemetry expiry atomically using server-side time.
+> 3. Treat expired telemetry as stale/unknown, not proof that the node is unhealthy.
+> 4. Apply the hardware limit consistently in PostgreSQL and in-memory repositories.
+> 5. Hardware updates must not silently invalidate existing scheduler reservations. Preserve ADR-0022's separation between observed capacity and guaranteed reserved capacity.
+
+Guardrails 1 to 4 are implemented by NODE-HARDEN; guardrail 5 is recorded below as a binding constraint for V2-3. The evidence is the V2-OD23 s5 benchmark (`docs/benchmarks/`).
+
+**Security distinction (verbatim):** this prevents a worker from manipulating its reporting interval. It does not prevent an unauthenticated worker from falsifying hardware or telemetry values. SEC-070 authentication remains a separate security requirement.
+
+### 18.2 Telemetry interval and expiry
+
+- Coordinator setting `MINICLOUD_NODE_TELEMETRY_INTERVAL`: default `10s`, valid `1s`..`5m`; any other value is a startup error naming the key. It replaces the worker setting of the same name (Section 4.2), which the worker no longer reads.
+- Migration 000008: `nodes.telemetry_interval_ms` (INTEGER NOT NULL DEFAULT 10000, CHECK 1000..300000) is the interval last assigned to the node; `node_telemetry.expires_at` (TIMESTAMPTZ NOT NULL, CHECK `expires_at > received_at`). Existing rows are backfilled with `received_at + 3 × 10 s`. Rollback is code-only.
+- `POST /v1/nodes/register` (200) and `POST /v1/nodes/{node_id}/telemetry` (200) return `telemetry_interval_ms`, the current setting. A changed setting therefore reaches a running node within one report, not only at re-registration.
+- An accepted report stores `expires_at = received_at + 3 × the interval stored for the node before this reply` (the interval the node was following when it sent the report), on the database clock (the injected clock in memory), in the same transaction as the write. Then the node's stored interval becomes the current setting. A rejected report (400, 404, 409) writes neither.
+- The multiplier 3 is a constant, not a setting.
+- `GET /v1/nodes/{node_id}` gains `telemetry_interval_ms` and, in `telemetry`, `expires_at` and `stale` (`stale` is true when the database clock is at or past `expires_at`). Stale means unknown, never unhealthy: telemetry expiry never drives lease expiry, requeue, worker status or "node down"; liveness stays with worker leases and heartbeats (Section 3.3, OD-09).
+- The worker takes the interval only from the coordinator. It validates every received value against `1s`..`5m`; a value outside keeps the last valid interval and logs one warning (per run of the same bad value). Before its first valid value it sends no telemetry. If `MINICLOUD_NODE_TELEMETRY_INTERVAL` is set in the worker environment, the worker logs one info line naming it and continues. The owner's review proposed a startup failure here; the task specification chose log-and-continue and the owner confirmed it for NODE-HARDEN on 2026-11-30.
+
+### 18.3 Hardware change limit
+
+- Coordinator settings `MINICLOUD_NODE_HARDWARE_MAX_CHANGES` (integer, default `3`, valid `1`..`9`) and `MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW` (duration, default `60m`, valid `1m`..`24h`) replace `MINICLOUD_NODE_HARDWARE_MIN_INTERVAL` (Sections 4.1, 9). If the old key is present at all, the coordinator refuses to start and the error names both new keys.
+- One domain function, `domain.HardwareChangeLimit`, decides; both repositories call it with the node's kept hardware history (at most 10 rows) under the existing per-node lock (`FOR NO KEY UPDATE` in PostgreSQL, the repository mutex in memory) and on the repository clock.
+- Changes in the window are the kept versions `>= 2` with `reported_at > now - window`. Version 1 never counts. A registration with the same content hash is never limited. With `MAX_CHANGES` or more changes in the window a changed registration gets 429 `RATE_LIMITED` and writes nothing.
+- `Retry-After` is the time until enough changes have left the window: `reported_at` of the `MAX_CHANGES`-th newest counted change + window - now, rounded up to whole seconds, at least 1. When exactly `MAX_CHANGES` changes are counted this is the oldest counted change, as the owner's review states; it differs only after the setting was lowered.
+- The `1`..`9` bound keeps the count answerable from the 10 kept rows (version 1 is never a change).
+- `last_seen_at` write throttle: the unchanged-hardware path writes `nodes.last_seen_at` at most once per `nodeLastSeenRefresh = 60s`, an internal constant (exported as `domain.NodeLastSeenRefresh`), not a setting. It is not a rate limit and never returns an error. A changed `display_name` or assigned interval is always written.
+
+### 18.4 `display_name`
+
+`display_name` rejects any rune in the Unicode categories Cc, Cf, Zl and Zp (`unicode.In`) with 400 `INVALID_REQUEST`: controls, bidi overrides (U+202E), zero-width characters (U+200B, U+200D), U+FEFF, and U+2028/U+2029. Ordinary non-ASCII names (`Büro-Server`, `東京ノード`) stay valid. Known cost, accepted: emoji sequences joined by U+200D are refused; names are operator labels. This tightening lands before v1.2.0, the node API's first release, so it is not a breaking change. `cpu_model` and `gpu_model` keep the control-character rule of Section 9.
+
+### 18.5 Contract version
+
+No contract-version bump. The node API is unreleased; `telemetry_interval_ms`, `expires_at` and `stale` are added to contract version 1.
+
+### 18.6 Binding constraint for the V2-3 ADR
+
+Hardware updates must not silently invalidate existing scheduler reservations. When a node's hardware capacity drops below what is reserved, existing reservations are kept and new placements on that node are refused until capacity covers the reservations again.

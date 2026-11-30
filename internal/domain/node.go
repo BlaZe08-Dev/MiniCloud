@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -70,6 +71,33 @@ const (
 	// It is a constant, not a setting, because the owner fixed it.
 	MaxHardwareHistory = 10
 )
+
+// Telemetry interval and expiry (OD-23, owner decision 2026-11-30). The coordinator assigns the
+// interval; the worker cannot choose or extend it.
+const (
+	// DefaultTelemetryInterval is the coordinator's default MINICLOUD_NODE_TELEMETRY_INTERVAL.
+	DefaultTelemetryInterval = 10 * time.Second
+	// MinTelemetryInterval and MaxTelemetryInterval bound the assigned interval (1 s to 5 min).
+	MinTelemetryInterval = time.Second
+	MaxTelemetryInterval = 5 * time.Minute
+	// TelemetryStaleMultiplier: telemetry is stale after this many assigned intervals without an
+	// accepted report. Fixed by the owner, so a constant, not a setting.
+	TelemetryStaleMultiplier = 3
+)
+
+// ValidateTelemetryInterval checks MinTelemetryInterval..MaxTelemetryInterval.
+func ValidateTelemetryInterval(d time.Duration) error {
+	if d < MinTelemetryInterval || d > MaxTelemetryInterval {
+		return invalidNode("telemetry interval must be %v..%v, got %v", MinTelemetryInterval, MaxTelemetryInterval, d)
+	}
+	return nil
+}
+
+// TelemetryExpiresAt is received_at + TelemetryStaleMultiplier x interval, where interval is the one
+// stored for the node before the report (the interval the node was following when it sent it).
+func TelemetryExpiresAt(receivedAt time.Time, interval time.Duration) time.Time {
+	return receivedAt.Add(TelemetryStaleMultiplier * interval)
+}
 
 // Node listing page sizes (V2-1c, audit A-04). Both are placeholders, not measured.
 const (
@@ -199,8 +227,10 @@ func ValidateDisplayName(s string) error {
 	if !utf8.ValidString(s) {
 		return invalidNode("display_name is not valid UTF-8")
 	}
-	if strings.IndexFunc(s, unicode.IsControl) >= 0 {
-		return invalidNode("display_name contains a control character")
+	// NODE-HARDEN: Cc (controls), Cf (format: bidi overrides, zero-width, BOM), Zl and Zp (line and
+	// paragraph separators) can reorder or hide text in a terminal or a UI.
+	if strings.IndexFunc(s, func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) }) >= 0 {
+		return invalidNode("display_name contains a control, format or separator character")
 	}
 	return nil
 }
@@ -402,28 +432,59 @@ func appendHashString(buf []byte, v *string) []byte {
 	return append(buf, *v...)
 }
 
-// HardwareUpdateLimit is the one decision of the hardware update rate limit (ADR-0022 Section 4.1,
-// task V2-1b clarification K3), used by both repositories. reportedAt is the newest hardware row's
-// reported_at and now is the repository clock (database time in PostgreSQL).
-//
-// elapsed = now - reportedAt. elapsed < minInterval is limited; elapsed == minInterval and
-// elapsed > minInterval are accepted. When limited, retryAfter is (minInterval - elapsed) rounded
-// UP to whole seconds and never below one second. A clock that moved backwards (elapsed < 0) is
-// limited with retryAfter = minInterval rounded up.
-func HardwareUpdateLimit(reportedAt, now time.Time, minInterval time.Duration) (retryAfter time.Duration, limited bool) {
-	elapsed := now.Sub(reportedAt)
-	if elapsed >= minInterval && elapsed >= 0 {
+// Hardware change limit (OD-23, owner decision 2026-11-30): at most MaxChanges changed hardware
+// versions per node in any rolling Window. The 60 s cooldown it replaces is not kept.
+const (
+	// DefaultHardwareMaxChanges and DefaultHardwareChangeWindow are the coordinator defaults of
+	// MINICLOUD_NODE_HARDWARE_MAX_CHANGES and MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW.
+	DefaultHardwareMaxChanges   = 3
+	DefaultHardwareChangeWindow = 60 * time.Minute
+	// MaxHardwareMaxChanges keeps the count answerable from the kept history: MaxHardwareHistory
+	// rows minus the first registration, which is never a change.
+	MaxHardwareMaxChanges = MaxHardwareHistory - 1
+	// MinHardwareChangeWindow and MaxHardwareChangeWindow bound the window setting at startup.
+	MinHardwareChangeWindow = time.Minute
+	MaxHardwareChangeWindow = 24 * time.Hour
+	// NodeLastSeenRefresh throttles the nodes.last_seen_at write of an unchanged registration (it
+	// replaces the removed minimum interval in that role). Not a rate limit: it returns no error.
+	NodeLastSeenRefresh = 60 * time.Second
+)
+
+// HardwareChangePolicy is the hardware change limit: at most MaxChanges changes in any Window.
+type HardwareChangePolicy struct {
+	MaxChanges int
+	Window     time.Duration
+}
+
+// HardwareVersionTime is one kept hardware version and its reported_at.
+type HardwareVersionTime struct {
+	Version    int
+	ReportedAt time.Time
+}
+
+// HardwareChangeLimit is the one decision of the hardware change limit, used by both repositories
+// under the per-node lock. history is the kept hardware rows (any order) and now the repository
+// clock (database time in PostgreSQL). A change in the window is a version >= 2 (the first
+// registration never counts) with reported_at > now - Window (a change exactly Window old has left
+// it). With MaxChanges or more changes in the window the next change is limited, and retryAfter is
+// when enough of them have left: the reported_at of the MaxChanges-th newest change + Window - now,
+// rounded up to whole seconds, at least one second. p.MaxChanges must be at least 1 (the coordinator
+// validates 1..MaxHardwareMaxChanges).
+func HardwareChangeLimit(history []HardwareVersionTime, now time.Time, p HardwareChangePolicy) (retryAfter time.Duration, limited bool) {
+	cutoff := now.Add(-p.Window)
+	var changes []time.Time
+	for _, h := range history {
+		if h.Version >= 2 && h.ReportedAt.After(cutoff) {
+			changes = append(changes, h.ReportedAt)
+		}
+	}
+	if len(changes) < p.MaxChanges {
 		return 0, false
 	}
-	remaining := minInterval - elapsed
-	if elapsed < 0 {
-		remaining = minInterval
-	}
-	retryAfter = ceilSeconds(remaining)
-	if retryAfter < time.Second {
-		retryAfter = time.Second
-	}
-	return retryAfter, true
+	sort.Slice(changes, func(i, j int) bool { return changes[i].Before(changes[j]) })
+	// With exactly MaxChanges changes this is the oldest counted one.
+	leaves := changes[len(changes)-p.MaxChanges].Add(p.Window)
+	return max(ceilSeconds(leaves.Sub(now)), time.Second), true
 }
 
 // ceilSeconds rounds a non-negative duration up to a whole number of seconds.
@@ -435,9 +496,10 @@ func ceilSeconds(d time.Duration) time.Duration {
 }
 
 // NodeRegistrationResult is what a node registration returns (ADR-0022 Section 4.1): the
-// hardware version that is current after the call.
+// hardware version that is current after the call and the telemetry interval stored for the node.
 type NodeRegistrationResult struct {
-	HardwareVersion int
+	HardwareVersion   int
+	TelemetryInterval time.Duration
 }
 
 // NodeHardwareView is the current hardware row of a node as a read model. It carries no
@@ -451,11 +513,15 @@ type NodeHardwareView struct {
 }
 
 // NodeTelemetryView is the latest telemetry sample of a node as a read model. It does not carry
-// session_id and seq: those are write-path ordering state, not observations.
+// session_id and seq: those are write-path ordering state, not observations. Stale is computed at
+// read time on the repository clock (now >= ExpiresAt). Stale means the telemetry is unknown, never
+// that the node is unhealthy: leases, requeue and worker liveness never read it.
 type NodeTelemetryView struct {
 	ContractVersion int       `json:"contract_version"`
 	ReceivedAt      time.Time `json:"received_at"`
 	SampledAt       time.Time `json:"sampled_at"`
+	ExpiresAt       time.Time `json:"expires_at"`
+	Stale           bool      `json:"stale"`
 	NodeTelemetry
 }
 
@@ -463,11 +529,13 @@ type NodeTelemetryView struct {
 // none), the latest telemetry (nil when none) and the IDs of the workers that name the node.
 // Unknown values stay nil.
 type NodeView struct {
-	ID          string             `json:"node_id"`
-	DisplayName string             `json:"display_name"`
-	CreatedAt   time.Time          `json:"created_at"`
-	LastSeenAt  time.Time          `json:"last_seen_at"`
-	Hardware    *NodeHardwareView  `json:"hardware"`
-	Telemetry   *NodeTelemetryView `json:"telemetry"`
-	WorkerIDs   []string           `json:"worker_ids"`
+	ID          string    `json:"node_id"`
+	DisplayName string    `json:"display_name"`
+	CreatedAt   time.Time `json:"created_at"`
+	LastSeenAt  time.Time `json:"last_seen_at"`
+	// TelemetryIntervalMS is the interval last assigned to the node, in milliseconds.
+	TelemetryIntervalMS int64              `json:"telemetry_interval_ms"`
+	Hardware            *NodeHardwareView  `json:"hardware"`
+	Telemetry           *NodeTelemetryView `json:"telemetry"`
+	WorkerIDs           []string           `json:"worker_ids"`
 }

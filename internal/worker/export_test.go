@@ -40,3 +40,22 @@ func SetProbeFactoryForTest(a *Agent, f func(stateDir string) platform.Probe) { 
 
 // SetHTTPTimeoutForTest sets the agent's HTTP client timeout (test only; call before Run).
 func SetHTTPTimeoutForTest(a *Agent, d time.Duration) { a.httpClient.Timeout = d }
+
+// AttachNodeForTest stores id as the attached node ID, as the node goroutine does.
+func AttachNodeForTest(a *Agent, id string) { a.nodeAttached.Store(&id) }
+
+// AttachedNodeForTest returns the attached node ID (nil when detached).
+func AttachedNodeForTest(a *Agent) *string { return a.nodeAttached.Load() }
+
+// RegisterForTest runs one worker registration, as Run and the poll and heartbeat paths do.
+func RegisterForTest(ctx context.Context, a *Agent) error { return a.register(ctx) }
+
+// NodeWokenForTest reports (and consumes) a pending wake of the node goroutine.
+func NodeWokenForTest(a *Agent) bool {
+	select {
+	case <-a.nodeWake:
+		return true
+	default:
+		return false
+	}
+}

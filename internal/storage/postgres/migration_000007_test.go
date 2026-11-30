@@ -43,8 +43,8 @@ func scanStrings(t *testing.T, conn *pgx.Conn, sql string, args ...any) []string
 // TestMigrator_Migration000007_FreshSchema applies every embedded migration to an empty schema and
 // checks ADR-0022 Sections 3 and 12: the three tables, workers.node_id, the named CHECKs, every
 // foreign key ON DELETE RESTRICT, the validated fk_workers_node, the partial index, and that no
-// node_tools table and no reservation column exists. It pins 000007 as the seventh and last
-// embedded migration (000006 stays pinned as the sixth by TestMigrator_Migration000006_FreshSchema).
+// node_tools table and no reservation column exists. It pins 000007 as the seventh embedded
+// migration (000006 stays pinned as the sixth by TestMigrator_Migration000006_FreshSchema).
 func TestMigrator_Migration000007_FreshSchema(t *testing.T) {
 	conn, schema := setupTestSchema(t)
 	ctx := context.Background()
@@ -54,9 +54,11 @@ func TestMigrator_Migration000007_FreshSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadMigrations failed: %v", err)
 	}
-	if len(all) != 7 || all[6].Name != migration000007Name {
-		t.Fatalf("expected the seventh and last embedded migration to be %s, got %d migrations (last %q)", migration000007Name, len(all), all[len(all)-1].Name)
+	if len(all) < 7 || all[6].Name != migration000007Name {
+		t.Fatalf("expected the seventh embedded migration to be %s, got %d migrations (last %q)", migration000007Name, len(all), all[len(all)-1].Name)
 	}
+	// Apply exactly the first seven migrations: later ones are covered by their own tests.
+	m, _ = migrationsUpTo(t, 7)
 	if n, err := m.Migrate(ctx, conn); err != nil || n != 7 {
 		t.Fatalf("Migrate: applied=%d err=%v", n, err)
 	}
@@ -147,10 +149,10 @@ func TestMigrator_Migration000007_UpgradeFrom000006_WithExistingRows(t *testing.
 		t.Fatalf("schema_migrations holds %d rows at 000006, want 6", len(checksumsBefore))
 	}
 
-	if len(all) != 7 || all[6].Name != migration000007Name {
+	if len(all) < 7 || all[6].Name != migration000007Name {
 		t.Fatalf("expected %s as the seventh migration, got %d migrations", migration000007Name, len(all))
 	}
-	m7 := postgres.NewMigrator(postgres.WithLockID(0x12345678))
+	m7, _ := migrationsUpTo(t, 7)
 	n, err := m7.Migrate(ctx, conn)
 	if errors.Is(err, postgres.ErrChecksumMismatch) {
 		t.Fatalf("upgrade 000006 -> 000007 reported a checksum mismatch: %v", err)
@@ -227,7 +229,8 @@ func tel(session, seq, sampled, load, mem, disk string) string {
 func TestSchemaInvariants_NodeChecks(t *testing.T) {
 	conn, _ := setupTestSchema(t)
 	ctx := context.Background()
-	if _, err := postgres.NewMigrator().Migrate(ctx, conn); err != nil {
+	m7, _ := migrationsUpTo(t, 7) // the 000007 schema; 000008 has its own tests
+	if _, err := m7.Migrate(ctx, conn); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
 	mustExec(t, conn, `INSERT INTO nodes (id) VALUES ('`+testNodeID+`')`)
@@ -304,7 +307,8 @@ func TestSchemaInvariants_NodeChecks(t *testing.T) {
 func TestSchemaInvariants_NodeDeleteRestrictedWhileReferenced(t *testing.T) {
 	conn, _ := setupTestSchema(t)
 	ctx := context.Background()
-	if _, err := postgres.NewMigrator().Migrate(ctx, conn); err != nil {
+	m7, _ := migrationsUpTo(t, 7) // the 000007 schema; 000008 has its own tests
+	if _, err := m7.Migrate(ctx, conn); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
 

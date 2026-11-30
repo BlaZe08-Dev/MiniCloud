@@ -27,7 +27,7 @@ func newInMemoryNodeHarness(t *testing.T) storagetest.NodeHarness {
 			if !raw.Exists {
 				return d
 			}
-			d.CreatedAt, d.LastSeenAt = ts(raw.CreatedAt), ts(raw.LastSeenAt)
+			d.CreatedAt, d.LastSeenAt, d.TelemetryIntervalMS = ts(raw.CreatedAt), ts(raw.LastSeenAt), raw.IntervalMS
 			for _, h := range raw.Hardware {
 				d.Hardware = append(d.Hardware, storagetest.NodeHardwareRow{
 					Version: h.Version, ContractVersion: h.ContractVersion, AgentVersion: h.AgentVersion,
@@ -37,7 +37,7 @@ func newInMemoryNodeHarness(t *testing.T) storagetest.NodeHarness {
 			if r := raw.Telemetry; r != nil {
 				d.Telemetry = &storagetest.NodeTelemetryRow{
 					ContractVersion: r.ContractVersion, SessionID: r.SessionID, Seq: r.Seq,
-					ReceivedAt: ts(r.ReceivedAt), SampledAt: ts(r.SampledAt), Telemetry: r.Telemetry,
+					ReceivedAt: ts(r.ReceivedAt), SampledAt: ts(r.SampledAt), ExpiresAt: ts(r.ExpiresAt), Telemetry: r.Telemetry,
 				}
 			}
 			return d
@@ -136,7 +136,7 @@ func TestInMemoryRepository_NodeReads_VisitEachWorkerOncePerCall(t *testing.T) {
 	const nodes, workers = 12, 7
 	for n := 1; n <= nodes; n++ {
 		reg := domain.NodeRegistration{NodeID: storagetest.NodeTestID(n), DisplayName: "n", ContractVersion: domain.ContractVersion, AgentVersion: "v", Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}
-		if _, err := repo.RegisterNode(ctx, reg, time.Minute); err != nil {
+		if _, err := repo.RegisterNode(ctx, reg, storagetest.NodeTestPolicy, domain.DefaultTelemetryInterval); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -177,4 +177,46 @@ func TestConformance_Node_Telemetry_SampleAgeBeforeCreatedAtRejected(t *testing.
 
 func TestConformance_Node_Telemetry_SampledAtEqualsCheckedValue(t *testing.T) {
 	storagetest.RunNodeTelemetrySampledAtEqualsCheckedValueConformance(t, newInMemoryNodeHarness)
+}
+
+func TestConformance_Node_TelemetryIntervalAssigned(t *testing.T) {
+	storagetest.RunNodeTelemetryIntervalAssignedConformance(t, newInMemoryNodeHarness)
+}
+
+func TestConformance_Node_Telemetry_ExpiryUsesPreviousInterval(t *testing.T) {
+	storagetest.RunNodeTelemetryExpiryUsesPreviousIntervalConformance(t, newInMemoryNodeHarness)
+}
+
+func TestConformance_Node_Telemetry_StaleAfterThreeIntervals(t *testing.T) {
+	storagetest.RunNodeTelemetryStaleAfterThreeIntervalsConformance(t, newInMemoryNodeHarness)
+}
+
+// TestInMemoryRepository_Node_StaleExactlyAtExpiresAt pins the stale boundary on the injected clock:
+// one nanosecond before expires_at is fresh, expires_at itself is stale (now >= expires_at).
+func TestInMemoryRepository_Node_StaleExactlyAtExpiresAt(t *testing.T) {
+	h := newInMemoryNodeHarness(t)
+	ctx := context.Background()
+	id := storagetest.NodeTestID(1)
+	if _, err := h.Repo.RegisterNode(ctx, domain.NodeRegistration{NodeID: id, ContractVersion: 1,
+		Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, storagetest.NodeTestPolicy, 4*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	h.Advance(t, time.Hour)
+	if err := h.Repo.RecordNodeTelemetry(ctx, id, domain.NodeTelemetryReport{ContractVersion: 1,
+		SessionID: storagetest.NodeTestID(100), Seq: 1}, 4*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	h.Advance(t, 12*time.Second-time.Nanosecond)
+	v, err := h.Repo.GetNode(ctx, id)
+	if err != nil || v.Telemetry.Stale {
+		t.Fatalf("1 ns before expires_at: stale=%v err=%v, want fresh", v.Telemetry.Stale, err)
+	}
+	h.Advance(t, time.Nanosecond)
+	if v, err = h.Repo.GetNode(ctx, id); err != nil || !v.Telemetry.Stale {
+		t.Fatalf("at expires_at: stale=%v err=%v, want stale", v.Telemetry.Stale, err)
+	}
+}
+
+func TestConformance_Node_HardwareChangeLimit_Concurrent(t *testing.T) {
+	storagetest.RunNodeHardwareChangeLimitConcurrentConformance(t, newInMemoryNodeHarness)
 }

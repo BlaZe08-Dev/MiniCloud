@@ -41,7 +41,7 @@ func run(args []string) error {
 	sleepMs := fs.Int("sleep-ms", 200, "sleep task duration")
 	iters := fs.Int("iterations", 200000, "sha256_loop iterations (S3 and sha256 S1/S4)")
 	maxLoad := fs.Float64("max-load", 1.0, "abort when the 1-minute load average exceeds this")
-	nodeInterval := fs.Duration("node-interval", 0, "s5 MINICLOUD_NODE_TELEMETRY_INTERVAL for every worker (required for s5, no default)")
+	nodeInterval := fs.Duration("node-interval", 0, "s5 MINICLOUD_NODE_TELEMETRY_INTERVAL for the coordinator, which assigns it to every node (required for s5, no default)")
 	duration := fs.Duration("duration", 0, "s5 run length")
 	poll := fs.Duration("poll", 0, "s5 how often GET /v1/nodes/{id} is read; at most -node-interval/10")
 	load := fs.String("load", "none", "s5 load: none or jobs (sleep jobs, uses -sleep-ms and -load-rate)")
@@ -186,6 +186,18 @@ func redact(s string) string {
 	return strings.Join(fields, " ")
 }
 
+// coordinatorEnv is the coordinator process environment. Since NODE-HARDEN the coordinator assigns the
+// telemetry interval to every node (the worker ignores the key), so s5's -node-interval goes here; zero
+// (scenarios other than s5) leaves the coordinator default.
+func coordinatorEnv(base []string, host, dbURL, policy string, nodeInterval time.Duration) []string {
+	env := append(base[:len(base):len(base)], "MINICLOUD_HTTP_ADDR="+host, "MINICLOUD_STORAGE_DRIVER=postgres",
+		"MINICLOUD_DATABASE_URL="+dbURL, "MINICLOUD_DISPATCH_POLICY="+policy)
+	if nodeInterval > 0 {
+		env = append(env, "MINICLOUD_NODE_TELEMETRY_INTERVAL="+nodeInterval.String())
+	}
+	return env
+}
+
 // startCluster starts one coordinator and the workers; it returns a stop function.
 func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, runID string, nodeDirs []string, nodeInterval time.Duration) (func(), error) {
 	u, _ := url.Parse(coordURL)
@@ -205,8 +217,7 @@ func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, ru
 		}
 	}
 	coord := exec.Command(filepath.Join(binDir, "coordinator"))
-	coord.Env = append(os.Environ(), "MINICLOUD_HTTP_ADDR="+u.Host, "MINICLOUD_STORAGE_DRIVER=postgres",
-		"MINICLOUD_DATABASE_URL="+dbURL, "MINICLOUD_DISPATCH_POLICY="+policy)
+	coord.Env = coordinatorEnv(os.Environ(), u.Host, dbURL, policy, nodeInterval)
 	if err := coord.Start(); err != nil {
 		return nil, err
 	}
@@ -236,8 +247,7 @@ func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, ru
 		w.Env = append(os.Environ(), "MINICLOUD_COORDINATOR_URL="+coordURL,
 			fmt.Sprintf("MINICLOUD_WORKER_ID=%s-w%d", runID, i+1), fmt.Sprintf("MINICLOUD_WORKER_SLOTS=%d", slots))
 		if len(nodeDirs) > i {
-			w.Env = append(w.Env, "MINICLOUD_NODE_REPORTING_ENABLED=true", "MINICLOUD_NODE_STATE_DIR="+nodeDirs[i],
-				"MINICLOUD_NODE_TELEMETRY_INTERVAL="+nodeInterval.String())
+			w.Env = append(w.Env, "MINICLOUD_NODE_REPORTING_ENABLED=true", "MINICLOUD_NODE_STATE_DIR="+nodeDirs[i])
 		}
 		if err := w.Start(); err != nil {
 			return stop, err

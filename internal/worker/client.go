@@ -48,12 +48,12 @@ const (
 	// MaxPollResponseBytes bounds the HTTP response body read in pollWork (SEC-060).
 	// The coordinator's writeJSON (internal/api/handlers.go) no longer HTML-escapes responses
 	// (SEC-067), so '<', '>' and '&' in a task payload are no longer expanded to 6-byte escape
-	// sequences and the poll response is no longer inflated up to 6x by HTML escaping. U+2028 and
-	// U+2029 are still escaped by encoding/json in plain string fields only (such as error
-	// messages), where each expands 2x; the payload itself is a json.RawMessage and is not
-	// touched. The limit is kept at 6*executor.MaxPayloadSizeBytes plus 64 KiB of headroom for
-	// the JSON envelope, identifiers and lease metadata (448 KiB / 458,752 bytes), which stays
-	// a safe upper bound; it is deliberately not lowered in this comment-only change.
+	// sequences and the poll response is no longer inflated up to 6x by HTML escaping. Since GO-127
+	// writeJSON also leaves U+2028 and U+2029 unescaped, in plain string fields as well as in the
+	// json.RawMessage payload, so they are not expanded either. The limit is kept at
+	// 6*executor.MaxPayloadSizeBytes plus 64 KiB of headroom for the JSON envelope, identifiers and
+	// lease metadata (448 KiB / 458,752 bytes), which stays a safe upper bound; it is deliberately not
+	// lowered in this comment-only change.
 	MaxPollResponseBytes = 6*executor.MaxPayloadSizeBytes + 64*1024
 
 	renewBackoffBase    = time.Second

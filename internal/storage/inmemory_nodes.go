@@ -29,6 +29,7 @@ type inMemoryTelemetryRow struct {
 	seq             int64
 	receivedAt      time.Time
 	sampledAt       time.Time
+	expiresAt       time.Time
 	telemetry       domain.NodeTelemetry
 }
 
@@ -37,6 +38,7 @@ type inMemoryNode struct {
 	displayName string
 	createdAt   time.Time
 	lastSeenAt  time.Time
+	interval    time.Duration         // the telemetry interval last assigned (nodes.telemetry_interval_ms)
 	hardware    []inMemoryHardwareRow // ascending version; the last element is current
 	telemetry   *inMemoryTelemetryRow
 }
@@ -77,7 +79,7 @@ func cloneTelemetry(t domain.NodeTelemetry) domain.NodeTelemetry {
 }
 
 // RegisterNode implements storage.Repository (ADR-0022 Section 8.1) under the repository mutex.
-func (r *InMemoryRepository) RegisterNode(ctx context.Context, reg domain.NodeRegistration, minInterval time.Duration) (*domain.NodeRegistrationResult, error) {
+func (r *InMemoryRepository) RegisterNode(ctx context.Context, reg domain.NodeRegistration, limit domain.HardwareChangePolicy, telemetryInterval time.Duration) (*domain.NodeRegistrationResult, error) {
 	if err := reg.Validate(); err != nil {
 		return nil, err
 	}
@@ -104,44 +106,51 @@ func (r *InMemoryRepository) RegisterNode(ctx context.Context, reg domain.NodeRe
 			displayName: reg.DisplayName,
 			createdAt:   now,
 			lastSeenAt:  now,
+			interval:    telemetryInterval,
 			hardware:    []inMemoryHardwareRow{newRow(1)},
 		}
-		return &domain.NodeRegistrationResult{HardwareVersion: 1}, nil
+		return &domain.NodeRegistrationResult{HardwareVersion: 1, TelemetryInterval: telemetryInterval}, nil
 	}
+	update := func() { n.displayName, n.lastSeenAt, n.interval = reg.DisplayName, now, telemetryInterval }
 	if len(n.hardware) == 0 {
-		n.displayName, n.lastSeenAt = reg.DisplayName, now
+		update()
 		n.hardware = []inMemoryHardwareRow{newRow(1)}
-		return &domain.NodeRegistrationResult{HardwareVersion: 1}, nil
+		return &domain.NodeRegistrationResult{HardwareVersion: 1, TelemetryInterval: telemetryInterval}, nil
 	}
 
 	newest := n.hardware[len(n.hardware)-1]
 	if newest.contentHash == hash {
 		// Unchanged hardware: never limited, never a hardware row. The nodes row is written only
-		// when the name changed or last_seen_at is at least one interval old.
-		_, seenRecently := domain.HardwareUpdateLimit(n.lastSeenAt, now, minInterval)
-		if n.displayName != reg.DisplayName || !seenRecently {
-			n.displayName, n.lastSeenAt = reg.DisplayName, now
+		// when the name or the assigned interval changed or last_seen_at is NodeLastSeenRefresh old.
+		seenRecently := now.Sub(n.lastSeenAt) < domain.NodeLastSeenRefresh
+		if n.displayName != reg.DisplayName || n.interval != telemetryInterval || !seenRecently {
+			update()
 		}
-		return &domain.NodeRegistrationResult{HardwareVersion: newest.version}, nil
+		return &domain.NodeRegistrationResult{HardwareVersion: newest.version, TelemetryInterval: telemetryInterval}, nil
 	}
 
-	if retryAfter, limited := domain.HardwareUpdateLimit(newest.reportedAt, now, minInterval); limited {
+	history := make([]domain.HardwareVersionTime, 0, len(n.hardware))
+	for _, h := range n.hardware {
+		history = append(history, domain.HardwareVersionTime{Version: h.version, ReportedAt: h.reportedAt})
+	}
+	if retryAfter, limited := domain.HardwareChangeLimit(history, now, limit); limited {
 		return nil, &domain.NodeRateLimitedError{RetryAfter: retryAfter}
 	}
-	n.displayName, n.lastSeenAt = reg.DisplayName, now
+	update()
 	n.hardware = append(n.hardware, newRow(newest.version+1))
 	if over := len(n.hardware) - domain.MaxHardwareHistory; over > 0 {
 		n.hardware = append([]inMemoryHardwareRow(nil), n.hardware[over:]...)
 	}
-	return &domain.NodeRegistrationResult{HardwareVersion: newest.version + 1}, nil
+	return &domain.NodeRegistrationResult{HardwareVersion: newest.version + 1, TelemetryInterval: telemetryInterval}, nil
 }
 
 // RecordNodeTelemetry implements storage.Repository (ADR-0022 Section 3.3) under the repository
 // mutex. Order of outcomes: unknown node (ErrNodeNotFound), then a sample age that puts sampled_at
 // before the node's created_at (ErrInvalidRequest, nothing written), then the session and sequence
 // rule (ErrTelemetryOutOfOrder). The clock is read once; the same value decides and is stored. The
-// check is a direct map lookup only: no worker scan and no view building.
-func (r *InMemoryRepository) RecordNodeTelemetry(ctx context.Context, nodeID string, report domain.NodeTelemetryReport) error {
+// check is a direct map lookup only: no worker scan and no view building. expires_at uses the
+// interval stored before this report; then telemetryInterval is stored.
+func (r *InMemoryRepository) RecordNodeTelemetry(ctx context.Context, nodeID string, report domain.NodeTelemetryReport, telemetryInterval time.Duration) error {
 	if err := report.Validate(); err != nil {
 		return err
 	}
@@ -166,8 +175,10 @@ func (r *InMemoryRepository) RecordNodeTelemetry(ctx context.Context, nodeID str
 		seq:             report.Seq,
 		receivedAt:      now,
 		sampledAt:       sampledAt,
+		expiresAt:       domain.TelemetryExpiresAt(now, n.interval),
 		telemetry:       cloneTelemetry(report.NodeTelemetry),
 	}
+	n.interval = telemetryInterval
 	return nil
 }
 
@@ -179,7 +190,7 @@ func (r *InMemoryRepository) GetNode(ctx context.Context, nodeID string) (*domai
 	if !exists {
 		return nil, domain.ErrNodeNotFound
 	}
-	return r.nodeViewLocked(n, r.workerIDsByNodeLocked()), nil
+	return r.nodeViewLocked(n, r.workerIDsByNodeLocked(), r.clock.Now()), nil
 }
 
 // ListNodes implements storage.Repository: the nodes with id > afterID in ascending order, at most
@@ -202,9 +213,10 @@ func (r *InMemoryRepository) ListNodes(ctx context.Context, afterID string, limi
 	}
 	// One pass over the workers per call, not one per node (audit A-03).
 	byNode := r.workerIDsByNodeLocked()
+	now := r.clock.Now()
 	views := make([]*domain.NodeView, 0, len(ids))
 	for _, id := range ids {
-		views = append(views, r.nodeViewLocked(r.nodes[id], byNode))
+		views = append(views, r.nodeViewLocked(r.nodes[id], byNode, now))
 	}
 	return views, nil
 }
@@ -238,15 +250,16 @@ func (r *InMemoryRepository) workerIDsByNodeLocked() map[string][]string {
 	return byNode
 }
 
-// nodeViewLocked builds the read model of n from the per-call worker map. Must be called with mu
-// held.
-func (r *InMemoryRepository) nodeViewLocked(n *inMemoryNode, byNode map[string][]string) *domain.NodeView {
+// nodeViewLocked builds the read model of n from the per-call worker map; now decides stale. Must
+// be called with mu held.
+func (r *InMemoryRepository) nodeViewLocked(n *inMemoryNode, byNode map[string][]string, now time.Time) *domain.NodeView {
 	v := &domain.NodeView{
-		ID:          n.id,
-		DisplayName: n.displayName,
-		CreatedAt:   n.createdAt,
-		LastSeenAt:  n.lastSeenAt,
-		WorkerIDs:   []string{},
+		ID:                  n.id,
+		DisplayName:         n.displayName,
+		CreatedAt:           n.createdAt,
+		LastSeenAt:          n.lastSeenAt,
+		TelemetryIntervalMS: n.interval.Milliseconds(),
+		WorkerIDs:           []string{},
 	}
 	if len(n.hardware) > 0 {
 		cur := n.hardware[len(n.hardware)-1]
@@ -263,6 +276,8 @@ func (r *InMemoryRepository) nodeViewLocked(n *inMemoryNode, byNode map[string][
 			ContractVersion: t.contractVersion,
 			ReceivedAt:      t.receivedAt,
 			SampledAt:       t.sampledAt,
+			ExpiresAt:       t.expiresAt,
+			Stale:           !now.Before(t.expiresAt),
 			NodeTelemetry:   cloneTelemetry(t.telemetry),
 		}
 	}

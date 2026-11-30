@@ -10,23 +10,36 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
-// Node settings defaults (ADR-0022 Section 4.1, audit A-04). Both are placeholders, not measured;
-// cmd/coordinator overrides them from MINICLOUD_NODE_HARDWARE_MIN_INTERVAL and
-// MINICLOUD_NODE_MAX_COUNT.
-const (
-	DefaultNodeHardwareMinInterval = 60 * time.Second
-	DefaultNodeMaxCount            = 10000
-)
+// DefaultNodeMaxCount is the node ceiling default (audit A-04), a placeholder, not measured;
+// cmd/coordinator overrides it from MINICLOUD_NODE_MAX_COUNT.
+const DefaultNodeMaxCount = 10000
 
-// SetNodeSettings sets the hardware update interval and the node ceiling. Both must be positive.
-func (s *Service) SetNodeSettings(minInterval time.Duration, maxCount int) error {
-	if minInterval <= 0 {
-		return fmt.Errorf("node hardware min interval must be positive, got %v", minInterval)
+// SetNodeSettings sets the hardware change limit (OD-23: at most maxChanges changed hardware versions
+// per node in any rolling window) and the node ceiling. maxChanges must be
+// 1..domain.MaxHardwareMaxChanges so the kept history can always answer the count; window and
+// maxCount must be positive. The startup bounds of the window (1m..24h) are internal/config's.
+func (s *Service) SetNodeSettings(maxChanges int, window time.Duration, maxCount int) error {
+	if maxChanges < 1 || maxChanges > domain.MaxHardwareMaxChanges {
+		return fmt.Errorf("node hardware max changes must be 1..%d, got %d", domain.MaxHardwareMaxChanges, maxChanges)
+	}
+	if window <= 0 {
+		return fmt.Errorf("node hardware change window must be positive, got %v", window)
 	}
 	if maxCount <= 0 {
 		return fmt.Errorf("node max count must be positive, got %d", maxCount)
 	}
-	s.nodeMinInterval, s.nodeMaxCount = minInterval, maxCount
+	s.nodeHardwareLimit = domain.HardwareChangePolicy{MaxChanges: maxChanges, Window: window}
+	s.nodeMaxCount = maxCount
+	return nil
+}
+
+// SetNodeTelemetryInterval sets the telemetry interval the coordinator assigns to every node
+// (MINICLOUD_NODE_TELEMETRY_INTERVAL, OD-23): domain.MinTelemetryInterval..MaxTelemetryInterval.
+func (s *Service) SetNodeTelemetryInterval(d time.Duration) error {
+	if err := domain.ValidateTelemetryInterval(d); err != nil {
+		return err
+	}
+	s.nodeTelemetryInterval = d
 	return nil
 }
 
@@ -57,7 +70,7 @@ func (s *Service) RegisterNode(ctx context.Context, reg domain.NodeRegistration)
 			return nil, domain.ErrNodeLimitReached
 		}
 	}
-	res, err := s.repo.RegisterNode(ctx, reg, s.nodeMinInterval)
+	res, err := s.repo.RegisterNode(ctx, reg, s.nodeHardwareLimit, s.nodeTelemetryInterval)
 	if err != nil {
 		if errors.Is(err, domain.ErrNodeRateLimited) {
 			slog.Info("node registration rate limited", "node_id", reg.NodeID, "class", "rate_limited")
@@ -72,18 +85,23 @@ func (s *Service) RegisterNode(ctx context.Context, reg domain.NodeRegistration)
 // enforced by storage on the repository clock, in this order: unknown node (ErrNodeNotFound, 404),
 // then sample_age_ms putting sampled_at before the node's created_at (ErrInvalidRequest, 400), then
 // the session and sequence rule (ErrTelemetryOutOfOrder, 409). It never reads the node first
-// (ADR-0022 Section 8.3: one conditional upsert per report).
-func (s *Service) RecordNodeTelemetry(ctx context.Context, nodeID string, report domain.NodeTelemetryReport) error {
+// (ADR-0022 Section 8.3: one conditional upsert per report). An accepted report returns the
+// interval now assigned to the node, so a changed setting reaches a running node within one report.
+func (s *Service) RecordNodeTelemetry(ctx context.Context, nodeID string, report domain.NodeTelemetryReport) (time.Duration, error) {
 	if err := domain.ValidateNodeID(nodeID); err != nil {
-		return err
+		return 0, err
 	}
 	if !domain.IsSupportedContractVersion(report.ContractVersion) {
-		return domain.ErrUnsupportedContractVersion
+		return 0, domain.ErrUnsupportedContractVersion
 	}
 	if err := report.Validate(); err != nil {
-		return err
+		return 0, err
 	}
-	return s.repo.RecordNodeTelemetry(ctx, nodeID, report)
+	interval := s.nodeTelemetryInterval
+	if err := s.repo.RecordNodeTelemetry(ctx, nodeID, report, interval); err != nil {
+		return 0, err
+	}
+	return interval, nil
 }
 
 // GetNode returns the read model of one node.
