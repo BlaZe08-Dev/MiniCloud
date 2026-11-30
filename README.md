@@ -394,4 +394,4 @@ MiniCloud uses an agent-pair engineering workflow governed by [AGENTS.md](AGENTS
 
 ## License
 
-No license has been chosen yet.
+Licensed under the [Apache License 2.0](LICENSE). Copyright © 2026 Neelesh Malakar.
