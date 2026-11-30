@@ -21,30 +21,31 @@ import (
 // when local-only (Section 4.4) and sectest's rig server does not pass api.WithLocalOnly, so each
 // test serves the rig's real service through its own local-only server.
 
-// pgNodeInterval is the hardware interval on PostgreSQL, where time is the database clock and
-// cannot be faked: short enough to keep the churn loop under a few seconds, long enough that two
-// back-to-back requests land inside it.
-const pgNodeInterval = 300 * time.Millisecond
+// pgNodeWindow is the hardware change window on PostgreSQL, where time is the database clock and
+// cannot be faked: short enough to keep the churn loop under a few seconds, long enough that a
+// handful of back-to-back requests land inside it. (The coordinator's startup bounds of 1m..24h are
+// internal/config's; the service takes any positive window.)
+const pgNodeWindow = 2 * time.Second
 
 type nodeRig struct {
 	*sectest.Rig
-	base     string
-	interval time.Duration
+	base   string
+	window time.Duration
 }
 
 func newNodeRig(t *testing.T, kind string) *nodeRig {
 	t.Helper()
 	r := sectest.NewRig(t, kind)
-	interval := time.Minute // memory: the FakeClock jumps it
+	window := domain.DefaultHardwareChangeWindow // memory: the FakeClock jumps it
 	if kind == sectest.KindPostgres {
-		interval = pgNodeInterval
+		window = pgNodeWindow
 	}
-	if err := r.Svc.SetNodeSettings(interval, coordinator.DefaultNodeMaxCount); err != nil {
+	if err := r.Svc.SetNodeSettings(domain.DefaultHardwareMaxChanges, window, coordinator.DefaultNodeMaxCount); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(api.NewServer("127.0.0.1:0", r.Svc, api.WithLocalOnly(true)).Handler())
 	t.Cleanup(srv.Close)
-	return &nodeRig{Rig: r, base: srv.URL, interval: interval}
+	return &nodeRig{Rig: r, base: srv.URL, window: window}
 }
 
 func (n *nodeRig) do(method, path string, body any) sectest.Resp {
@@ -52,14 +53,14 @@ func (n *nodeRig) do(method, path string, body any) sectest.Resp {
 	return sectest.DoURL(n.T, n.Client, n.base, method, path, body)
 }
 
-// passInterval lets one hardware interval elapse: a FakeClock jump on memory, a bounded real wait
-// on PostgreSQL (the repository reads database time).
-func (n *nodeRig) passInterval() {
+// passWindow lets one hardware change window elapse, so every earlier change has left it: a
+// FakeClock jump on memory, a bounded real wait on PostgreSQL (the repository reads database time).
+func (n *nodeRig) passWindow() {
 	if n.Clock != nil {
-		n.Clock.Advance(n.interval)
+		n.Clock.Advance(n.window)
 		return
 	}
-	time.Sleep(n.interval + 50*time.Millisecond)
+	time.Sleep(n.window + 50*time.Millisecond)
 }
 
 // uuid4 returns a canonical lowercase RFC 9562 v4 UUID (the node and session ID format).
@@ -191,7 +192,7 @@ func TestAbuse_Node_ForgedSequence(t *testing.T) {
 
 // TestAbuse_Node_ImpersonationByKnownID (T1) PINS A DOCUMENTED LIMIT (ADR-0022 Section 13 T1,
 // SEC-070, closed by V3-2 authentication). On a local-only coordinator a second caller that knows a
-// node ID replaces that node's hardware once the interval has passed. The attack is expected to
+// node ID replaces that node's hardware (a change inside the hardware change limit). The attack is expected to
 // WORK; do not "fix" this test by weakening its assertions.
 func TestAbuse_Node_ImpersonationByKnownID(t *testing.T) {
 	sectest.EachBackend(t, func(t *testing.T, kind string) {
@@ -209,7 +210,7 @@ func TestAbuse_Node_ImpersonationByKnownID(t *testing.T) {
 		// A second caller: its own HTTP client and connection, no shared state with the honest one.
 		attacker := &http.Client{Timeout: 10 * time.Second}
 		forged := nodeBody(id, "desk", 1<<50, "forged-cpu")
-		n.passInterval()
+		n.passWindow()
 		resp := sectest.DoURL(t, attacker, n.base, "POST", "/v1/nodes/register", forged)
 		registered(t, "impersonated register", resp, 2)
 
@@ -244,7 +245,7 @@ func TestAbuse_Node_HostileStrings(t *testing.T) {
 		n := newNodeRig(t, kind)
 		known := uuid4(t)
 		registered(t, "register known", n.do("POST", "/v1/nodes/register", nodeBody(known, "clean", 1<<34, "clean-cpu")), 1)
-		n.passInterval() // so a hostile cpu_model is refused by validation, not by the rate limit
+		n.passWindow() // so a hostile cpu_model is refused by validation, not by the rate limit
 
 		for name, s := range hostile {
 			for _, field := range []string{"display_name", "cpu_model"} {
@@ -282,9 +283,11 @@ func TestAbuse_Node_HostileStrings(t *testing.T) {
 	})
 }
 
-// TestAbuse_Node_HardwareChurnBounded (T3): one node ID alternating two hardware contents over HTTP
-// is refused with 429 RATE_LIMITED inside the interval (nothing written), and over many intervals
-// never leaves more than domain.MaxHardwareHistory (10) hardware rows.
+// TestAbuse_Node_HardwareChurnBounded (T3, OD-23): one node ID alternating two hardware contents
+// over HTTP gets MaxChanges (3) changes per rolling window; every further change inside the window is
+// refused with 429 RATE_LIMITED and a Retry-After of whole seconds (nothing written), the unchanged
+// body is never limited, and over many windows the node never keeps more than
+// domain.MaxHardwareHistory (10) hardware rows.
 func TestAbuse_Node_HardwareChurnBounded(t *testing.T) {
 	sectest.EachBackend(t, func(t *testing.T, kind string) {
 		n := newNodeRig(t, kind)
@@ -292,49 +295,57 @@ func TestAbuse_Node_HardwareChurnBounded(t *testing.T) {
 		bodies := []map[string]any{nodeBody(id, "churn", 1<<34, "cpu-a"), nodeBody(id, "churn", 1<<35, "cpu-b")}
 		registered(t, "register v1", n.do("POST", "/v1/nodes/register", bodies[0]), 1)
 
-		// Inside the interval: the alternation is refused and nothing is written.
-		for i := 0; i < 5; i++ {
-			resp := n.do("POST", "/v1/nodes/register", bodies[1])
-			expect(t, fmt.Sprintf("alternation #%d inside interval", i), resp, http.StatusTooManyRequests, "RATE_LIMITED", "cpu-b", "cpu-a")
-			if ra, err := strconv.Atoi(resp.Header.Get("Retry-After")); err != nil || ra < 1 {
-				t.Fatalf("Retry-After = %q, want a positive integer", resp.Header.Get("Retry-After"))
+		// Version v carries bodies[(v+1)%2]: v1 is cpu-a, v2 cpu-b, v3 cpu-a, ...
+		version := 1
+		churnWindow := func(round int) {
+			// MaxChanges alternations are accepted; version 1 is never counted.
+			for i := 0; i < domain.DefaultHardwareMaxChanges; i++ {
+				version++
+				registered(t, fmt.Sprintf("round %d change %d", round, i+1), n.registerAfterWindow(bodies[(version+1)%2]), version)
 			}
-			// The unchanged body is never limited.
-			registered(t, "unchanged inside interval", n.do("POST", "/v1/nodes/register", bodies[0]), 1)
-		}
-		if v := n.view(id); v.Hardware.Version != 1 {
-			t.Fatalf("a refused alternation wrote a hardware version: %d", v.Hardware.Version)
-		}
-		n.assertHardwareRows(id, 1)
-
-		// Across intervals: every alternation is a new version, the history stays bounded.
-		const changes = domain.MaxHardwareHistory + 5
-		for i := 1; i <= changes; i++ {
-			n.passInterval()
-			registered(t, fmt.Sprintf("alternation %d", i), n.registerAfterInterval(bodies[i%2]), i+1)
-			want := i + 1
-			if want > domain.MaxHardwareHistory {
-				want = domain.MaxHardwareHistory
+			// Every further alternation inside the window is refused and writes nothing.
+			for i := 0; i < 5; i++ {
+				resp := n.do("POST", "/v1/nodes/register", bodies[version%2])
+				expect(t, fmt.Sprintf("round %d alternation #%d over the limit", round, i), resp, http.StatusTooManyRequests, "RATE_LIMITED", "cpu-b", "cpu-a")
+				ra, err := strconv.Atoi(resp.Header.Get("Retry-After"))
+				if err != nil || ra < 1 || time.Duration(ra)*time.Second > n.window {
+					t.Fatalf("Retry-After = %q, want whole seconds in 1..%v", resp.Header.Get("Retry-After"), n.window)
+				}
+				if n.Clock != nil && ra != int(n.window/time.Second) {
+					t.Fatalf("Retry-After = %d, want %d (the oldest change in the window was made just now)", ra, int(n.window/time.Second))
+				}
+				// The unchanged (current) body is never limited.
+				registered(t, "unchanged over the limit", n.do("POST", "/v1/nodes/register", bodies[(version+1)%2]), version)
 			}
-			n.assertHardwareRows(id, want)
+			if v := n.view(id); v.Hardware.Version != version {
+				t.Fatalf("a refused alternation wrote a hardware version: %d, want %d", v.Hardware.Version, version)
+			}
+			n.assertHardwareRows(id, min(version, domain.MaxHardwareHistory))
 		}
-		if v := n.view(id); v.Hardware.Version != changes+1 {
-			t.Fatalf("current hardware version = %d, want %d", v.Hardware.Version, changes+1)
+		churnWindow(1)
+		// Across windows: each window allows three more versions; the history stays bounded.
+		for round := 2; version <= domain.MaxHardwareHistory+3; round++ {
+			n.passWindow()
+			churnWindow(round)
+		}
+		if v := n.view(id); v.Hardware.Version != version || version <= domain.MaxHardwareHistory {
+			t.Fatalf("current hardware version = %d (counted %d), want more than %d", v.Hardware.Version, version, domain.MaxHardwareHistory)
 		}
 	})
 }
 
-// registerAfterInterval sends a changed body after passInterval. On PostgreSQL the database clock
-// and the Go clock can differ slightly, so a 429 is retried within a bounded deadline.
-func (n *nodeRig) registerAfterInterval(body map[string]any) sectest.Resp {
+// registerAfterWindow sends a changed body that the limit should accept. On PostgreSQL the database
+// clock and the Go clock can differ slightly right after passWindow, so a 429 is retried within a
+// bounded deadline.
+func (n *nodeRig) registerAfterWindow(body map[string]any) sectest.Resp {
 	n.T.Helper()
-	deadline := time.Now().Add(10 * n.interval)
+	deadline := time.Now().Add(5 * n.window)
 	for {
 		resp := n.do("POST", "/v1/nodes/register", body)
 		if resp.Status != http.StatusTooManyRequests || n.Clock != nil || time.Now().After(deadline) {
 			return resp
 		}
-		time.Sleep(n.interval / 4)
+		time.Sleep(n.window / 8)
 	}
 }
 

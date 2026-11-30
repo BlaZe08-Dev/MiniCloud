@@ -32,7 +32,7 @@ const fkNodeTelemetryNode = "node_telemetry_node_id_fkey"
 // RegisterNode implements storage.Repository, following ADR-0022 Section 8.1 step by step. Database
 // time is read once, after the node row lock, and that single value serves the rate-limit decision
 // and every timestamp the transaction writes, so the decision and the stored time agree.
-func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistration, minInterval, telemetryInterval time.Duration) (*domain.NodeRegistrationResult, error) {
+func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistration, limit domain.HardwareChangePolicy, telemetryInterval time.Duration) (*domain.NodeRegistrationResult, error) {
 	if err := reg.Validate(); err != nil {
 		return nil, err
 	}
@@ -68,21 +68,34 @@ func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistrati
 		return nil, mapPgError(err)
 	}
 
-	// Step 3: the newest hardware row.
+	// Step 3: the kept hardware rows, newest first (at most MaxHardwareHistory). The newest gives the
+	// hash; all of them feed the change limit, read under the lock of step 2.
 	var (
 		haveRow    bool
 		newestVer  int
 		newestHash string
-		reportedAt time.Time
+		history    []domain.HardwareVersionTime
 	)
-	err = tx.QueryRow(ctx, `
+	hRows, err := tx.Query(ctx, `
 		SELECT version, content_hash, reported_at FROM node_hardware
-		WHERE node_id = $1 ORDER BY version DESC LIMIT 1;`, reg.NodeID).Scan(&newestVer, &newestHash, &reportedAt)
-	switch {
-	case err == nil:
-		haveRow = true
-	case errors.Is(err, pgx.ErrNoRows):
-	default:
+		WHERE node_id = $1 ORDER BY version DESC LIMIT $2;`, reg.NodeID, domain.MaxHardwareHistory)
+	if err != nil {
+		return nil, mapPgError(err)
+	}
+	for hRows.Next() {
+		var h domain.HardwareVersionTime
+		var hash string
+		if err := hRows.Scan(&h.Version, &hash, &h.ReportedAt); err != nil {
+			hRows.Close()
+			return nil, mapPgError(err)
+		}
+		if !haveRow {
+			haveRow, newestVer, newestHash = true, h.Version, hash
+		}
+		history = append(history, h)
+	}
+	hRows.Close()
+	if err := hRows.Err(); err != nil {
 		return nil, mapPgError(err)
 	}
 
@@ -117,15 +130,15 @@ func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistrati
 		}
 	case newestHash == hash:
 		// Same hash: no hardware row, never limited. Write the nodes row only when the name or the
-		// assigned interval changed or last_seen_at is at least one interval old.
-		_, seenRecently := domain.HardwareUpdateLimit(lastSeenAt, now, minInterval)
+		// assigned interval changed or last_seen_at is NodeLastSeenRefresh old.
+		seenRecently := now.Sub(lastSeenAt) < domain.NodeLastSeenRefresh
 		if storedName != reg.DisplayName || storedIntervalMS != intervalMS || !seenRecently {
 			if err := updateNode(); err != nil {
 				return nil, mapPgError(err)
 			}
 		}
 	default:
-		if retryAfter, limited := domain.HardwareUpdateLimit(reportedAt, now, minInterval); limited {
+		if retryAfter, limited := domain.HardwareChangeLimit(history, now, limit); limited {
 			// Nothing was written for an existing node; the deferred rollback also covers the
 			// no-op insert of step 1.
 			return nil, &domain.NodeRateLimitedError{RetryAfter: retryAfter}

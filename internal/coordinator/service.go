@@ -104,7 +104,7 @@ type Service struct {
 	assignKick chan struct{}
 
 	// Node settings (nodes.go). Set by SetNodeSettings; read without s.mu (set at startup).
-	nodeMinInterval       time.Duration
+	nodeHardwareLimit     domain.HardwareChangePolicy
 	nodeMaxCount          int
 	nodeTelemetryInterval time.Duration
 }
@@ -130,7 +130,7 @@ func NewService(repo storage.Repository, sched scheduler.Scheduler, reg *executo
 		outageWindow:          DefaultOutageGraceWindow,
 		sweepRand:             newSweepRand(),
 		assignKick:            make(chan struct{}, 1),
-		nodeMinInterval:       DefaultNodeHardwareMinInterval,
+		nodeHardwareLimit:     domain.HardwareChangePolicy{MaxChanges: domain.DefaultHardwareMaxChanges, Window: domain.DefaultHardwareChangeWindow},
 		nodeMaxCount:          DefaultNodeMaxCount,
 		nodeTelemetryInterval: domain.DefaultTelemetryInterval,
 	}

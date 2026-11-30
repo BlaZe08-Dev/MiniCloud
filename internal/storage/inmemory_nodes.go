@@ -79,7 +79,7 @@ func cloneTelemetry(t domain.NodeTelemetry) domain.NodeTelemetry {
 }
 
 // RegisterNode implements storage.Repository (ADR-0022 Section 8.1) under the repository mutex.
-func (r *InMemoryRepository) RegisterNode(ctx context.Context, reg domain.NodeRegistration, minInterval, telemetryInterval time.Duration) (*domain.NodeRegistrationResult, error) {
+func (r *InMemoryRepository) RegisterNode(ctx context.Context, reg domain.NodeRegistration, limit domain.HardwareChangePolicy, telemetryInterval time.Duration) (*domain.NodeRegistrationResult, error) {
 	if err := reg.Validate(); err != nil {
 		return nil, err
 	}
@@ -121,15 +121,19 @@ func (r *InMemoryRepository) RegisterNode(ctx context.Context, reg domain.NodeRe
 	newest := n.hardware[len(n.hardware)-1]
 	if newest.contentHash == hash {
 		// Unchanged hardware: never limited, never a hardware row. The nodes row is written only
-		// when the name or the assigned interval changed or last_seen_at is at least one interval old.
-		_, seenRecently := domain.HardwareUpdateLimit(n.lastSeenAt, now, minInterval)
+		// when the name or the assigned interval changed or last_seen_at is NodeLastSeenRefresh old.
+		seenRecently := now.Sub(n.lastSeenAt) < domain.NodeLastSeenRefresh
 		if n.displayName != reg.DisplayName || n.interval != telemetryInterval || !seenRecently {
 			update()
 		}
 		return &domain.NodeRegistrationResult{HardwareVersion: newest.version, TelemetryInterval: telemetryInterval}, nil
 	}
 
-	if retryAfter, limited := domain.HardwareUpdateLimit(newest.reportedAt, now, minInterval); limited {
+	history := make([]domain.HardwareVersionTime, 0, len(n.hardware))
+	for _, h := range n.hardware {
+		history = append(history, domain.HardwareVersionTime{Version: h.version, ReportedAt: h.reportedAt})
+	}
+	if retryAfter, limited := domain.HardwareChangeLimit(history, now, limit); limited {
 		return nil, &domain.NodeRateLimitedError{RetryAfter: retryAfter}
 	}
 	update()

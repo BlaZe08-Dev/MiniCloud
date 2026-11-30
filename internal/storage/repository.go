@@ -67,15 +67,16 @@ type Repository interface {
 	//
 	// RegisterNode registers or re-registers a node (ADR-0022 Section 8.1). It is idempotent per
 	// node ID. The hardware content hash decides: no hardware row yet inserts version 1; the same
-	// hash inserts nothing and refreshes display_name and last_seen_at only when the name changed
-	// or last_seen_at is at least minInterval old; a different hash is limited by
-	// domain.HardwareUpdateLimit (a rejection returns *domain.NodeRateLimitedError, matches
-	// domain.ErrNodeRateLimited, and writes nothing) and otherwise inserts version + 1 and prunes
+	// hash inserts nothing and refreshes display_name and last_seen_at only when the name or the
+	// assigned interval changed or last_seen_at is at least domain.NodeLastSeenRefresh old; a different
+	// hash is limited by domain.HardwareChangeLimit over the kept history, under the per-node lock (a
+	// rejection returns *domain.NodeRateLimitedError, matches domain.ErrNodeRateLimited, and writes
+	// nothing) and otherwise inserts version + 1 and prunes
 	// to the newest domain.MaxHardwareHistory rows in the same transaction. An invalid
 	// registration returns domain.ErrInvalidRequest and writes nothing. Every accepted registration
 	// stores telemetryInterval (the coordinator's current setting) as the node's assigned interval;
 	// a rejected one stores nothing.
-	RegisterNode(ctx context.Context, reg domain.NodeRegistration, minInterval, telemetryInterval time.Duration) (*domain.NodeRegistrationResult, error)
+	RegisterNode(ctx context.Context, reg domain.NodeRegistration, limit domain.HardwareChangePolicy, telemetryInterval time.Duration) (*domain.NodeRegistrationResult, error)
 	// RecordNodeTelemetry stores the latest telemetry sample of a registered node. An unknown node
 	// returns domain.ErrNodeNotFound (never ErrTelemetryOutOfOrder). A report of the same session
 	// whose seq is not greater than the stored one returns domain.ErrTelemetryOutOfOrder and

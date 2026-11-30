@@ -53,9 +53,12 @@ type CoordinatorConfig struct {
 	AssignmentBatchLimit   int
 	AssignmentMinYield     time.Duration
 
-	// NodeHardwareMinInterval is MINICLOUD_NODE_HARDWARE_MIN_INTERVAL (ADR-0022 Section 4.1):
-	// one new hardware version per node per interval. Default 60s, placeholder, not measured.
-	NodeHardwareMinInterval time.Duration
+	// NodeHardwareMaxChanges and NodeHardwareChangeWindow are MINICLOUD_NODE_HARDWARE_MAX_CHANGES
+	// (default 3, 1..9) and MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW (default 60m, 1m..24h): at most that
+	// many changed hardware versions per node in any rolling window (OD-23, owner decision 2026-11-30).
+	// They replace MINICLOUD_NODE_HARDWARE_MIN_INTERVAL, which is now a startup error.
+	NodeHardwareMaxChanges   int
+	NodeHardwareChangeWindow time.Duration
 	// NodeMaxCount is MINICLOUD_NODE_MAX_COUNT: the soft ceiling on registered nodes (audit A-04).
 	// Default 10000, placeholder, not measured.
 	NodeMaxCount int
@@ -66,11 +69,8 @@ type CoordinatorConfig struct {
 	NodeLocalOnly bool
 }
 
-// DefaultNodeHardwareMinInterval and DefaultNodeMaxCount are placeholders, not measured.
-const (
-	DefaultNodeHardwareMinInterval = 60 * time.Second
-	DefaultNodeMaxCount            = 10000
-)
+// DefaultNodeMaxCount is a placeholder, not measured.
+const DefaultNodeMaxCount = 10000
 
 // IsLocalOnlyAddr reports whether the host part of addr is a literal loopback IP address, as
 // net.IP.IsLoopback decides (ADR-0022 Section 4.4). An empty host, 0.0.0.0, [::], any other IP,
@@ -205,9 +205,10 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 		AssignmentBatchLimit:   strictInt("MINICLOUD_ASSIGNMENT_BATCH_LIMIT", 50),
 		AssignmentMinYield:     strictDuration("MINICLOUD_ASSIGNMENT_MIN_YIELD", 10*time.Millisecond),
 
-		NodeHardwareMinInterval: posDuration("MINICLOUD_NODE_HARDWARE_MIN_INTERVAL", DefaultNodeHardwareMinInterval),
-		NodeMaxCount:            posInt("MINICLOUD_NODE_MAX_COUNT", DefaultNodeMaxCount),
-		NodeTelemetryInterval:   plainDuration("MINICLOUD_NODE_TELEMETRY_INTERVAL", domain.DefaultTelemetryInterval),
+		NodeHardwareMaxChanges:   plainInt("MINICLOUD_NODE_HARDWARE_MAX_CHANGES", domain.DefaultHardwareMaxChanges),
+		NodeHardwareChangeWindow: plainDuration("MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW", domain.DefaultHardwareChangeWindow),
+		NodeMaxCount:             posInt("MINICLOUD_NODE_MAX_COUNT", DefaultNodeMaxCount),
+		NodeTelemetryInterval:    plainDuration("MINICLOUD_NODE_TELEMETRY_INTERVAL", domain.DefaultTelemetryInterval),
 	}
 	cfg.NodeLocalOnly = IsLocalOnlyAddr(cfg.HTTPAddr)
 
@@ -216,6 +217,17 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 	}
 	if cfg.HTTPAddr == "" {
 		return nil, fmt.Errorf("MINICLOUD_HTTP_ADDR cannot be empty")
+	}
+	if _, old := os.LookupEnv("MINICLOUD_NODE_HARDWARE_MIN_INTERVAL"); old {
+		return nil, fmt.Errorf("MINICLOUD_NODE_HARDWARE_MIN_INTERVAL is no longer supported: the hardware limit is now " +
+			"MINICLOUD_NODE_HARDWARE_MAX_CHANGES changes per MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW (default 3 per 60m); remove it")
+	}
+	if n := cfg.NodeHardwareMaxChanges; n < 1 || n > domain.MaxHardwareMaxChanges {
+		return nil, fmt.Errorf("MINICLOUD_NODE_HARDWARE_MAX_CHANGES must be 1..%d (got %q)", domain.MaxHardwareMaxChanges, os.Getenv("MINICLOUD_NODE_HARDWARE_MAX_CHANGES"))
+	}
+	if d := cfg.NodeHardwareChangeWindow; d < domain.MinHardwareChangeWindow || d > domain.MaxHardwareChangeWindow {
+		return nil, fmt.Errorf("MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW must be %v..%v (got %q)",
+			domain.MinHardwareChangeWindow, domain.MaxHardwareChangeWindow, os.Getenv("MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW"))
 	}
 	if d := cfg.NodeTelemetryInterval; d < domain.MinTelemetryInterval || d > domain.MaxTelemetryInterval {
 		return nil, fmt.Errorf("MINICLOUD_NODE_TELEMETRY_INTERVAL must be %v..%v (got %q)",

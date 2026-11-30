@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -429,28 +430,59 @@ func appendHashString(buf []byte, v *string) []byte {
 	return append(buf, *v...)
 }
 
-// HardwareUpdateLimit is the one decision of the hardware update rate limit (ADR-0022 Section 4.1,
-// task V2-1b clarification K3), used by both repositories. reportedAt is the newest hardware row's
-// reported_at and now is the repository clock (database time in PostgreSQL).
-//
-// elapsed = now - reportedAt. elapsed < minInterval is limited; elapsed == minInterval and
-// elapsed > minInterval are accepted. When limited, retryAfter is (minInterval - elapsed) rounded
-// UP to whole seconds and never below one second. A clock that moved backwards (elapsed < 0) is
-// limited with retryAfter = minInterval rounded up.
-func HardwareUpdateLimit(reportedAt, now time.Time, minInterval time.Duration) (retryAfter time.Duration, limited bool) {
-	elapsed := now.Sub(reportedAt)
-	if elapsed >= minInterval && elapsed >= 0 {
+// Hardware change limit (OD-23, owner decision 2026-11-30): at most MaxChanges changed hardware
+// versions per node in any rolling Window. The 60 s cooldown it replaces is not kept.
+const (
+	// DefaultHardwareMaxChanges and DefaultHardwareChangeWindow are the coordinator defaults of
+	// MINICLOUD_NODE_HARDWARE_MAX_CHANGES and MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW.
+	DefaultHardwareMaxChanges   = 3
+	DefaultHardwareChangeWindow = 60 * time.Minute
+	// MaxHardwareMaxChanges keeps the count answerable from the kept history: MaxHardwareHistory
+	// rows minus the first registration, which is never a change.
+	MaxHardwareMaxChanges = MaxHardwareHistory - 1
+	// MinHardwareChangeWindow and MaxHardwareChangeWindow bound the window setting at startup.
+	MinHardwareChangeWindow = time.Minute
+	MaxHardwareChangeWindow = 24 * time.Hour
+	// NodeLastSeenRefresh throttles the nodes.last_seen_at write of an unchanged registration (it
+	// replaces the removed minimum interval in that role). Not a rate limit: it returns no error.
+	NodeLastSeenRefresh = 60 * time.Second
+)
+
+// HardwareChangePolicy is the hardware change limit: at most MaxChanges changes in any Window.
+type HardwareChangePolicy struct {
+	MaxChanges int
+	Window     time.Duration
+}
+
+// HardwareVersionTime is one kept hardware version and its reported_at.
+type HardwareVersionTime struct {
+	Version    int
+	ReportedAt time.Time
+}
+
+// HardwareChangeLimit is the one decision of the hardware change limit, used by both repositories
+// under the per-node lock. history is the kept hardware rows (any order) and now the repository
+// clock (database time in PostgreSQL). A change in the window is a version >= 2 (the first
+// registration never counts) with reported_at > now - Window (a change exactly Window old has left
+// it). With MaxChanges or more changes in the window the next change is limited, and retryAfter is
+// when enough of them have left: the reported_at of the MaxChanges-th newest change + Window - now,
+// rounded up to whole seconds, at least one second. p.MaxChanges must be at least 1 (the coordinator
+// validates 1..MaxHardwareMaxChanges).
+func HardwareChangeLimit(history []HardwareVersionTime, now time.Time, p HardwareChangePolicy) (retryAfter time.Duration, limited bool) {
+	cutoff := now.Add(-p.Window)
+	var changes []time.Time
+	for _, h := range history {
+		if h.Version >= 2 && h.ReportedAt.After(cutoff) {
+			changes = append(changes, h.ReportedAt)
+		}
+	}
+	if len(changes) < p.MaxChanges {
 		return 0, false
 	}
-	remaining := minInterval - elapsed
-	if elapsed < 0 {
-		remaining = minInterval
-	}
-	retryAfter = ceilSeconds(remaining)
-	if retryAfter < time.Second {
-		retryAfter = time.Second
-	}
-	return retryAfter, true
+	sort.Slice(changes, func(i, j int) bool { return changes[i].Before(changes[j]) })
+	// With exactly MaxChanges changes this is the oldest counted one.
+	leaves := changes[len(changes)-p.MaxChanges].Add(p.Window)
+	return max(ceilSeconds(leaves.Sub(now)), time.Second), true
 }
 
 // ceilSeconds rounds a non-negative duration up to a whole number of seconds.

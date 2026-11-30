@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sort"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,14 +19,15 @@ import (
 // clock in memory, the database clock in PostgreSQL, which cannot be moved, so the PostgreSQL
 // harness moves every stored node timestamp back instead (never a sleep).
 //
-// The rate limit decision itself is one pure function, domain.HardwareUpdateLimit, whose boundary
-// (elapsed == interval minus, equal to and plus one nanosecond) is proven by
-// TestDomain_HardwareUpdateLimit. PostgreSQL's clock cannot be made to land on the boundary, so these
-// cases prove that both repositories call that function by testing with margins on both sides: an
-// interval minus one second is rejected and an interval plus one second is accepted.
+// The hardware change limit decision itself is one pure function, domain.HardwareChangeLimit, whose
+// boundaries (a change exactly one window old, version 1 inside the window, pruned history,
+// Retry-After rounding) are proven by TestDomain_HardwareChangeLimit. PostgreSQL's clock cannot be
+// made to land on a boundary, so these cases prove that both repositories call that function with
+// the kept history, by testing with margins on both sides.
 
-// NodeTestMinInterval is the minimum hardware interval these cases pass to RegisterNode.
-const NodeTestMinInterval = 60 * time.Second
+// NodeTestPolicy is the hardware change limit these cases pass to RegisterNode (the coordinator
+// default: 3 changes per rolling 60 minutes).
+var NodeTestPolicy = domain.HardwareChangePolicy{MaxChanges: domain.DefaultHardwareMaxChanges, Window: domain.DefaultHardwareChangeWindow}
 
 // NodeTestInterval is the telemetry interval these cases assign (the coordinator default).
 const NodeTestInterval = domain.DefaultTelemetryInterval
@@ -105,7 +108,7 @@ func telemetryReport(session string, seq, ageMS, load int64) domain.NodeTelemetr
 
 func mustRegister(t *testing.T, h NodeHarness, reg domain.NodeRegistration) *domain.NodeRegistrationResult {
 	t.Helper()
-	res, err := h.Repo.RegisterNode(context.Background(), reg, NodeTestMinInterval, NodeTestInterval)
+	res, err := h.Repo.RegisterNode(context.Background(), reg, NodeTestPolicy, NodeTestInterval)
 	if err != nil {
 		t.Fatalf("RegisterNode(%s, %q, mem=%d): %v", reg.NodeID, reg.DisplayName, *reg.Hardware.MemoryTotalBytes, err)
 	}
@@ -220,7 +223,7 @@ func RunNodeInvalidRegistrationConformance(t *testing.T, newHarness func(t *test
 	r = nodeRegistration(NodeTestID(1), "n", -1)
 	bad["negative memory"] = r
 	for name, reg := range bad {
-		_, err := h.Repo.RegisterNode(ctx, reg, NodeTestMinInterval, NodeTestInterval)
+		_, err := h.Repo.RegisterNode(ctx, reg, NodeTestPolicy, NodeTestInterval)
 		if !errors.Is(err, domain.ErrInvalidRequest) {
 			t.Errorf("%s: err = %v, want ErrInvalidRequest", name, err)
 		}
@@ -239,7 +242,7 @@ func RunNodeHardwareVersionOnChangeOnlyConformance(t *testing.T, newHarness func
 	if res := mustRegister(t, h, nodeRegistration(id, "n", 100)); res.HardwareVersion != 1 {
 		t.Fatalf("version = %d, want 1", res.HardwareVersion)
 	}
-	h.Advance(t, NodeTestMinInterval+time.Second)
+	h.Advance(t, NodeTestPolicy.Window+time.Second)
 	if res := mustRegister(t, h, nodeRegistration(id, "n", 100)); res.HardwareVersion != 1 {
 		t.Fatalf("same content after the interval: version = %d, want 1 (no new version)", res.HardwareVersion)
 	}
@@ -250,13 +253,13 @@ func RunNodeHardwareVersionOnChangeOnlyConformance(t *testing.T, newHarness func
 	if res := mustRegister(t, h, nodeRegistration(id, "n", 200)); res.HardwareVersion != 2 {
 		t.Fatalf("changed content: version = %d, want 2", res.HardwareVersion)
 	}
-	h.Advance(t, NodeTestMinInterval+time.Second)
+	h.Advance(t, NodeTestPolicy.Window+time.Second)
 	agent := nodeRegistration(id, "n", 200)
 	agent.AgentVersion = "v9.9.9"
 	if res := mustRegister(t, h, agent); res.HardwareVersion != 2 {
 		t.Fatalf("only agent_version changed: version = %d, want 2 (agent_version is not hashed)", res.HardwareVersion)
 	}
-	h.Advance(t, NodeTestMinInterval+time.Second)
+	h.Advance(t, NodeTestPolicy.Window+time.Second)
 	if res := mustRegister(t, h, nodeRegistration(id, "n", 300)); res.HardwareVersion != 3 {
 		t.Fatalf("second change: version = %d, want 3", res.HardwareVersion)
 	}
@@ -283,7 +286,7 @@ func RunNodeHardwareHistoryKeepsLatest10Conformance(t *testing.T, newHarness fun
 	const changes = 25
 	for i := 1; i <= changes; i++ {
 		if i > 1 {
-			h.Advance(t, NodeTestMinInterval+time.Second)
+			h.Advance(t, NodeTestPolicy.Window+time.Second)
 		}
 		if res := mustRegister(t, h, nodeRegistration(id, "n", int64(i))); res.HardwareVersion != i {
 			t.Fatalf("change %d: version = %d, want %d", i, res.HardwareVersion, i)
@@ -309,83 +312,97 @@ func RunNodeHardwareHistoryKeepsLatest10Conformance(t *testing.T, newHarness fun
 	}
 }
 
-// RunNodeHardwareRateLimitRejectsInsideIntervalConformance: a changed hardware content inside the
-// interval is rejected with the rate limit error and writes nothing: display_name, last_seen_at and
-// the hardware history stay byte-identical. (Mutants N13, N15.)
+// fillWindow registers id at version 1 and then three changed versions, one every 10 s, so the
+// window holds exactly MaxChanges changes: v1 at 0 s (never counted), v2 at 10 s, v3 at 20 s, v4 at
+// 30 s; repository time ends at 40 s.
+func fillWindow(t *testing.T, h NodeHarness, id string) {
+	t.Helper()
+	mustRegister(t, h, nodeRegistration(id, "kept", 100))
+	for v := 2; v <= 4; v++ {
+		h.Advance(t, 10*time.Second)
+		if res := mustRegister(t, h, nodeRegistration(id, "kept", int64(100*v))); res.HardwareVersion != v {
+			t.Fatalf("change to version %d inside the limit: got version %d", v, res.HardwareVersion)
+		}
+	}
+	h.Advance(t, 10*time.Second)
+}
+
+// RunNodeHardwareRateLimitRejectsChangeInsideIntervalConformance (OD-23): with three changes in the
+// window (version 1 inside the window and not counted), a fourth change is rejected with the rate
+// limit error and Retry-After = oldest counted change + window - now, and writes nothing:
+// display_name, last_seen_at, the interval and the hardware history stay byte-identical. One second
+// before the oldest change leaves the window it is still rejected. (Mutants N13, N15.)
 func RunNodeHardwareRateLimitRejectsInsideIntervalConformance(t *testing.T, newHarness func(t *testing.T) NodeHarness) {
 	h := newHarness(t)
 	id := NodeTestID(1)
-	mustRegister(t, h, nodeRegistration(id, "kept", 100))
-	h.Advance(t, 10*time.Second)
+	fillWindow(t, h, id)
 	before := h.Dump(t, id)
 
-	_, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "must-not-be-written", 200), NodeTestMinInterval, NodeTestInterval)
-	expectRateLimited(t, err, 50*time.Second)
+	_, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "must-not-be-written", 900), NodeTestPolicy, 20*time.Second)
+	expectRateLimited(t, err, NodeTestPolicy.Window-30*time.Second) // v2 at 10 s leaves at 10 s + 60 min; now 40 s
 	after := h.Dump(t, id)
-	if after.DisplayName != "kept" || after.LastSeenAt != before.LastSeenAt {
+	if after.DisplayName != "kept" || after.LastSeenAt != before.LastSeenAt || after.TelemetryIntervalMS != before.TelemetryIntervalMS {
 		t.Fatalf("a rejected registration changed the nodes row: before %+v after %+v", before, after)
 	}
 	if !sameDump(before, after) {
 		t.Fatalf("a rejected registration changed stored state:\nbefore %+v\nafter  %+v", before, after)
 	}
 
-	// Margin: one second inside the interval is still rejected, with a retry hint of one second.
-	h.Advance(t, NodeTestMinInterval-10*time.Second-2*time.Second)
+	// Margin: one second before v2 leaves the window it is still rejected, with a retry hint of 1 s.
+	h.Advance(t, NodeTestPolicy.Window-30*time.Second-time.Second)
 	before = h.Dump(t, id)
-	_, err = h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "must-not-be-written", 200), NodeTestMinInterval, NodeTestInterval)
-	expectRateLimited(t, err, 2*time.Second)
+	_, err = h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "must-not-be-written", 900), NodeTestPolicy, NodeTestInterval)
+	expectRateLimited(t, err, time.Second)
 	if after := h.Dump(t, id); !sameDump(before, after) {
-		t.Fatalf("a rejected registration (interval minus 2 s) changed stored state")
+		t.Fatalf("a rejected registration (window minus 1 s) changed stored state")
 	}
 }
 
-// RunNodeHardwareRateLimitAllowsAfterIntervalConformance: the same change is accepted once the
-// interval has passed (repository time moved, not a sleep). Margins on both sides of the interval.
+// RunNodeHardwareRateLimitAllowsAfterIntervalConformance (OD-23): once the oldest counted change has
+// left the window the next change is accepted; that refills the window, so a further change right
+// after it is rejected until the next oldest leaves. Repository time moved, not a sleep.
 func RunNodeHardwareRateLimitAllowsAfterIntervalConformance(t *testing.T, newHarness func(t *testing.T) NodeHarness) {
 	h := newHarness(t)
 	id := NodeTestID(1)
-	mustRegister(t, h, nodeRegistration(id, "n", 100))
+	fillWindow(t, h, id)
 
-	h.Advance(t, NodeTestMinInterval-time.Second)
-	if _, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 200), NodeTestMinInterval, NodeTestInterval); !errors.Is(err, domain.ErrNodeRateLimited) {
-		t.Fatalf("interval minus 1 s: err = %v, want a rate limit rejection", err)
-	}
-	h.Advance(t, 2*time.Second) // now interval plus 1 s after the stored reported_at
-	res, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 200), NodeTestMinInterval, NodeTestInterval)
+	h.Advance(t, NodeTestPolicy.Window-30*time.Second+time.Second) // now 10 s + 60 min + 1 s: v2 has left
+	res, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 900), NodeTestPolicy, NodeTestInterval)
 	if err != nil {
-		t.Fatalf("interval plus 1 s: %v", err)
+		t.Fatalf("after the oldest change left the window: %v", err)
 	}
-	if res.HardwareVersion != 2 {
-		t.Fatalf("version = %d, want 2", res.HardwareVersion)
+	if res.HardwareVersion != 5 {
+		t.Fatalf("version = %d, want 5", res.HardwareVersion)
 	}
-	// The accepted write restarts the interval.
-	if _, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 300), NodeTestMinInterval, NodeTestInterval); !errors.Is(err, domain.ErrNodeRateLimited) {
-		t.Fatalf("a further change right after an accepted one: err = %v, want a rate limit rejection", err)
-	}
+	// v3 (20 s), v4 (30 s) and v5 (now) fill the window again; v3 leaves at 20 s + 60 min, 9 s from now.
+	_, err = h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 1000), NodeTestPolicy, NodeTestInterval)
+	expectRateLimited(t, err, 9*time.Second)
 }
 
-// RunNodeHardwareRateLimitUnchangedNeverLimitedConformance: an unchanged hash is never limited and
-// never adds a hardware row; the nodes row is written only when the name changed or last_seen_at is
-// older than the interval. (Mutant N14.)
+// RunNodeHardwareRateLimitUnchangedNeverLimitedConformance: an unchanged hash is never limited, not
+// even with a full window, and never adds a hardware row; the nodes row is written only when the name
+// changed or last_seen_at is at least domain.NodeLastSeenRefresh old. (Mutant N14.)
 func RunNodeHardwareRateLimitUnchangedNeverLimitedConformance(t *testing.T, newHarness func(t *testing.T) NodeHarness) {
 	h := newHarness(t)
 	id := NodeTestID(1)
-	mustRegister(t, h, nodeRegistration(id, "n", 100))
+	fillWindow(t, h, id)                     // current hardware: version 4, mem 400; the window is full
+	h.Advance(t, domain.NodeLastSeenRefresh) // so the first repeat below refreshes last_seen_at once
+	mustRegister(t, h, nodeRegistration(id, "n", 400))
 	first := h.Dump(t, id)
 
 	for i := 0; i < 5; i++ {
-		if res := mustRegister(t, h, nodeRegistration(id, "n", 100)); res.HardwareVersion != 1 {
-			t.Fatalf("repeat %d: version = %d, want 1", i, res.HardwareVersion)
+		if res := mustRegister(t, h, nodeRegistration(id, "n", 400)); res.HardwareVersion != 4 {
+			t.Fatalf("repeat %d: version = %d, want 4", i, res.HardwareVersion)
 		}
 	}
 	if d := h.Dump(t, id); !sameDump(first, d) {
-		t.Fatalf("unchanged registrations inside the interval wrote something:\nbefore %+v\nafter  %+v", first, d)
+		t.Fatalf("unchanged registrations inside the refresh wrote something:\nbefore %+v\nafter  %+v", first, d)
 	}
 
-	// Still inside the interval, but the name changed: the nodes row is written (and only it).
+	// Still inside the refresh, but the name changed: the nodes row is written (and only it).
 	h.Advance(t, 5*time.Second)
 	first = h.Dump(t, id) // re-read after the advance (PostgreSQL moves stored timestamps)
-	mustRegister(t, h, nodeRegistration(id, "renamed", 100))
+	mustRegister(t, h, nodeRegistration(id, "renamed", 400))
 	d := h.Dump(t, id)
 	if d.DisplayName != "renamed" || d.LastSeenAt == first.LastSeenAt {
 		t.Fatalf("a name change was not written: %+v", d)
@@ -393,23 +410,22 @@ func RunNodeHardwareRateLimitUnchangedNeverLimitedConformance(t *testing.T, newH
 	if !reflect.DeepEqual(d.Hardware, first.Hardware) {
 		t.Fatalf("a name change touched the hardware rows")
 	}
-	afterRename := d
 
-	// Same name, interval minus 2 s since last_seen_at: not written.
-	h.Advance(t, NodeTestMinInterval-2*time.Second)
-	afterRename = h.Dump(t, id)
-	mustRegister(t, h, nodeRegistration(id, "renamed", 100))
+	// Same name, refresh minus 2 s since last_seen_at: not written.
+	h.Advance(t, domain.NodeLastSeenRefresh-2*time.Second)
+	afterRename := h.Dump(t, id)
+	mustRegister(t, h, nodeRegistration(id, "renamed", 400))
 	if d := h.Dump(t, id); !sameDump(afterRename, d) {
-		t.Fatalf("an unchanged registration inside the interval wrote the nodes row")
+		t.Fatalf("an unchanged registration inside the refresh wrote the nodes row")
 	}
-	// Same name, interval plus 1 s since last_seen_at: last_seen_at is refreshed.
+	// Same name, refresh plus 1 s since last_seen_at: last_seen_at is refreshed.
 	h.Advance(t, 3*time.Second)
 	afterRename = h.Dump(t, id)
 	hwBefore := afterRename.Hardware
-	mustRegister(t, h, nodeRegistration(id, "renamed", 100))
+	mustRegister(t, h, nodeRegistration(id, "renamed", 400))
 	d = h.Dump(t, id)
 	if d.LastSeenAt == afterRename.LastSeenAt {
-		t.Fatalf("last_seen_at older than the interval was not refreshed")
+		t.Fatalf("last_seen_at older than the refresh was not refreshed")
 	}
 	if !reflect.DeepEqual(d.Hardware, hwBefore) {
 		t.Fatalf("a last_seen_at refresh touched the hardware rows")
@@ -418,30 +434,74 @@ func RunNodeHardwareRateLimitUnchangedNeverLimitedConformance(t *testing.T, newH
 
 // RunNodeRateLimitErrorCarriesRetryAfterConformance: the rate limit error matches
 // domain.ErrNodeRateLimited and carries RetryAfter as exact whole seconds, rounded up from the
-// repository clock.
+// repository clock, never below one second.
 func RunNodeRateLimitErrorCarriesRetryAfterConformance(t *testing.T, newHarness func(t *testing.T) NodeHarness) {
 	h := newHarness(t)
 	id := NodeTestID(1)
-	mustRegister(t, h, nodeRegistration(id, "n", 100))
+	fillWindow(t, h, id) // now 40 s; v2 at 10 s leaves the window at 3610 s
 	steps := []struct {
-		advance time.Duration // cumulative elapsed after this step: 0, 10 s, 30.25 s, 59.5 s
+		advance time.Duration // cumulative now after this step: 40 s, 40.25 s, 3609.5 s
 		want    time.Duration
 	}{
-		{0, 60 * time.Second},                                     // 60 s minus a few ms rounds up to 60
-		{10 * time.Second, 50 * time.Second},                      // 49.99 s rounds up to 50
-		{20*time.Second + 250*time.Millisecond, 30 * time.Second}, // 29.75 s rounds up to 30
-		{29*time.Second + 250*time.Millisecond, 1 * time.Second},  // 0.5 s rounds up to 1
+		{0, 3570 * time.Second},                                // 3570 s minus a few ms rounds up to 3570
+		{250 * time.Millisecond, 3570 * time.Second},           // 3569.75 s rounds up to 3570
+		{3569*time.Second + 250*time.Millisecond, time.Second}, // 0.5 s rounds up to 1
 	}
 	for _, s := range steps {
 		if s.advance > 0 {
 			h.Advance(t, s.advance)
 		}
-		_, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 200), NodeTestMinInterval, NodeTestInterval)
+		_, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", 900), NodeTestPolicy, NodeTestInterval)
 		expectRateLimited(t, err, s.want)
 		var rl *domain.NodeRateLimitedError
 		if errors.As(err, &rl) && time.Duration(rl.RetryAfterSeconds())*time.Second != s.want {
 			t.Fatalf("RetryAfterSeconds = %d, want %d", rl.RetryAfterSeconds(), int(s.want/time.Second))
 		}
+	}
+}
+
+// RunNodeHardwareChangeLimitConcurrentConformance (OD-23): many registrations of one node with
+// different contents at once never get past the limit. The decision runs under the per-node lock
+// (FOR NO KEY UPDATE in PostgreSQL, the mutex in memory), so exactly MaxChanges of them are accepted
+// as versions 2..MaxChanges+1 and the rest get the rate limit error.
+func RunNodeHardwareChangeLimitConcurrentConformance(t *testing.T, newHarness func(t *testing.T) NodeHarness) {
+	h := newHarness(t)
+	id := NodeTestID(1)
+	mustRegister(t, h, nodeRegistration(id, "n", 1))
+	const n = 16
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	versions := make([]int, n)
+	errs := make([]error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			res, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", int64(1000+i)), NodeTestPolicy, NodeTestInterval)
+			errs[i] = err
+			if err == nil {
+				versions[i] = res.HardwareVersion
+			}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	var accepted []int
+	for i, err := range errs {
+		switch {
+		case err == nil:
+			accepted = append(accepted, versions[i])
+		case !errors.Is(err, domain.ErrNodeRateLimited):
+			t.Fatalf("registration %d: %v, want success or the rate limit error", i, err)
+		}
+	}
+	sort.Ints(accepted)
+	if want := []int{2, 3, 4}; !reflect.DeepEqual(accepted, want) {
+		t.Fatalf("accepted versions = %v, want exactly %v", accepted, want)
+	}
+	if got := hwVersions(h.Dump(t, id)); !reflect.DeepEqual(got, []int{1, 2, 3, 4}) {
+		t.Fatalf("stored versions = %v, want [1 2 3 4]", got)
 	}
 }
 
@@ -983,7 +1043,7 @@ func RunNodeTelemetryIntervalAssignedConformance(t *testing.T, newHarness func(t
 	ctx := context.Background()
 	id := NodeTestID(1)
 	register := func(mem int64, interval time.Duration) (*domain.NodeRegistrationResult, error) {
-		return h.Repo.RegisterNode(ctx, nodeRegistration(id, "n", mem), NodeTestMinInterval, interval)
+		return h.Repo.RegisterNode(ctx, nodeRegistration(id, "n", mem), NodeTestPolicy, interval)
 	}
 
 	res, err := register(100, 2*time.Second)
@@ -1010,9 +1070,15 @@ func RunNodeTelemetryIntervalAssignedConformance(t *testing.T, newHarness func(t
 		t.Fatal("an interval change wrote a hardware row")
 	}
 
-	// A rate-limited registration writes nothing, the interval included.
+	// A rate-limited registration writes nothing, the interval included: fill the window with three
+	// changes (version 1 does not count), then a fourth change is refused.
+	for mem := int64(200); mem <= 400; mem += 100 {
+		if _, err := register(mem, 20*time.Second); err != nil {
+			t.Fatalf("change to mem %d inside the limit: %v", mem, err)
+		}
+	}
 	before = h.Dump(t, id)
-	if _, err := register(200, 5*time.Second); !errors.Is(err, domain.ErrNodeRateLimited) {
+	if _, err := register(500, 5*time.Second); !errors.Is(err, domain.ErrNodeRateLimited) {
 		t.Fatalf("changed hardware inside the limit: err = %v, want a rate limit rejection", err)
 	}
 	if after := h.Dump(t, id); !sameDump(before, after) {
@@ -1027,7 +1093,7 @@ func RunNodeTelemetryExpiryUsesPreviousIntervalConformance(t *testing.T, newHarn
 	h := newHarness(t)
 	ctx := context.Background()
 	id := NodeTestID(1)
-	if _, err := h.Repo.RegisterNode(ctx, nodeRegistration(id, "n", 100), NodeTestMinInterval, 10*time.Second); err != nil {
+	if _, err := h.Repo.RegisterNode(ctx, nodeRegistration(id, "n", 100), NodeTestPolicy, 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	ageNodes(t, h)

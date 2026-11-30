@@ -44,9 +44,10 @@ func testConfig() *config.CoordinatorConfig {
 		AssignmentMinYield:     10 * time.Millisecond,
 
 		// V2-1c node settings, as LoadCoordinatorConfig fills them.
-		NodeHardwareMinInterval: config.DefaultNodeHardwareMinInterval,
-		NodeMaxCount:            config.DefaultNodeMaxCount,
-		NodeTelemetryInterval:   domain.DefaultTelemetryInterval,
+		NodeHardwareMaxChanges:   domain.DefaultHardwareMaxChanges,
+		NodeHardwareChangeWindow: domain.DefaultHardwareChangeWindow,
+		NodeMaxCount:             config.DefaultNodeMaxCount,
+		NodeTelemetryInterval:    domain.DefaultTelemetryInterval,
 	}
 }
 

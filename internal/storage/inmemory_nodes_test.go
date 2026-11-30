@@ -136,7 +136,7 @@ func TestInMemoryRepository_NodeReads_VisitEachWorkerOncePerCall(t *testing.T) {
 	const nodes, workers = 12, 7
 	for n := 1; n <= nodes; n++ {
 		reg := domain.NodeRegistration{NodeID: storagetest.NodeTestID(n), DisplayName: "n", ContractVersion: domain.ContractVersion, AgentVersion: "v", Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}
-		if _, err := repo.RegisterNode(ctx, reg, time.Minute, domain.DefaultTelemetryInterval); err != nil {
+		if _, err := repo.RegisterNode(ctx, reg, storagetest.NodeTestPolicy, domain.DefaultTelemetryInterval); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -198,7 +198,7 @@ func TestInMemoryRepository_Node_StaleExactlyAtExpiresAt(t *testing.T) {
 	ctx := context.Background()
 	id := storagetest.NodeTestID(1)
 	if _, err := h.Repo.RegisterNode(ctx, domain.NodeRegistration{NodeID: id, ContractVersion: 1,
-		Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, time.Minute, 4*time.Second); err != nil {
+		Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, storagetest.NodeTestPolicy, 4*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	h.Advance(t, time.Hour)
@@ -215,4 +215,8 @@ func TestInMemoryRepository_Node_StaleExactlyAtExpiresAt(t *testing.T) {
 	if v, err = h.Repo.GetNode(ctx, id); err != nil || !v.Telemetry.Stale {
 		t.Fatalf("at expires_at: stale=%v err=%v, want stale", v.Telemetry.Stale, err)
 	}
+}
+
+func TestConformance_Node_HardwareChangeLimit_Concurrent(t *testing.T) {
+	storagetest.RunNodeHardwareChangeLimitConcurrentConformance(t, newInMemoryNodeHarness)
 }

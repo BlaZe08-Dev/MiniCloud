@@ -49,23 +49,56 @@ func TestConfig_NodeLocalOnly_ComputedOnceFromHTTPAddr(t *testing.T) {
 }
 
 func TestConfig_NodeIntervals_Validation(t *testing.T) {
-	const key = "MINICLOUD_NODE_HARDWARE_MIN_INTERVAL"
+	// NODE-HARDEN (OD-23): MINICLOUD_NODE_HARDWARE_MIN_INTERVAL is gone. Present with any value (empty
+	// included) it is a startup error that names the two settings replacing it, never silently ignored.
+	const old = "MINICLOUD_NODE_HARDWARE_MIN_INTERVAL"
+	for _, v := range []string{"60s", "", "garbage"} {
+		clearEnv()
+		t.Setenv(old, v)
+		_, err := config.LoadCoordinatorConfig()
+		if err == nil || !strings.Contains(err.Error(), old) || !strings.Contains(err.Error(), "MINICLOUD_NODE_HARDWARE_MAX_CHANGES") ||
+			!strings.Contains(err.Error(), "MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW") {
+			t.Errorf("old key = %q: err = %v, want a startup error naming the old key and both new ones", v, err)
+		}
+		os.Unsetenv(old)
+	}
+
 	clearEnv()
 	cfg, err := config.LoadCoordinatorConfig()
-	if err != nil || cfg.NodeHardwareMinInterval != 60*time.Second {
-		t.Fatalf("default = %v (err=%v), want 60s", cfg.NodeHardwareMinInterval, err)
+	if err != nil || cfg.NodeHardwareMaxChanges != 3 || cfg.NodeHardwareChangeWindow != time.Hour {
+		t.Fatalf("defaults = %+v (err=%v), want 3 changes per 60m", cfg, err)
 	}
-	t.Setenv(key, "90s")
-	if cfg, err := config.LoadCoordinatorConfig(); err != nil || cfg.NodeHardwareMinInterval != 90*time.Second {
-		t.Fatalf("90s = %v (err=%v)", cfg.NodeHardwareMinInterval, err)
-	}
-	for _, v := range []string{"0s", "-5s", "30", "garbage"} {
-		t.Setenv(key, v)
-		_, err := config.LoadCoordinatorConfig()
-		if err == nil || !strings.Contains(err.Error(), key) || !strings.Contains(err.Error(), v) {
-			t.Errorf("value %q: err = %v, want an error naming the key and the value", v, err)
+	const (
+		maxKey = "MINICLOUD_NODE_HARDWARE_MAX_CHANGES"
+		winKey = "MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW"
+	)
+	for v, want := range map[string]int{"1": 1, "3": 3, "9": 9} {
+		t.Setenv(maxKey, v)
+		if cfg, err := config.LoadCoordinatorConfig(); err != nil || cfg.NodeHardwareMaxChanges != want {
+			t.Errorf("%s=%s: %v (err=%v)", maxKey, v, cfg, err)
 		}
 	}
+	for _, v := range []string{"0", "10", "-1", "3.5", "x"} {
+		t.Setenv(maxKey, v)
+		if _, err := config.LoadCoordinatorConfig(); err == nil || !strings.Contains(err.Error(), maxKey) || !strings.Contains(err.Error(), v) {
+			t.Errorf("%s=%q: err = %v, want an error naming the key and the value", maxKey, v, err)
+		}
+	}
+	t.Setenv(maxKey, "")
+	for v, want := range map[string]time.Duration{"1m": time.Minute, "60m": time.Hour, "24h": 24 * time.Hour} {
+		t.Setenv(winKey, v)
+		if cfg, err := config.LoadCoordinatorConfig(); err != nil || cfg.NodeHardwareChangeWindow != want {
+			t.Errorf("%s=%s: %v (err=%v)", winKey, v, cfg, err)
+		}
+	}
+	for _, v := range []string{"59s", "24h0m1s", "0s", "-1h", "60", "garbage"} {
+		t.Setenv(winKey, v)
+		if _, err := config.LoadCoordinatorConfig(); err == nil || !strings.Contains(err.Error(), winKey) || !strings.Contains(err.Error(), v) {
+			t.Errorf("%s=%q: err = %v, want an error naming the key and the value", winKey, v, err)
+		}
+	}
+	t.Setenv(winKey, "")
+
 	// Worker side (NODE-HARDEN): MINICLOUD_NODE_TELEMETRY_INTERVAL is a coordinator key. The worker
 	// never parses it and never fails on it, whatever the value and whether reporting is on; it only
 	// records that the key is set, so it can log that it ignores it.
