@@ -38,7 +38,7 @@ MiniCloud is designed to explore, implement, and measure real distributed-system
 ## Status
 
 - **Release:** v1.1.0 released (tag `v1.1.0`, 2026-11-20; commit `b55a1d8`). Still a learning-oriented, pre-production system.
-- **Next:** V2-0 (worker concurrency semantics, ADR-0019) and V2-0b (round-robin uses the worker's real slots, ADR-0020) are merged; next milestone is V2-1. The post-V1 direction is design only and nothing in it is implemented: [docs/post-v1/README.md](docs/post-v1/README.md).
+- **Next:** V2-0 (worker concurrency semantics, ADR-0019), V2-0b (round-robin uses the worker's real slots, ADR-0020), V2-2 (benchmark harness, ADR-0021), and V2-1 (node and capability model, ADR-0022) are merged and unreleased (`v1.1.0` is still the latest release). Next: the OD-23 telemetry measurement (V2-OD23), then V2-3 after its ADR. The post-V1 pack is the design and V2 is partly implemented: [docs/post-v1/README.md](docs/post-v1/README.md).
 - **Security Posture:** The HTTP API and worker endpoints currently lack authentication, authorization, and TLS (documented as accepted risk SEC-004 in [docs/security/findings.md](docs/security/findings.md)); network security is deferred to V3. The coordinator defaults to binding strictly on localhost (`127.0.0.1:8080`) and must not be exposed to untrusted networks.
 - **Living Status:** The authoritative implementation progress, active milestones, and verified test passes are tracked in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md).
 

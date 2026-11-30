@@ -2,7 +2,7 @@
 
 **Purpose:** establish the approved architectural direction after the `v1.0.0` release and give Claude Code, Gemini, and human contributors one coherent set of implementation constraints.
 
-**Status:** design only (designed, not executed). Nothing in this directory is implemented. The pack was written by the owner from a static review of `main` at 166c719 (tests not re-run) and merged into the repository by task PV-01 with the corrections of the post-V1 integration spec. The decision record is [ADR-0018](../adr/0018-ai-assisted-workflow-dispatch.md).
+**Status:** design pack for post-V1. V2-0, V2-0b, V2-2, and V2-1 are merged on `main`; the rest is planned and not implemented. The pack was written by the owner from a static review of `main` at 166c719 (tests not re-run) and merged into the repository by task PV-01 with the corrections of the post-V1 integration spec. The decision record is [ADR-0018](../adr/0018-ai-assisted-workflow-dispatch.md).
 
 ## Where this fits (owner decision D1)
 
