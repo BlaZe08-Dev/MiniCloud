@@ -12,7 +12,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | Resource | Held by | Notes |
 |---|---|---|
-| Next migration number | NODE-HARDEN (000008) | `000008_node_telemetry_interval.sql` is on `agent/claude/NODE-HARDEN`. Next free migration number after it merges: 000009 |
+| Next migration number | none | `000008_node_telemetry_interval.sql` merged with NODE-HARDEN (merge commit 35a1439). Next free migration number: 000009 |
 | `go.mod` / `go.sum` | none | Released by GO-127 (merge commit 0510405): `go 1.27.4`, no `toolchain` line |
 | `internal/domain` | none | |
 | `internal/storage/storagetest` | none | Shared conformance suite |
@@ -22,19 +22,21 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| NODE-HARDEN | Coordinator-assigned telemetry interval, hardware change window, display_name rule (OD-23) | Claude Code | Gemini | agent/claude/NODE-HARDEN | in progress (owner-approved 2026-11-30) |
+| REL-3 | Prepare release v1.2.0 (version, changelog, notes, rollback proof, stale docs) | Claude Code | Gemini | agent/claude/REL-3 | in progress (owner-approved 2026-11-30) |
 
-### NODE-HARDEN — Coordinator-assigned telemetry interval, hardware change window, display_name rule
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/NODE-HARDEN`. Status: in progress (owner-approved 2026-11-30).
-- Goal: carry out the owner's OD-23 decisions (owner decision, 2026-11-30): coordinator-assigned telemetry interval (default 10 s, 1 s..5 min) with `expires_at`/`stale`, at most 3 changed hardware versions per node per rolling 60 minutes, `display_name` refusing Unicode Cc/Cf/Zl/Zp, the V2-1d audit fixes F-AUDIT-1/2, mcbench s5 wiring, and the ADR-0022 amendment (Section 18). Migration 000008.
+### REL-3 — Prepare release v1.2.0
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/REL-3`. Status: in progress (owner-approved 2026-11-30).
+- Goal: `internal/version` at `v1.2.0`; `CHANGELOG.md` `[1.2.0]`; `docs/release/v1.2.0-notes.md` for v1.1.0 users with a rollback section limited to what was executed (v1.1.0 coordinator and worker on a schema 8 database); stale docs from the GO-127 and NODE-HARDEN audits; release checklist dry run (no tag, no release). The owner tags and publishes after merge.
+- Owned files: `internal/version/version.go` (+test), `CHANGELOG.md`, `docs/release/v1.2.0-notes.md` (new), `docs/release/RELEASE_CHECKLIST.md`, `docs/roadmap.md`, `docs/benchmarks/README.md`, `docs/schema.md`, `docs/post-v1/CURRENT_BASELINE.md`, `scripts/check-go-version.sh` (comment), `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (Status section), `docs/agents/TASKS.md`, `AGENTS.md` (sections 7 and 8, [Proposed]), `reports/claude/REL-3.md`.
 
-### Planned before v1.2.0 (owner-approved 2026-11-30, not started)
-- REL-3
+### Planned
+- REL-4 (Gemini): records the `v1.2.0` tag, release page and final gate counts after the owner publishes the release (checklist step 6).
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| NODE-HARDEN | Coordinator-assigned telemetry interval, hardware change window, display_name rule (OD-23) | merge commit 35a1439, audit merge commit c3ffd72 |
 | GO-127 | Move to Go 1.27.4, update dependencies, make API JSON escaping explicit | merge commit 0510405, audit merge commit 67aaf49 |
 | P0-01 | Two-agent workflow files | PR #16, merge commit a9453fc |
 | P4-00 | Phase 4 design close-out | PR #17, merge commit f6c7ec8 |
@@ -108,7 +110,11 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line).
+
+### NODE-HARDEN — Coordinator-assigned telemetry interval, hardware change window, display_name rule
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/NODE-HARDEN`. Status: done (merge commit 35a1439, audit merge commit c3ffd72).
+- Goal: carry out the owner's OD-23 decisions (owner decision, 2026-11-30): coordinator-assigned telemetry interval (default 10 s, 1 s..5 min) with `expires_at`/`stale`, at most 3 changed hardware versions per node per rolling 60 minutes, `display_name` refusing Unicode Cc/Cf/Zl/Zp, the V2-1d audit fixes F-AUDIT-1/2, mcbench s5 wiring, and the ADR-0022 amendment (Section 18). Migration 000008.
 
 ### GO-127 — Move to Go 1.27.4, update dependencies, make API JSON escaping explicit
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/GO-127`. Status: done (merge commit 0510405, audit merge commit 67aaf49).
