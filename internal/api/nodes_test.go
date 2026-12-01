@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -382,7 +383,7 @@ func TestAPI_ListNodes_SummaryOmitsSensitiveFields(t *testing.T) {
 		}
 	}
 	for _, s := range sensitive {
-		if strings.Contains(b, s) {
+		if containsSecret(b, s) {
 			t.Errorf("summary contains sensitive %q: %s", s, b)
 		}
 	}
@@ -409,7 +410,7 @@ func TestAPI_ListNodes_SummaryOmitsSensitiveFields(t *testing.T) {
 	// /v1/workers carries node_id only; job events carry nothing from a node.
 	_, _, wb := e.get(t, "/v1/workers")
 	for _, s := range sensitive {
-		if strings.Contains(wb, s) {
+		if containsSecret(wb, s) {
 			t.Errorf("/v1/workers contains %q: %s", s, wb)
 		}
 	}
@@ -426,10 +427,19 @@ func TestAPI_ListNodes_SummaryOmitsSensitiveFields(t *testing.T) {
 	}
 	eb, _ := json.Marshal(events)
 	for _, s := range sensitive {
-		if strings.Contains(string(eb), s) {
+		if containsSecret(string(eb), s) {
 			t.Errorf("job events contain %q: %s", s, eb)
 		}
 	}
+}
+
+// containsSecret reports whether s occurs in hay; an all-digit s matches only as a whole number, so a
+// short value cannot match inside a random job ID such as job_400_d851caa47217.
+func containsSecret(hay, s string) bool {
+	if regexp.MustCompile(`^\d+$`).MatchString(s) {
+		return regexp.MustCompile(`\b` + s + `\b`).MatchString(hay)
+	}
+	return strings.Contains(hay, s)
 }
 
 func TestAPI_RegisterNode_RateLimited_429RetryAfter(t *testing.T) {
