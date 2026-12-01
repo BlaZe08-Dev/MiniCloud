@@ -199,6 +199,8 @@ Benchmarks only when the task asks, with real numbers, the command, Go version, 
 RAM. Every new test that guards a property needs a mutation proof: break the code in a
 throwaway worktree, show the test fails, restore, show it passes.
 
+To wait for a background command, wait on that job itself (its PID or the tool's completion notice). Never poll with `pgrep -f` or `pkill -f` patterns: the polling loop's own command line matches the pattern, so the loop never ends.
+
 ## 7. Task lifecycle
 
 ### Who builds what

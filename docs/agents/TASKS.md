@@ -22,17 +22,22 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| REL-4 | Record the v1.2.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-4 | in progress (owner-approved 2026-11-30) |
+| DOC-SYNC-5 | Record today's merged work and small corrections (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-5 | in progress (owner-approved 2026-12-01) |
 
-### REL-4 — Record the v1.2.0 release (docs only)
-- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/REL-4`. Status: in progress (owner-approved 2026-11-30).
-- Goal: record the `v1.2.0` tag (`ab7c921`, 2026-12-01), release page, assets, owner and branch gate counts, add the three missing node settings rows to `README.md`, fix raw U+2028/U+2029 escapes in `docs/release/v1.2.0-notes.md`, and move REL-3 to Done.
-- Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (badge, table row, Status section, Settings table), `docs/roadmap.md` (line 6), `docs/release/v1.2.0-notes.md` (line 40), `docs/agents/TASKS.md`, `reports/gemini/REL-4.md`.
+### DOC-SYNC-5 — Record today's merged work and small corrections (docs only)
+- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-5`. Status: in progress (owner-approved 2026-12-01).
+- Goal: move REL-4 to Done (`a1f7f95`), record DOC-HARDEN-1 (`493d536`), FLAKY-1 (`b54e1c3`, audit `e496ad7`), FLAKY-2 (`7b4eaf9`), and P4-13 historical import (`archive/gemini/P4-13`), update `docs/PROJECT_STATE.md` (sections 0 and 1, line 13), and add the background-command wait rule to `AGENTS.md`.
+- Owned files: `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md` (sections 0 and 1, line 13), `AGENTS.md` (one added rule), `docs/agents/handoffs/P4-13.md`, `docs/agents/reviews/docs-drift-v1.md`, `reports/gemini/P4-13.md`, `reports/gemini/DOC-SYNC-5.md`.
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| FLAKY-2 | Fix log-safety digit-sentinel flakes in `internal/api/nodes_test.go` and `internal/worker/node_test.go` (test-only) | merge commit 7b4eaf9; builder: Claude Code; auditor: orchestrator review (base failures 1/200 coordinator and 2/500 random job ID; log-safety captures drop top-level `time` and all-digit secrets match whole numbers only) |
+| FLAKY-1 | Fix setup race in `TestCoordinator_AssignmentLoop_RevokesWithinOneInterval_EndToEnd` (test-only) | merge commit b54e1c3, audit merge commit e496ad7; builder: Claude Code; auditor: Gemini (INV-6 held in every failing run; base failures 11/500 Claude and 9/500 Gemini audit, 0/2000 after fix) |
+| DOC-HARDEN-1 | Documentation hardening and fix round 1 (O1 and SEC-070) | merge commit 493d536; builder: Gemini; auditor: orchestrator review (including fix round 1: O1 and SEC-070) |
+| REL-4 | Record the v1.2.0 release (docs only) | merge commit a1f7f95; builder: Gemini; auditor: orchestrator review |
+| P4-13 | P4-13 docs drift audit (2026-11-01), record imported by DOC-SYNC-5 from tag `archive/gemini/P4-13`; its findings were fixed in `06e84e5` | tag `archive/gemini/P4-13` (findings fixed in `06e84e5`) |
 | REL-3 | Prepare release v1.2.0 (version, changelog, notes, rollback proof, stale docs) | merge commit 1f32a25, audit merge commit ab7c921; released as v1.2.0 (tag on ab7c921, 2026-12-01) |
 | NODE-HARDEN | Coordinator-assigned telemetry interval, hardware change window, display_name rule (OD-23) | merge commit 35a1439, audit merge commit c3ffd72 |
 | GO-127 | Move to Go 1.27.4, update dependencies, make API JSON escaping explicit | merge commit 0510405, audit merge commit 67aaf49 |
@@ -108,7 +113,12 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line).
+
+### REL-4 — Record the v1.2.0 release (docs only)
+- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/REL-4`. Status: done: merge commit a1f7f95.
+- Goal: record the `v1.2.0` tag (`ab7c921`, 2026-12-01), release page, assets, owner and branch gate counts, add the three missing node settings rows to `README.md`, fix raw U+2028/U+2029 escapes in `docs/release/v1.2.0-notes.md`, and move REL-3 to Done.
+- Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (badge, table row, Status section, Settings table), `docs/roadmap.md` (line 6), `docs/release/v1.2.0-notes.md` (line 40), `docs/agents/TASKS.md`, `reports/gemini/REL-4.md`.
 
 ### REL-3 — Prepare release v1.2.0
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/REL-3`. Status: done: merge commit 1f32a25, audit merge commit ab7c921; released as v1.2.0 (tag on ab7c921, 2026-12-01).
