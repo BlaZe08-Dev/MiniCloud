@@ -96,6 +96,17 @@ Assignment tests that exist, by property (names verified in the repository on ma
 | **Plain Go Load Generator** | In-repo plain Go workload generator executing sustained concurrent job submissions and completions. | Baseline jobs/sec throughput, p50/p95/p99 latency, queue depth on local host. | **designed, not executed** |
 | **Submission Burst & Saturation** | Simulating sudden submission bursts of 1,000+ jobs against local coordinator. | Queue absorbs backlog; memory usage remains bounded; no goroutine leakage. | **designed, not executed** |
 | **Worker Saturation Stress** | 10+ local worker processes contending for continuous job queue stream. | Fair scheduling distribution, no starvation, zero orphaned attempts under high contention. | **designed, not executed** |
+| **Coordinator DB path and mutex measurement (V2-2b)** | Per operation (submit, empty poll, poll with work, commit, cancel, register): queries per operation, transaction duration, pool acquire wait, and for the coordinator service mutex (SEC-036) three separately labelled quantities: measured wait time, measured hold time, and derived estimates (never presented as measurements); acquisition and release instrumented separately if practical. | Every run checks the job and attempt invariants (C4). | **Planned (measurement only)** |
+
+### 2.3 Request Hardening (V2 security gate)
+| Test Category | Description / Attack Vector | Target Invariant | Status |
+| :--- | :--- | :--- | :--- |
+| **Trailing JSON values** | Trailing data after the first valid JSON value across all seven decode paths (`internal/api/handlers.go` ×5, `internal/api/nodes.go` ×2), before/after compatibility (C3, OD-27). | Rejected with HTTP 400. | **Planned, not authorized** |
+| **Duplicate object keys** | Duplicate JSON object keys across all seven decode paths, before/after compatibility (C3, OD-27). | Rejected with HTTP 400. | **Planned, not authorized** |
+| **Unknown fields tolerated** | Unknown JSON fields across all seven decode paths, before/after compatibility (C3, OD-27). | Tolerated per v1 decoding semantics. | **Planned, not authorized** |
+| **Case-insensitive field matching preserved** | Case-insensitive JSON field matching across all seven decode paths, before/after compatibility (C3, OD-27). | Preserved per v1 decoding semantics. | **Planned, not authorized** |
+| **413 for oversized bodies preserved** | Oversized request bodies across all seven decode paths, before/after compatibility (C3, OD-27). | Existing oversized-body limit behaviour preserved. | **Planned, not authorized** |
+| **Attempt response redaction** | Attempt listing and attempt endpoints inspected for `lease_token_hash` and raw `lease_token` (C1, OD-28). | Neither `lease_token_hash` nor raw `lease_token` is returned by any attempt endpoint. | **Planned, not authorized** |
 
 ---
 

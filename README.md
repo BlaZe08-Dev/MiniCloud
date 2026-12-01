@@ -73,7 +73,7 @@ MiniCloud consists of four core executables and an authoritative PostgreSQL data
 
 ### 1. In-Memory Mode (Primary Quick Start)
 
-The in-memory storage driver requires no external database container or configuration.
+The in-memory storage driver requires no external database container or configuration. All state (jobs, attempts, workers, nodes) is kept in process memory and is lost when the coordinator stops; use PostgreSQL mode for durable state.
 
 Prerequisites: Go 1.27.4 and `make`. Run every command from the repository root. Terminals 1 and 2 stay in the foreground and log JSON; stop them with Ctrl-C when done.
 
