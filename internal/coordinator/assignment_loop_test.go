@@ -35,6 +35,18 @@ type loopRepo struct {
 	starts  []time.Time
 	ends    []time.Time
 	onStart func(n int)
+
+	// inflight is read-locked for a whole pass (start read to end read) and write-locked by a test
+	// that moves the clock, so no pass is in flight across a clock step and "the pass that started
+	// at or after T" is also the first pass that evaluates at or after T.
+	inflight sync.RWMutex
+}
+
+// advance moves the shared clock by d with no assignment pass in flight.
+func (r *loopRepo) advance(d time.Duration) {
+	r.inflight.Lock()
+	defer r.inflight.Unlock()
+	r.clk.Advance(d)
 }
 
 func newLoopRepo(clk *mockClock) *loopRepo {
@@ -42,6 +54,8 @@ func newLoopRepo(clk *mockClock) *loopRepo {
 }
 
 func (r *loopRepo) AssignQueuedJobs(ctx context.Context, p storage.AssignParams) (storage.AssignResult, error) {
+	r.inflight.RLock()
+	defer r.inflight.RUnlock()
 	r.mu.Lock()
 	r.params = append(r.params, p)
 	r.starts = append(r.starts, r.clk.Now())
@@ -155,11 +169,11 @@ func TestCoordinator_AssignmentLoop_RevokesWithinOneInterval_EndToEnd(t *testing
 
 	// The other worker polls one second before the expiry (poll freshness is one accept window),
 	// so it is eligible when the reservation lapses; the holder never polls.
-	clk.Advance(settings.AcceptWindow - time.Second)
+	repo.advance(settings.AcceptWindow - time.Second)
 	if err := repo.RecordPoll(context.Background(), other); err != nil {
 		t.Fatalf("RecordPoll(%s): %v", other, err)
 	}
-	clk.Advance(time.Second + time.Millisecond)
+	repo.advance(time.Second + time.Millisecond)
 	expiredAt := clk.Now()
 	// The first pass that starts at or after the expiry must revoke the reservation (lapse).
 	waitFor(t, "a pass after the expiry", func() bool {
