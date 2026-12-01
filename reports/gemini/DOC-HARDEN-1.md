@@ -108,3 +108,57 @@ PASS 599 SKIP 142 FAIL 0
 ## Security review
 - Docs-only change; no code, tests, or runtime behaviour modified (confirmed by `git diff --stat origin/main`).
 - Evidence labels: all verification checks above are **executed**.
+
+## Fix round 1
+Work tip (last commit before this report): `81fbfee` (`docs(hardening): fix OD-23 and SEC-070 wording (DOC-HARDEN-1 fix round 1)`)
+
+### Note on O1
+The local copy of the initial spec (`19_DOC-HARDEN-1_gemini.md`) read during the initial pass had the older header (`Status: PROPOSED SPECIFICATION. Not approved for execution.`) and listed O1 in section 5 as `Optional item (needs separate owner OK; not done unless approved)`, which is why O1 was initially skipped. Fix round 1 applies O1 and finishes SEC-070.
+
+### Changes made
+1. **`docs/post-v1/OPEN_DECISIONS.md` (OD-23 row in Decision table):**
+   - Source: `docs/adr/0022-node-capability-model.md` Section 18 (lines 839, 864) and `internal/config/config.go` (lines 65–67, 211, 232–234: `domain.DefaultTelemetryInterval` = 10s, `domain.MinTelemetryInterval`..`domain.MaxTelemetryInterval` = 1s..5m).
+   - Replaced `"No options yet; derive from the measured heartbeat and sample interval. Not answered. Owner: owner."` with `"Answered 2026-11-30 (ADR-0022 Section 18): coordinator-assigned interval, default 10 s, 1 s to 5 min, stale after 3 intervals. Owner: owner."`.
+   - `By slice` rows mentioning `OD-23` left unchanged.
+2. **`docs/security/findings.md` (SEC-070 summary row and detail section):**
+   - **Summary row, description cell:** replaced `"once node reporting exists (V2-1, not built yet), any caller"` with `"since node reporting shipped in V2-1, any caller"`.
+   - **Summary row, test cell:** replaced `"Planned tests only, none exist yet: see ADR-0022 Section 14.3 and the finding below."` with the five existing test names and file paths.
+   - **Detail section — Status:** matched the summary row status cell (`Open (within SEC-004 until V3-2; executed): node routes shipped in V2-1; the impersonation limit is pinned by TestAbuse_Node_ImpersonationByKnownID (V2-1e); interval manipulation is closed by NODE-HARDEN (coordinator-assigned interval); impersonation and forged values remain open until V3-2. Linked to SEC-004.`).
+   - **Detail section — Affected Component:** replaced `"as designed in ADR-0022 (docs/adr/0022-node-capability-model.md Sections 4 and 13). No code exists yet; nothing here has been run."` with verified code locations: `internal/api/nodes.go:27` (`HandleRegisterNode`), `internal/api/nodes.go:52` (`HandleNodeTelemetry`), `internal/api/handlers.go:342` (`HandleRegisterWorker`), and `internal/coordinator/nodes.go:50,90` (`RegisterNode`, `RecordNodeTelemetry`).
+   - **Detail section — Regression Tests:** replaced `"none yet. Planned (ADR-0022 Section 14.3): ... Evidence label: designed, not executed."` with `executed (V2-1e, NODE-HARDEN)` listing `TestAbuse_Node_ImpersonationByKnownID` (noting it documents that the attack still works until V3-2) and `TestAbuse_Node_ForgedSequence` (`tests/abuse/nodes_test.go`), `TestAPI_NodeRoutes_NotServedWhenNotLocalOnly` and `TestAPI_RegisterWorker_NodeIDIgnoredWhenNotLocalOnly` (`internal/api/nodes_test.go`), and `TestConfig_NodeLocalOnly_Table` (`internal/config/node_config_test.go`).
+   - **Preconditions, Detail, Remediation:** unchanged (severity `Low`, owner severity note, `SEC-004` link, and open-until-`V3-2` statement preserved).
+
+### Verification output (executed)
+1. `git show origin/agent/gemini/DOC-HARDEN-1:docs/security/findings.md | grep -n -i "not built\|none exist\|none yet\|no code exists\|designed, not executed"` (run after pushing `81fbfee`; zero hits inside SEC-070):
+```text
+113:- **Reproduction Steps**: (designed, not executed)
+141:- **Regression Test**: Designed, not executed (planned for V3 authentication suite).
+```
+2. `grep -n "OD-23" docs/post-v1/OPEN_DECISIONS.md`:
+```text
+11:| V2-1 | OD-08 telemetry libraries and platform support (Linux first is acceptable), OD-09 reservation model (node-level resources, worker-level slots), OD-19 node identity before V3 authentication, OD-23 time-to-live values (telemetry part) |
+12:| V2-3 | OD-21 score function and tie-break, OD-22 smoothing and hysteresis parameters (after V2-2), OD-23 time-to-live values, OD-24 job constraint fields |
+49:| OD-23 | Time-to-live values for capability and telemetry records | Answered 2026-11-30 (ADR-0022 Section 18): coordinator-assigned interval, default 10 s, 1 s to 5 min, stale after 3 intervals. Owner: owner. | V2-1 (telemetry) / V2-3 |
+```
+3. `grep -n "^func TestAbuse_Node_ImpersonationByKnownID\|^func TestAbuse_Node_ForgedSequence\|^func TestAPI_NodeRoutes_NotServedWhenNotLocalOnly\|^func TestAPI_RegisterWorker_NodeIDIgnoredWhenNotLocalOnly\|^func TestConfig_NodeLocalOnly_Table" -r internal tests`:
+```text
+internal/config/node_config_test.go:12:func TestConfig_NodeLocalOnly_Table(t *testing.T) {
+internal/api/nodes_test.go:519:func TestAPI_NodeRoutes_NotServedWhenNotLocalOnly(t *testing.T) {
+internal/api/nodes_test.go:551:func TestAPI_RegisterWorker_NodeIDIgnoredWhenNotLocalOnly(t *testing.T) {
+tests/abuse/nodes_test.go:148:func TestAbuse_Node_ForgedSequence(t *testing.T) {
+tests/abuse/nodes_test.go:197:func TestAbuse_Node_ImpersonationByKnownID(t *testing.T) {
+```
+4. `go test -count=1 ./tests/docs`: `ok github.com/BlaZe08-Dev/MiniCloud/tests/docs 0.609s` (rc 0).
+5. `env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...`: `PASS 599 SKIP 142 FAIL 0`.
+6. `git diff --stat origin/main`:
+```text
+ README.md                      |   2 +-
+ docs/agents/TASKS.md           |   6 ++-
+ docs/post-v1/OPEN_DECISIONS.md |  11 ++++-
+ docs/post-v1/ROADMAP.md        |  16 +++---
+ docs/roadmap.md                |  16 +++---
+ docs/security/findings.md      |  18 +++----
+ docs/security/test-plan.md     |  11 +++++
+ reports/gemini/DOC-HARDEN-1.md | 110 +++++++++++++++++++++++++++++++++++++++++
+ 8 files changed, 160 insertions(+), 30 deletions(-)
+```
