@@ -50,7 +50,7 @@ func captureAPILogs(t *testing.T) *apiLockedBuffer {
 	t.Helper()
 	buf := &apiLockedBuffer{}
 	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, nil)))
+	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, &slog.HandlerOptions{ReplaceAttr: dropTime})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	return buf
 }
@@ -116,4 +116,13 @@ func TestLogSafe_APISites_LogClassOnly_StatusUnchanged(t *testing.T) {
 			}
 		})
 	}
+}
+
+// dropTime removes the top-level "time" attribute so a nanosecond timestamp cannot contain a
+// secret digit string (e.g. port 6543) and fail the scan; every other byte is still scanned.
+func dropTime(groups []string, a slog.Attr) slog.Attr {
+	if len(groups) == 0 && a.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+	return a
 }

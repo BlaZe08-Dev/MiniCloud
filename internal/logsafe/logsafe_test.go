@@ -158,7 +158,7 @@ func dialFails(inner error) pgconn.DialFunc {
 // logLine renders err through logsafe.Err the way the coordinator does (JSON slog handler).
 func logLine(err error) string {
 	var buf bytes.Buffer
-	slog.New(slog.NewJSONHandler(&buf, nil)).Warn("assignment pass failed", logsafe.Err(err))
+	slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{ReplaceAttr: dropTime})).Warn("assignment pass failed", logsafe.Err(err))
 	return buf.String()
 }
 
@@ -357,4 +357,13 @@ func TestLogsafe_Class_NeverEchoesInput(t *testing.T) {
 			}
 		}
 	}
+}
+
+// dropTime removes the top-level "time" attribute so a nanosecond timestamp cannot contain a
+// secret digit string (e.g. port 6543) and fail the scan; every other byte is still scanned.
+func dropTime(groups []string, a slog.Attr) slog.Attr {
+	if len(groups) == 0 && a.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+	return a
 }
