@@ -60,3 +60,11 @@ We partition project development into three distinct major platform releases bui
 
 ## Amendment note (2026-11-15, ADR-0018)
 [ADR 0018](0018-ai-assisted-workflow-dispatch.md) amends section 1 (owner decision D1): V2 also takes the node capability inventory and capability-aware scheduling; V3 also takes node identity and authentication, Node Agent evolution of the worker runtime and remote nodes; a new **V4** holds the AI workflow layer and builds on V3; coordinator HA stays later and design-only. The text above is unchanged and section 2 applies to every version. V1 was released as `v1.0.0` on 2026-11-15. Merged sequence: [docs/roadmap.md](../roadmap.md).
+
+## Amendment 2026-12-01: narrow exception for undocumented security material (OD-28, C1) [Proposed until merged]
+
+Status: Proposed until the owner merges C1. Section 2, item 1 is left as written and still applies, except for this one case.
+
+- **Exception:** a field that `docs/protocol.md` never documented and that exposes internal security material may be removed from `/v1` responses. It needs (1) an owner decision recorded in an ADR, (2) a CHANGELOG "Behaviour change" entry, and (3) proof that the first-party clients (`mc`, `mcbench`, the worker) do not read it.
+- **Not a general rule:** documented fields, endpoints, field types and every other schema change stay additive-only.
+- **Only recorded case:** `lease_token_hash` in the attempt list response (OD-28, [ADR 0014](0014-lease-model-and-expiry.md) amendment of the same date). A later case needs its own owner decision and its own amendment here.

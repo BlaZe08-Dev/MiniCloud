@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Behaviour change: `GET /v1/jobs/{job_id}/attempts` no longer returns `lease_token_hash` (C1, OD-28, ADR-0004 amendment 2026-12-01 [Proposed until merged]):** the field was never documented in `docs/protocol.md`; `mc`, `mcbench` and the worker do not read it. The raw `lease_token` is likewise never in an attempt response (it still goes to the claiming worker in the poll reply, ADR-0014). All other attempt fields are unchanged. `domain.Attempt` and storage are unchanged. Tests: `TestAPI_AttemptEndpoints_NeverReturnLeaseMaterial`, `TestPostgresAttemptEndpoints_NeverReturnLeaseMaterial`.
+
 ## [1.2.0] - 2026-12-01
 
 MiniCloud v1.2.0 is a minor release. It adds the node and capability model (V2-1, ADR-0022): opt-in node reporting by workers, a coordinator-assigned telemetry interval, stale telemetry and a hardware change window, on local-only node routes. It moves to Go 1.27.4 with updated dependencies and makes the API JSON escaping explicit. All `/v1` API changes are additive; forward-only migrations `000007_node_capability_model.sql` and `000008_node_telemetry_interval.sql`.
