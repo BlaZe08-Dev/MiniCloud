@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,8 +40,21 @@ func TestLocalCore_MultiProcessIntegration(t *testing.T) {
 	svc := coordinator.NewService(repo, sched, reg, 10*time.Second)
 	apiServer := api.NewServer(coordAddr, svc)
 
+	// Record which workers have polled for work (FLAKY-3): fifo_pull gives the queue to whoever
+	// polls first, so the test must know both workers are polling before it submits jobs.
+	var pollMu sync.Mutex
+	polled := map[string]bool{}
+	apiHandler := apiServer.Handler()
 	httpServer := &http.Server{
-		Handler: apiServer.Handler(),
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if parts := strings.Split(r.URL.Path, "/"); r.Method == http.MethodPost && len(parts) == 5 &&
+				parts[1] == "v1" && parts[2] == "workers" && parts[4] == "poll" {
+				pollMu.Lock()
+				polled[parts[3]] = true
+				pollMu.Unlock()
+			}
+			apiHandler.ServeHTTP(w, r)
+		}),
 	}
 
 	go func() {
@@ -110,15 +125,35 @@ func TestLocalCore_MultiProcessIntegration(t *testing.T) {
 		t.Fatalf("timed out waiting for 2 workers to register with coordinator")
 	}
 
+	// 5b. Wait until both workers have also polled for work. Registration alone does not mean the
+	// worker is in its poll loop; a late second worker would find the queue already drained.
+	for pollDeadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		pollMu.Lock()
+		n := len(polled)
+		pollMu.Unlock()
+		if n >= 2 {
+			break
+		}
+		if time.Now().After(pollDeadline) {
+			t.Fatalf("timed out waiting for both workers to poll; polled so far: %d", n)
+		}
+	}
+
 	// 6. Submit multiple jobs across different task types
+	// The two leading 1 s sleeps occupy a worker's slots long enough that, under fifo_pull, the
+	// other worker's next poll (200 ms idle interval) must pick up the remaining jobs.
 	jobRequests := []map[string]any{
 		{
-			"task_type": "echo",
-			"payload":   map[string]string{"message": "hello-distributed-1"},
+			"task_type": "sleep",
+			"payload":   map[string]int{"duration_ms": 1000},
 		},
 		{
 			"task_type": "sleep",
-			"payload":   map[string]int{"duration_ms": 100},
+			"payload":   map[string]int{"duration_ms": 1000},
+		},
+		{
+			"task_type": "echo",
+			"payload":   map[string]string{"message": "hello-distributed-1"},
 		},
 		{
 			"task_type": "sha256_loop",
