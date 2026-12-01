@@ -217,17 +217,21 @@ throwaway worktree, show the test fails, restore, show it passes.
    stop if it fails. Run `git status`, `git log --oneline -10`, `go version`,
    `go build ./...` and the gates, and report the real results. If the next step
    changes architecture, stop and ask before building.
-1. **Spec**: the orchestrator writes the task in `docs/agents/TASKS.md` (goal,
-   acceptance criteria, owned files, out of scope, builder, auditor, migration number
-   if any).
+1. **Spec**: the orchestrator writes the task spec (goal, acceptance criteria, owned
+   files, out of scope, builder, auditor, migration number if any) and the task entry
+   in `docs/agents/TASKS.md`. Since 2026-11-29 the owner keeps task specs and decision
+   logs private: they are not committed, and the committed record is the task entry
+   plus the reports below.
 2. **Build**: the Builder works on `agent/<builder>/<task-id>`, commits small, runs the
-   gates, writes `docs/agents/handoffs/<task-id>.md`, commits, pushes, stops.
+   gates, writes the handoff (section 8 format) into its report
+   `reports/<builder>/<TASK-ID>.md`, commits it alone, pushes, stops.
 3. **Audit**: the Auditor checks out the Builder's branch read-only, reviews the diff
    against the spec and design doc, tries to break it, writes
-   `docs/agents/reviews/<task-id>.md` on `agent/<auditor>/<task-id>-review`. It may add
+   `reports/<auditor>/<TASK-ID>-audit.md` on `agent/<auditor>/<task-id>-audit`. It may add
    tests there (based on the Builder's branch) but never changes production code.
 4. **Fix**: the Builder fixes each finding with its own commit, cherry-picks the
-   Auditor's accepted tests onto its branch, updates the handoff. Repeat 3–4 until no
+   Auditor's accepted tests onto its branch, appends a
+   "Fix round N" section to its report `reports/<builder>/<TASK-ID>.md`. Repeat 3–4 until no
    blocker or major finding is open.
 5. **Merge**: the owner runs the gates in `~/MiniCloud` and merges the Builder's branch
    (which already carries the accepted tests). `docs/PROJECT_STATE.md` and
@@ -238,7 +242,11 @@ throwaway worktree, show the test fails, restore, show it passes.
 
 ## 8. Report formats
 
-### Handoff (Builder) — `docs/agents/handoffs/<task-id>.md`
+Since 2026-11-29 handoffs and reviews are written into the report files below (the
+report file rule), not into `docs/agents/handoffs/` or `docs/agents/reviews/`; the
+files already there are historical. The formats are unchanged.
+
+### Handoff (Builder) — in `reports/<builder>/<TASK-ID>.md`
 ```
 # Handoff <task-id>
 Branch / last commit:
@@ -254,7 +262,7 @@ Security review (assumptions challenged, attacks tried, not tested, findings wit
 The security review is mandatory. Name the real tests that exercise each attack, list
 what was not tested, and give every finding a severity and an evidence label.
 
-### Review (Auditor) — `docs/agents/reviews/<task-id>.md`
+### Review (Auditor) — `reports/<auditor>/<TASK-ID>-audit.md`
 ```
 # Review <task-id>
 Commit reviewed:
@@ -277,7 +285,7 @@ Every agent, before its final chat message, writes its final report to a NEW fil
 the exact final message; commit it alone (`docs(report): ...`), push, then send
 the final message; never overwrite an existing report; plain relative paths, no
 `file://` links; if a gate fails because of the new directory remove the file
-and say so. Follow-up reports use the suffixes `-review`, `-roundN`, `-recheck`.
+and say so. Follow-up reports use the suffixes `-audit`, `-recheck`; builder fix rounds are appended to the builder's report as "Fix round N".
 
 ## 9. Per-worktree test database
 
