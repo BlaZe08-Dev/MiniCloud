@@ -269,7 +269,10 @@ func (h *Handler) HandleListAttempts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	views := make([]AttemptResponse, 0, len(attempts))
+	var views []AttemptResponse // stays nil (JSON null) when the repository returns nil, as before
+	if attempts != nil {
+		views = make([]AttemptResponse, 0, len(attempts))
+	}
 	for _, a := range attempts {
 		views = append(views, newAttemptResponse(a))
 	}
