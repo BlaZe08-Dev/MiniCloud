@@ -38,7 +38,7 @@ This checklist documents the procedure for producing official MiniCloud releases
 ### Step 2 [Decided]: Version verification
 
 1. Check compiled version in `internal/version/version.go`:
-   - `internal/version.Version` must match the release tag (e.g. `v1.1.0`).
+   - `internal/version.Version` must match the release tag (e.g. `v1.2.0`).
    - If overriding via build flags, pass `-ldflags "-X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=<tag>"`.
 
 ---
@@ -46,17 +46,17 @@ This checklist documents the procedure for producing official MiniCloud releases
 ### Step 3 [Decided]: Build release binaries and archive
 
 1. **Build static binaries for `linux/amd64` in a folder outside the repository:**
-   Build with `-trimpath` and `-ldflags "-s -w"` into a staging folder outside the repository. This matches the `v1.0.0` build flags: the resulting `mc` binary has exactly the same size as in `v1.0.0` (5,132,440 bytes), while `coordinator`, `migrate`, and `worker` are 4 to 12 KB larger due to v1.1.0 changes.
+   Build with `-trimpath` and `-ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=${RELEASE_TAG}"` into a staging folder outside the repository. `-s -w` are the `v1.0.0` and `v1.1.0` build flags; the `-X` flag (new path since MOD-PATH; the old `.../Minicloud` path silently does nothing) pins the reported version to the tag even if `version.go` was not bumped. Binary sizes are not comparable with `v1.1.0`, which was built with go1.22.2.
    ```bash
-   RELEASE_TAG="v1.1.0"
+   RELEASE_TAG="v1.2.0"
    DIST_DIR="/tmp/minicloud-${RELEASE_TAG}-linux-amd64"
    rm -rf "${DIST_DIR}"
    mkdir -p "${DIST_DIR}"
 
-   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "${DIST_DIR}/coordinator" ./cmd/coordinator
-   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "${DIST_DIR}/worker" ./cmd/worker
-   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "${DIST_DIR}/mc" ./cmd/mc
-   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "${DIST_DIR}/migrate" ./cmd/migrate
+   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=${RELEASE_TAG}" -o "${DIST_DIR}/coordinator" ./cmd/coordinator
+   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=${RELEASE_TAG}" -o "${DIST_DIR}/worker" ./cmd/worker
+   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=${RELEASE_TAG}" -o "${DIST_DIR}/mc" ./cmd/mc
+   CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=${RELEASE_TAG}" -o "${DIST_DIR}/migrate" ./cmd/migrate
    cp README.md "${DIST_DIR}/"
    ```
 2. **Create release tarball outside the repository:**
@@ -81,7 +81,7 @@ This checklist documents the procedure for producing official MiniCloud releases
 2. **Inspect archive contents:**
    - Ensure the tarball unpacks into `minicloud-${RELEASE_TAG}-linux-amd64/` holding `README.md` and the four binaries (`coordinator`, `worker`, `mc`, `migrate`).
 3. **Verify binary behavior:**
-   - Binaries under `cmd/` do not provide a `-version` or `--version` flag.
+   - Binaries under `cmd/` do not provide a `-version` or `--version` flag. `go version -m <binary>` prints the Go version (must be `go1.27.4`); with `-trimpath` it does not record `-ldflags`. Only `worker` links `internal/version`: `strings worker | grep -cx "${RELEASE_TAG}"` must print `1`. `coordinator`, `mc` and `migrate` carry no version string. The `mod` line shows a pseudo-version (for example `v1.1.1-0.<date>-<commit>`) because the tag is created after the build (Step 5); it is not the reported version.
    - `mc help` or `mc --help` prints usage.
    - To verify worker runtime version reporting, register a test worker and check the `version` attribute in `GET /v1/workers`.
 
@@ -95,7 +95,7 @@ This checklist documents the procedure for producing official MiniCloud releases
    git push origin "${RELEASE_TAG}"
    ```
 2. **Prepare release notes outside the repository:**
-   - Copy `docs/release/v1.1.0-notes.md` to a temporary file outside the repository (e.g. `/tmp/release-notes-${RELEASE_TAG}.md`).
+   - Copy `docs/release/${RELEASE_TAG}-notes.md` to a temporary file outside the repository (e.g. `/tmp/release-notes-${RELEASE_TAG}.md`).
    - Append the final gate results from the owner's verification run to that temporary file.
    - Do not put gate numbers in the committed notes.
 3. **Publish GitHub release:**
