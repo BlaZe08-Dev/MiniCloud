@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/BlaZe08-Dev/MiniCloud/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/release-v1.1.0-8DA697?style=flat-square&labelColor=171b1a" alt="Release v1.1.0"/></a>
+  <a href="https://github.com/BlaZe08-Dev/MiniCloud/releases/tag/v1.2.0"><img src="https://img.shields.io/badge/release-v1.2.0-8DA697?style=flat-square&labelColor=171b1a" alt="Release v1.2.0"/></a>
   <img src="https://img.shields.io/badge/Go-1.27.4-71A8A0?style=flat-square&labelColor=171b1a" alt="Go 1.27.4"/>
   <img src="https://img.shields.io/badge/PostgreSQL-16-2F32FE?style=flat-square&labelColor=171b1a" alt="PostgreSQL 16"/>
   <img src="https://img.shields.io/badge/status-pre--production-EDA231?style=flat-square&labelColor=171b1a" alt="Pre-production"/>
@@ -33,12 +33,11 @@ MiniCloud is designed to explore, implement, and measure real distributed-system
 | Reliability | Per-attempt leases, bounded retries, recovery and cancellation |
 | Persistence | In-memory or PostgreSQL 16 storage |
 | Interfaces | mc CLI and HTTP API |
-| Current release | v1.1.0 · pre-production |
+| Current release | v1.2.0 · pre-production |
 
 ## Status
 
-- **Release:** v1.1.0 released (tag `v1.1.0`, 2026-11-20; commit `b55a1d8`). Still a learning-oriented, pre-production system.
-- **Prepared, not yet released:** v1.2.0 (task REL-3; the owner tags and publishes it after merge, REL-4 records the tag). It adds the node and capability model (V2-1, ADR-0022, opt-in node reporting), Go 1.27.4 and the module path `github.com/BlaZe08-Dev/MiniCloud`: [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.2.0-notes.md](docs/release/v1.2.0-notes.md). V2-0, V2-0b and V2-2 shipped in v1.1.0. Next: V2-3 (resource-aware policy) after its ADR. The post-V1 pack is the design and V2 is partly implemented: [docs/post-v1/README.md](docs/post-v1/README.md).
+- **Release:** v1.2.0 released (tag `v1.2.0`, 2026-12-01; commit `ab7c921`). Still a learning-oriented, pre-production system. It adds the node and capability model (V2-1, ADR-0022, opt-in node reporting), Go 1.27.4 and the module path `github.com/BlaZe08-Dev/MiniCloud`: [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.2.0-notes.md](docs/release/v1.2.0-notes.md). V2-0, V2-0b and V2-2 shipped in v1.1.0. Next: V2-3 (resource-aware policy) after its ADR. The post-V1 pack is the design and V2 is partly implemented: [docs/post-v1/README.md](docs/post-v1/README.md).
 - **Security Posture:** The HTTP API and worker endpoints currently lack authentication, authorization, and TLS (documented as accepted risk SEC-004 in [docs/security/findings.md](docs/security/findings.md)); network security is deferred to V3. The coordinator defaults to binding strictly on localhost (`127.0.0.1:8080`) and must not be exposed to untrusted networks.
 - **Living Status:** The authoritative implementation progress, active milestones, and verified test passes are tracked in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md).
 
@@ -243,6 +242,9 @@ All configuration is loaded from environment variables:
 | `MINICLOUD_COORDINATOR_URL` | `http://127.0.0.1:8080` | Worker, CLI (`mc`) | `internal/config/config.go`, `cmd/mc/main.go` | Base URL of the coordinator service |
 | `MINICLOUD_WORKER_ID` | `""` (auto-generated) | Worker | `internal/config/config.go`, `cmd/worker/main.go` | Identifier for the worker (defaults to `worker_<hostname>_<pid>`) |
 | `MINICLOUD_WORKER_SLOTS` | `4` | Worker | `internal/config/config.go` | Maximum attempts the worker executes concurrently, 1 to 1024 (ADR-0019; before V2-0 the worker ran one at a time). Both policies use up to this many (under `round_robin` since V2-0b, ADR-0020). `1` reproduces the serial V1 behaviour and is the operator rollback for V2-0b |
+| `MINICLOUD_NODE_REPORTING_ENABLED` | `false` | Worker | `internal/config/config.go` | Opt-in node reporting (ADR-0022). Unset or empty means `false`; `true` or `false` in any case is accepted; anything else stops the worker at startup (`getStrictBoolEnv`) |
+| `MINICLOUD_NODE_STATE_DIR` | `""` (`~/.minicloud`) | Worker | `internal/config/config.go`, `internal/platform/nodeid.go` | Directory holding the node ID (`node_id`). Must be absolute and mode `0700` (worker refuses group or other access and stops); ignored with a warning when reporting is off |
+| `MINICLOUD_NODE_MAX_COUNT` | `10000` | Coordinator | `internal/config/config.go`, `internal/coordinator/nodes.go` | Soft ceiling on registered nodes (audit A-04; placeholder, not measured; must be a positive integer). New node IDs at the ceiling receive HTTP 429 `NODE_LIMIT_REACHED` without `Retry-After`; existing nodes still register and report telemetry (`TestAPI_RegisterNode_NodeLimitReached`) |
 | `MINICLOUD_NODE_TELEMETRY_INTERVAL` | `10s` | Coordinator (ignored by the worker, one info line) | `internal/config/config.go` | Telemetry interval assigned to every node, 1s..5m (ADR-0022 Section 18) |
 | `MINICLOUD_NODE_HARDWARE_MAX_CHANGES` | `3` | Coordinator | `internal/config/config.go` | Changed hardware versions per node per window, 1..9 (ADR-0022 Section 18) |
 | `MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW` | `60m` | Coordinator | `internal/config/config.go` | Rolling window for the hardware change limit, 1m..24h; `MINICLOUD_NODE_HARDWARE_MIN_INTERVAL` is removed and refuses startup |

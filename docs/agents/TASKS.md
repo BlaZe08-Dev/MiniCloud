@@ -22,20 +22,18 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| REL-3 | Prepare release v1.2.0 (version, changelog, notes, rollback proof, stale docs) | Claude Code | Gemini | agent/claude/REL-3 | in progress (owner-approved 2026-11-30) |
+| REL-4 | Record the v1.2.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-4 | in progress (owner-approved 2026-11-30) |
 
-### REL-3 — Prepare release v1.2.0
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/REL-3`. Status: in progress (owner-approved 2026-11-30).
-- Goal: `internal/version` at `v1.2.0`; `CHANGELOG.md` `[1.2.0]`; `docs/release/v1.2.0-notes.md` for v1.1.0 users with a rollback section limited to what was executed (v1.1.0 coordinator and worker on a schema 8 database); stale docs from the GO-127 and NODE-HARDEN audits; release checklist dry run (no tag, no release). The owner tags and publishes after merge.
-- Owned files: `internal/version/version.go` (+test), `CHANGELOG.md`, `docs/release/v1.2.0-notes.md` (new), `docs/release/RELEASE_CHECKLIST.md`, `docs/roadmap.md`, `docs/benchmarks/README.md`, `docs/schema.md`, `docs/post-v1/CURRENT_BASELINE.md`, `scripts/check-go-version.sh` (comment), `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (Status section), `docs/agents/TASKS.md`, `AGENTS.md` (sections 7 and 8, [Proposed]), `reports/claude/REL-3.md`.
-
-### Planned
-- REL-4 (Gemini): records the `v1.2.0` tag, release page and final gate counts after the owner publishes the release (checklist step 6).
+### REL-4 — Record the v1.2.0 release (docs only)
+- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/REL-4`. Status: in progress (owner-approved 2026-11-30).
+- Goal: record the `v1.2.0` tag (`ab7c921`, 2026-12-01), release page, assets, owner and branch gate counts, add the three missing node settings rows to `README.md`, fix raw U+2028/U+2029 escapes in `docs/release/v1.2.0-notes.md`, and move REL-3 to Done.
+- Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (badge, table row, Status section, Settings table), `docs/roadmap.md` (line 6), `docs/release/v1.2.0-notes.md` (line 40), `docs/agents/TASKS.md`, `reports/gemini/REL-4.md`.
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| REL-3 | Prepare release v1.2.0 (version, changelog, notes, rollback proof, stale docs) | merge commit 1f32a25, audit merge commit ab7c921; released as v1.2.0 (tag on ab7c921, 2026-12-01) |
 | NODE-HARDEN | Coordinator-assigned telemetry interval, hardware change window, display_name rule (OD-23) | merge commit 35a1439, audit merge commit c3ffd72 |
 | GO-127 | Move to Go 1.27.4, update dependencies, make API JSON escaping explicit | merge commit 0510405, audit merge commit 67aaf49 |
 | P0-01 | Two-agent workflow files | PR #16, merge commit a9453fc |
@@ -110,7 +108,12 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line).
+
+### REL-3 — Prepare release v1.2.0
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/REL-3`. Status: done: merge commit 1f32a25, audit merge commit ab7c921; released as v1.2.0 (tag on ab7c921, 2026-12-01).
+- Goal: `internal/version` at `v1.2.0`; `CHANGELOG.md` `[1.2.0]`; `docs/release/v1.2.0-notes.md` for v1.1.0 users with a rollback section limited to what was executed (v1.1.0 coordinator and worker on a schema 8 database); stale docs from the GO-127 and NODE-HARDEN audits; release checklist dry run (no tag, no release). The owner tags and publishes after merge.
+- Owned files: `internal/version/version.go` (+test), `CHANGELOG.md`, `docs/release/v1.2.0-notes.md` (new), `docs/release/RELEASE_CHECKLIST.md`, `docs/roadmap.md`, `docs/benchmarks/README.md`, `docs/schema.md`, `docs/post-v1/CURRENT_BASELINE.md`, `scripts/check-go-version.sh` (comment), `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (Status section), `docs/agents/TASKS.md`, `AGENTS.md` (sections 7 and 8, [Proposed]), `reports/claude/REL-3.md`.
 
 ### NODE-HARDEN — Coordinator-assigned telemetry interval, hardware change window, display_name rule
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/NODE-HARDEN`. Status: done (merge commit 35a1439, audit merge commit c3ffd72).
