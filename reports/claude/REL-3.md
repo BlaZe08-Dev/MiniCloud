@@ -267,3 +267,20 @@ I ran `git grep` for `1.22`, `BlaZe08-Dev/Minicloud` and `MIN_INTERVAL`, excludi
   - "the `-X` path works": executed through the worker string and `GET /v1/workers`.
 - **Attacks:** none new. This task changes docs and one version string.
 - **Findings:** none.
+
+## Fix round 1
+Owner decisions 2026-12-01 17:42 plus the REL-3 audit (`agent/gemini/REL-3-audit`, 2854aa7: approve, no findings). Docs only; no tag, no push of a tag.
+
+What changed:
+1. `AGENTS.md` section 7 step 3: auditor branch is `agent/<auditor>/<task-id>-audit` (was `-review`). [Proposed]: takes effect when the owner merges.
+2. `AGENTS.md` section 7 step 4 and the report-file rule: builder fix rounds are an appended "Fix round N" section in `reports/<builder>/<TASK-ID>.md`. Suffix sentence now: `-audit`, `-recheck`. No other rule changed. [Proposed]
+3. `docs/release/v1.2.0-notes.md`: the "(inferred; ...)" parenthetical is replaced by the executed statement from the audit. Nothing else in the notes changed.
+
+The "Not verified / gaps" bullet above about `stale: true` being inferred is now superseded by item 3 (the audit executed it).
+
+Verify (executed):
+- `make test-docs`: rc 0.
+- `make gate`: GATE PASSED; PASS/SKIP/FAIL = 599/142/0 (599 top-level PASS lines in `.gate.log`; 142 skipped as the gate prints).
+- `git diff 903538d --stat` (before this report): `AGENTS.md` and `docs/release/v1.2.0-notes.md` only; with this report, only the three allowed files.
+- `git grep -n -E '\-review\b|roundN' AGENTS.md`: no output, no remaining contradicting rule text.
+
