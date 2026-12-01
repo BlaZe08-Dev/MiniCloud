@@ -6,4 +6,4 @@ package version
 //	go build -ldflags "-X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=<tag>" ./...
 //
 // The value must equal the release tag.
-var Version = "v1.1.0"
+var Version = "v1.2.0"
