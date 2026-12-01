@@ -227,11 +227,11 @@ throwaway worktree, show the test fails, restore, show it passes.
    `reports/<builder>/<TASK-ID>.md`, commits it alone, pushes, stops.
 3. **Audit**: the Auditor checks out the Builder's branch read-only, reviews the diff
    against the spec and design doc, tries to break it, writes
-   `reports/<auditor>/<TASK-ID>-audit.md` on `agent/<auditor>/<task-id>-review`. It may add
+   `reports/<auditor>/<TASK-ID>-audit.md` on `agent/<auditor>/<task-id>-audit`. It may add
    tests there (based on the Builder's branch) but never changes production code.
 4. **Fix**: the Builder fixes each finding with its own commit, cherry-picks the
-   Auditor's accepted tests onto its branch, writes a follow-up report
-   (`reports/<builder>/<TASK-ID>-roundN.md`, never overwriting). Repeat 3–4 until no
+   Auditor's accepted tests onto its branch, appends a
+   "Fix round N" section to its report `reports/<builder>/<TASK-ID>.md`. Repeat 3–4 until no
    blocker or major finding is open.
 5. **Merge**: the owner runs the gates in `~/MiniCloud` and merges the Builder's branch
    (which already carries the accepted tests). `docs/PROJECT_STATE.md` and
@@ -285,7 +285,7 @@ Every agent, before its final chat message, writes its final report to a NEW fil
 the exact final message; commit it alone (`docs(report): ...`), push, then send
 the final message; never overwrite an existing report; plain relative paths, no
 `file://` links; if a gate fails because of the new directory remove the file
-and say so. Follow-up reports use the suffixes `-review`, `-roundN`, `-recheck`.
+and say so. Follow-up reports use the suffixes `-audit`, `-recheck`; builder fix rounds are appended to the builder's report as "Fix round N".
 
 ## 9. Per-worktree test database
 
