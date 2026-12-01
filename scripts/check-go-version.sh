@@ -3,7 +3,7 @@
 set -u
 cd "$(dirname "$0")/.."
 
-# shortcut: exact match only; a go.mod line "go 1.22" would not match go1.22.2, upgrade if go.mod drops the patch.
+# shortcut: exact match only; a go.mod line "go 1.27" would not match go1.27.4, upgrade if go.mod drops the patch.
 want="go$(awk '$1 == "go" { print $2; exit }' go.mod)"
 if [ "$want" = "go" ]; then echo "GO VERSION CHECK: no 'go' line in go.mod" >&2; exit 1; fi
 

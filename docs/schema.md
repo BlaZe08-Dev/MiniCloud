@@ -472,7 +472,7 @@ The sweeper opens an outage grace window of MINICLOUD_OUTAGE_GRACE_WINDOW (30 s)
 
 ## 6. Migration `000006_worker_executes_concurrently.sql` (V2-0b)
 
-*Status: on branch `agent/claude/V2-0b`, [ADR-0020](adr/0020-round-robin-real-slots.md) Section 2.6.*
+*Status: merged (PR #63, #64), released in `v1.1.0`; [ADR-0020](adr/0020-round-robin-real-slots.md) Section 2.6.*
 
 ```sql
 ALTER TABLE workers
@@ -491,3 +491,12 @@ Tables as the migration builds them ([ADR-0022](adr/0022-node-capability-model.m
 - **`workers.node_id`**: nullable `TEXT`, no default; foreign key `fk_workers_node` to `nodes(id) ON DELETE RESTRICT` (added `NOT VALID`, then validated); partial index `idx_workers_node ON workers (node_id) WHERE node_id IS NOT NULL`. `node_id` is rewritten by every worker registration and is not an accounting key. The `worker_capacity` view does not select it.
 
 Reads (`GetNode`, `ListNodes`) run in one read-only `REPEATABLE READ` transaction. `ListNodes` selects the page of node IDs first (`id > $1 ORDER BY id LIMIT $2`) and loads hardware, telemetry and worker IDs only for those IDs. Writes: registration takes the node row `FOR NO KEY UPDATE`; telemetry takes it `FOR KEY SHARE`. The lock order of the existing tables is unchanged.
+
+## 8. Migration `000008_node_telemetry_interval.sql` (NODE-HARDEN)
+
+*Status: merged (`35a1439`); [ADR-0022](adr/0022-node-capability-model.md) Section 18 [Proposed], OD-23. Forward-only; rollback is code-only and the columns stay (verified with a v1.1.0 coordinator and worker on a schema 8 database, REL-3).*
+
+- **`nodes.telemetry_interval_ms`**: `INTEGER NOT NULL DEFAULT 10000`, the interval last assigned to the node; `chk_nodes_telemetry_interval`: `BETWEEN 1000 AND 300000` (1 s to 5 min, added `NOT VALID`, then validated). The constant default adds the column without rewriting rows.
+- **`node_telemetry.expires_at`**: `TIMESTAMPTZ NOT NULL`, `received_at + 3 x` the interval the node was following when it sent the report (computed by the repository from the interval stored before the reply). Added nullable, existing rows backfilled from `nodes.telemetry_interval_ms` (10 s for every existing node, so `received_at + 30 s`), then set `NOT NULL`; `chk_node_telemetry_expiry`: `expires_at > received_at` (added `NOT VALID`, then validated).
+
+`stale` in `GET /v1/nodes/{id}` is `clock_timestamp() >= expires_at` (PostgreSQL) and is not stored. Tests: `TestMigrator_Migration000008_FreshSchema`, `TestMigrator_Migration000008_UpgradeFrom000007_WithExistingRows`. The next free migration number is `000009`.

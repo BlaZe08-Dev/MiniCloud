@@ -11,8 +11,8 @@
 - Release: `v1.0.0`, published 2026-11-15
 - Release notes identify the V1 code baseline as `d7a397c` and state that code was unchanged after that baseline; subsequent main changes include documentation/audit-report archival.
 - Module: `github.com/BlaZe08-Dev/MiniCloud` (renamed from `github.com/BlaZe08-Dev/Minicloud` by MOD-PATH)
-- Go version declared in `go.mod`: `1.22.2`
-- Direct external dependency: `github.com/jackc/pgx/v5 v5.7.1`
+- Go version declared in `go.mod`: the baseline was `go1.22.2`; `main` is on `go1.27.4` since GO-127
+- Direct external dependency: `github.com/jackc/pgx/v5`, `v5.7.1` at the baseline; `v5.13.0` since GO-127
 
 ## V1 release scope confirmed by repository and release notes
 
