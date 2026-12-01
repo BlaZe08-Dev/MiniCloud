@@ -141,6 +141,8 @@ Returns the complete attempt history for a job.
 }
 ```
 
+Every attempt object has exactly these fields: `id`, `job_id`, `attempt_no`, `worker_id`, `state`, `started_at`, `lease_expires_at`, `exit_code`, `output`, plus `finished_at`, `error` and `error_class` when set (`omitempty`). Lease material is never returned: neither `lease_token_hash` nor `lease_token` appears in any attempt response (OD-28, ADR-0014 amendment). The raw lease token goes only to the claiming worker in the poll reply.
+
 On failed, lost, or timed-out attempts, the attempt object also exposes `error_class` (`"PERMANENT"`, `"TRANSIENT"`, `"UNKNOWN"`, or `"LEASE_EXPIRED"`). For successful attempts (`exit_code == 0`), `error_class` is omitted (`omitempty`).
 
 ---

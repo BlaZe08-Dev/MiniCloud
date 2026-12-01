@@ -106,7 +106,7 @@ Assignment tests that exist, by property (names verified in the repository on ma
 | **Unknown fields tolerated** | Unknown JSON fields across all seven decode paths, before/after compatibility (C3, OD-27). | Tolerated per v1 decoding semantics. | **Planned, not authorized** |
 | **Case-insensitive field matching preserved** | Case-insensitive JSON field matching across all seven decode paths, before/after compatibility (C3, OD-27). | Preserved per v1 decoding semantics. | **Planned, not authorized** |
 | **413 for oversized bodies preserved** | Oversized request bodies across all seven decode paths, before/after compatibility (C3, OD-27). | Existing oversized-body limit behaviour preserved. | **Planned, not authorized** |
-| **Attempt response redaction** | Attempt listing and attempt endpoints inspected for `lease_token_hash` and raw `lease_token` (C1, OD-28). | Neither `lease_token_hash` nor raw `lease_token` is returned by any attempt endpoint. | **Planned, not authorized** |
+| **Attempt response redaction** | Attempt listing and attempt endpoints inspected for `lease_token_hash` and raw `lease_token` (C1, OD-28). | Neither `lease_token_hash` nor raw `lease_token` is returned by any attempt endpoint. | **Executed** (C1): `TestAPI_AttemptEndpoints_NeverReturnLeaseMaterial` (`internal/api/attempt_redaction_test.go`, in-memory) and `TestPostgresAttemptEndpoints_NeverReturnLeaseMaterial` (`tests/integration/attempt_redaction_pg_test.go`, PostgreSQL); mutation proof in `reports/claude/C1.md`. |
 
 ---
 
