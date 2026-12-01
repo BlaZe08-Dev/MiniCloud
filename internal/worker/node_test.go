@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -92,11 +93,20 @@ func (p *ntProbe) Telemetry(context.Context) (domain.NodeTelemetry, error) {
 	return domain.NodeTelemetry{CPULoad1mMilli: &l, MemoryAvailableBytes: &m}, nil
 }
 
+// dropTime removes the top-level "time" attribute so a nanosecond timestamp cannot contain a
+// secret digit string and fail the scan; every other byte is still scanned.
+func dropTime(groups []string, a slog.Attr) slog.Attr {
+	if len(groups) == 0 && a.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+	return a
+}
+
 func ntLogs(t *testing.T) *syncBuffer {
 	t.Helper()
 	buf := &syncBuffer{}
 	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: dropTime})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	return buf
 }
@@ -940,10 +950,18 @@ func TestWorker_NodeLogsCarryNoValues(t *testing.T) {
 		forbidden = append(forbidden, ntField(t, b, "session_id").(string))
 	}
 	for _, f := range forbidden {
-		if strings.Contains(logs, f) {
+		if containsSecret(logs, f) {
 			t.Fatalf("logs contain %q:\n%s", f, logs)
 		}
 	}
+}
+
+// containsSecret reports whether f occurs in hay; an all-digit f matches only as a whole number.
+func containsSecret(hay, f string) bool {
+	if regexp.MustCompile(`^\d+$`).MatchString(f) {
+		return regexp.MustCompile(`\b` + f + `\b`).MatchString(hay)
+	}
+	return strings.Contains(hay, f)
 }
 
 func TestWorker_NodePanicIsRecovered(t *testing.T) {

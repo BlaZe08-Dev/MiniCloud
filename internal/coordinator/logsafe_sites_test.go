@@ -61,7 +61,7 @@ func captureJSONLogs(t *testing.T) *lockedBuffer {
 	t.Helper()
 	buf := &lockedBuffer{}
 	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, nil)))
+	slog.SetDefault(slog.New(slog.NewJSONHandler(buf, &slog.HandlerOptions{ReplaceAttr: dropTime})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	return buf
 }
@@ -151,4 +151,13 @@ func TestLogSafe_LeaseSweeperTickFailed_LogsClassOnly(t *testing.T) {
 	cancel()
 	<-done
 	requireClassOnly(t, logs.String(), "lease sweeper tick failed")
+}
+
+// dropTime removes the top-level "time" attribute so a nanosecond timestamp cannot contain a
+// secret digit string (e.g. port 6543) and fail the scan; every other byte is still scanned.
+func dropTime(groups []string, a slog.Attr) slog.Attr {
+	if len(groups) == 0 && a.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+	return a
 }
