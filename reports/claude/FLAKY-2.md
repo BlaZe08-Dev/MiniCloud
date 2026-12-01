@@ -32,3 +32,32 @@ Base: origin/main `e496ad7`. Branch `agent/claude/FLAKY-2`. Test-only change.
 inside the random job ID `job_400_d851caa47217`. Same class of flake (short digit string vs random hex). It is not an
 owned file, so I stopped. In that run coordinator and logsafe were ok. Suggested fix: a follow-up task using a secret
 that cannot occur in random hex IDs, or a boundary-aware match.
+
+## Fix round 1
+
+**Decided**
+- `internal/api/nodes_test.go`: `containsSecret` helper; all-digit entries (`17179869184`, `9126805504`, `851`) match only as a whole number (`\b..\b`), non-numeric entries keep `strings.Contains`. Applied to summary, `/v1/workers` and job-event scans. Fixture value 851 unchanged.
+- `internal/worker/node_test.go`: `ntLogs` now uses `dropTime` (Level Debug kept) and the forbidden scan uses the same `containsSecret`.
+- Which worker change is needed: `dropTime` is the needed one. Those logs carry a nanosecond time and no random IDs (fixed worker `w1`, fake clock), so the chance match is `424242`/`424243`/`7777777` inside the fractional seconds; a trailing-zero-trimmed fraction can still end on those digits, so `\b` alone does not fully exclude it. The whole-number match is belt-and-braces. I did not show the worker test failing before the change (not reproduced).
+
+**Proposed**
+- Any new "must not contain" list with a short numeric needle should go through a whole-number match and a time-free handler.
+
+**Sweep** (negative checks, needle all digits <= 6 or 1-4 hex-like chars)
+| Location | Verdict |
+|---|---|
+| internal/api/nodes_test.go (sensitive list, `851`) | exposed, fixed |
+| internal/worker/node_test.go:948 (`424242`, `424243`, `7777777`) | exposed, fixed |
+| internal/coordinator/logsafe_sites_test.go:26 (`6543`) | fixed in round 0 |
+| tests/integration/postgres_wiring_test.go:450 (`5433`) | not exposed: body is a fixed 503 error envelope, no timestamp or random ID |
+| tests/abuse/abuse_test.go `leakNeedles` | not exposed: non-hex words/paths; extra secrets are tokens/passwords or `cpu-a`/`cpu-b` |
+| internal/api/api_test.go:628 (`408`) | not a negative secret check (positive pass condition on a raw HTTP head, no IDs) |
+| internal/storage/postgres/migrator_test.go (`23505`, `23514`, `22001`) | not exposed: positive `||` checks on SQLSTATE in error text |
+
+**Verify**
+1. Before: `-race -count=500` on `TestAPI_ListNodes_SummaryOmitsSensitiveFields`: 2 failures. After `-count=2000`: `ok  github.com/BlaZe08-Dev/MiniCloud/internal/api  11.138s`.
+2. Positive control: appended `{"cpu_load_1m_milli":851,"x":1}` to the marshalled job events: `--- FAIL ... job events contain "851"`. Reverted.
+3. `go test -race -count=200 -run TestWorker_Node ./internal/worker`: `ok  ... 39.821s`.
+4. Run twice, `-race -count=20 ./internal/coordinator ./internal/api ./internal/logsafe ./internal/worker`: both runs all `ok` (coordinator 48.490s/51.281s, api 71.035s/71.664s, logsafe 7.957s/7.954s, worker 247.415s/247.777s).
+5. `make gate`: `PASS 599 SKIP 142 FAIL 0`.
+6. `git diff --stat origin/main`: api/logsafe_sites_test.go, api/nodes_test.go, coordinator/logsafe_sites_test.go, logsafe/logsafe_test.go, worker/node_test.go, reports/claude/FLAKY-2.md (all owned).
