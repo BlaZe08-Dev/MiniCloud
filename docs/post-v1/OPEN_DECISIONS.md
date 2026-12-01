@@ -46,7 +46,7 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 | OD-20 | Workers per node | How many worker processes one node runs, and whether one agent process hosts several worker identities. | V3-3 |
 | OD-21 | Placement score function and tie-break (proposed filter-and-score, [`NODE_CAPABILITIES.md`](NODE_CAPABILITIES.md)) | Options if known: weighted free capacity and measured speed; speed-only; capacity-only. Tie-break is proposed as ADR-0017 round-robin order. Not answered. Owner: owner. | V2-3 |
 | OD-22 | Smoothing parameters, hysteresis thresholds and N for median-of-N benchmarks | To be set from V2-2 measurements, not guessed. Options: exponential moving average factor and band widths. Not answered. Owner: owner. | V2-3 (after V2-2) |
-| OD-23 | Time-to-live values for capability and telemetry records | No options yet; derive from the measured heartbeat and sample interval. Not answered. Owner: owner. | V2-1 (telemetry) / V2-3 |
+| OD-23 | Time-to-live values for capability and telemetry records | Answered 2026-11-30 (ADR-0022 Section 18): coordinator-assigned interval, default 10 s, 1 s to 5 min, stale after 3 intervals. Owner: owner. | V2-1 (telemetry) / V2-3 |
 | OD-24 | Job constraint field names and syntax (additive `/v1`) | Options: structured optional fields on job submit; label selectors. Must be additive (ADR-0004). Not answered. Owner: owner. | V2-3 |
 | OD-25 | First non-Linux target, and when it is built and tested | Options: Linux arm64, macOS, Windows. Needs its own build, tests and approved task. Not answered. Owner: owner. | V3-3 |
 | OD-26 | Recovery objectives (RPO, RTO) for PostgreSQL state | No options proposed; the owner sets the values. Not answered. Owner: owner. | V3-5 (C8) |
