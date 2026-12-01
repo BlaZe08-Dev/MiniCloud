@@ -269,10 +269,39 @@ func (h *Handler) HandleListAttempts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	views := make([]AttemptResponse, 0, len(attempts))
+	for _, a := range attempts {
+		views = append(views, newAttemptResponse(a))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"job_id":   jobID,
-		"attempts": attempts,
+		"attempts": views,
 	})
+}
+
+// AttemptResponse is the public /v1 view of an attempt (OD-28). It has no lease fields:
+// lease_token_hash is storage-only and lease_token goes only to the claiming worker (ADR-0014).
+type AttemptResponse struct {
+	ID             string              `json:"id"`
+	JobID          string              `json:"job_id"`
+	AttemptNo      int                 `json:"attempt_no"`
+	WorkerID       string              `json:"worker_id"`
+	State          domain.AttemptState `json:"state"`
+	StartedAt      time.Time           `json:"started_at"`
+	FinishedAt     *time.Time          `json:"finished_at,omitempty"`
+	LeaseExpiresAt *time.Time          `json:"lease_expires_at,omitempty"`
+	ErrorClass     domain.ErrorClass   `json:"error_class,omitempty"`
+	ExitCode       int                 `json:"exit_code"`
+	Output         string              `json:"output"`
+	Error          string              `json:"error,omitempty"`
+}
+
+func newAttemptResponse(a *domain.Attempt) AttemptResponse {
+	return AttemptResponse{
+		ID: a.ID, JobID: a.JobID, AttemptNo: a.AttemptNo, WorkerID: a.WorkerID, State: a.State,
+		StartedAt: a.StartedAt, FinishedAt: a.FinishedAt, LeaseExpiresAt: a.LeaseExpiresAt,
+		ErrorClass: a.ErrorClass, ExitCode: a.ExitCode, Output: a.Output, Error: a.Error,
+	}
 }
 
 func (h *Handler) HandleCancelJob(w http.ResponseWriter, r *http.Request) {
