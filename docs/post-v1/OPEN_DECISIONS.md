@@ -10,7 +10,10 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 |---|---|
 | V2-1 | OD-08 telemetry libraries and platform support (Linux first is acceptable), OD-09 reservation model (node-level resources, worker-level slots), OD-19 node identity before V3 authentication, OD-23 time-to-live values (telemetry part) |
 | V2-3 | OD-21 score function and tie-break, OD-22 smoothing and hysteresis parameters (after V2-2), OD-23 time-to-live values, OD-24 job constraint fields |
+| V2-2b / C5 | OD-29 target scale and contention threshold |
+| V2 security gate | OD-27 request JSON strictness, OD-28 attempt response redaction |
 | V3-2 / V3-3 | OD-06 node and API authentication, OD-07 Node Agent deployment model, OD-20 workers per node and agent-process model, OD-13 sandbox (D2 covers the owner-only case), OD-25 first non-Linux target |
+| V3-5 | OD-26 recovery objectives (RPO, RTO) |
 | V4-0 / V4-1 | OD-10 workflow-to-job mapping, OD-11 artifact store, OD-12 workspace isolation |
 | V4-2 | OD-04 first provider, OD-05 verified CLI versions and invocation modes, OD-14 approval policy |
 | V4-4 | OD-02 planner model location, OD-03 planner credential ownership |
@@ -43,10 +46,14 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 | OD-20 | Workers per node | How many worker processes one node runs, and whether one agent process hosts several worker identities. | V3-3 |
 | OD-21 | Placement score function and tie-break (proposed filter-and-score, [`NODE_CAPABILITIES.md`](NODE_CAPABILITIES.md)) | Options if known: weighted free capacity and measured speed; speed-only; capacity-only. Tie-break is proposed as ADR-0017 round-robin order. Not answered. Owner: owner. | V2-3 |
 | OD-22 | Smoothing parameters, hysteresis thresholds and N for median-of-N benchmarks | To be set from V2-2 measurements, not guessed. Options: exponential moving average factor and band widths. Not answered. Owner: owner. | V2-3 (after V2-2) |
-| OD-23 | Time-to-live values for capability and telemetry records | No options yet; derive from the measured heartbeat and sample interval. Not answered. Owner: owner. | V2-1 (telemetry) / V2-3 |
+| OD-23 | Time-to-live values for capability and telemetry records | Answered 2026-11-30 (ADR-0022 Section 18): coordinator-assigned interval, default 10 s, 1 s to 5 min, stale after 3 intervals. Owner: owner. | V2-1 (telemetry) / V2-3 |
 | OD-24 | Job constraint field names and syntax (additive `/v1`) | Options: structured optional fields on job submit; label selectors. Must be additive (ADR-0004). Not answered. Owner: owner. | V2-3 |
 | OD-25 | First non-Linux target, and when it is built and tested | Options: Linux arm64, macOS, Windows. Needs its own build, tests and approved task. Not answered. Owner: owner. | V3-3 |
+| OD-26 | Recovery objectives (RPO, RTO) for PostgreSQL state | No options proposed; the owner sets the values. Not answered. Owner: owner. | V3-5 (C8) |
+| OD-27 | Request JSON strictness | Answered 2026-12-01: reject trailing values and duplicate keys, tolerate unknown fields, keep other v1 semantics. Implementation gated on the executed go1.27.4 probe across seven decode paths with before/after compatibility tests. Owner: owner. | V2 security gate (C3) |
+| OD-28 | Remove `lease_token_hash` from public `/v1` attempt responses | Answered 2026-12-01: yes, through an API response type, with tests proving neither the hash nor the raw lease token is exposed. Owner: owner. | V2 security gate (C1) |
+| OD-29 | Target scale for V2 measurements (nodes, workers, jobs per second) and the contention threshold for C5 | Not answered. Owner: owner. | C5 |
 
 ## Approval rule
 
-A recommendation in this table is not an implementation decision. Record the owner's answer in a numbered ADR amendment or a new ADR before changing code.
+A recommendation in this table is not an implementation decision. Record the owner's answer in a numbered ADR amendment or a new ADR before changing code. OD-27 and OD-28 are recorded here as owner answers; each implementing task records them in an ADR amendment before changing code, as this rule requires.
