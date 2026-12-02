@@ -274,17 +274,24 @@ func TestAbuse_WorkerResult_RejectedResultBecomesFailedJob(t *testing.T) {
 	})
 }
 
-// TestAbuse_WorkerResult_InvalidUTF8ViaBuiltinEcho is case 2 with the built-in echo, which CAN return
-// invalid UTF-8: json.Valid accepts raw non-UTF-8 bytes inside a string, and for a payload that is
-// not an object echo returns the payload text as is. A raw NUL byte cannot get there (json.Valid
-// rejects control characters), so the NUL case needs a test task (TestAbuse_WorkerResult_NULByteInOutput).
-// Required: the job ends SUCCEEDED and the stored output holds U+FFFD instead of the raw bytes.
+// TestAbuse_WorkerResult_InvalidUTF8ViaBuiltinEcho was case 2 with the built-in echo: a payload
+// holding raw invalid UTF-8 was accepted and echo returned it as is. Since C3b (owner decision
+// 2026-12-03, SEC-071) POST /v1/jobs rejects invalid UTF-8 anywhere in the body, so that route into a
+// worker is closed: the submit is 400 MALFORMED_JSON and no job is queued. Output replacement itself
+// stays covered by TestAbuse_WorkerResult_InvalidUTF8InOutput, which uses a test task.
 func TestAbuse_WorkerResult_InvalidUTF8ViaBuiltinEcho(t *testing.T) {
 	sectest.EachBackend(t, func(t *testing.T, kind string) {
-		r, job, elapsed := runOversizeJob(t, kind, nil, "\"a\xffb\"")
-		requireClean(t, kind, r, job, elapsed, domain.StateSucceeded)
-		if out := r.Attempts(job)[0].Output; out != "\"a�b\"" {
-			t.Errorf("[%s] stored output %q, want %q", kind, out, "\"a�b\"")
+		r := sectest.NewRig(t, kind, sectest.Options{Lease: 30 * time.Second})
+		resp := r.Do("POST", "/v1/jobs", "{\"task_type\":\"echo\",\"payload\":\"a\xffb\",\"max_attempts\":3}")
+		if resp.Status != http.StatusBadRequest || resp.ErrCode() != "MALFORMED_JSON" {
+			t.Fatalf("[%s] submit with invalid UTF-8: %s, want 400 MALFORMED_JSON", kind, resp)
+		}
+		if n := queued(t, r); n != 0 {
+			t.Fatalf("[%s] %d queued jobs after the rejected submit, want 0", kind, n)
+		}
+		r.SubmitTask("echo", `"ab"`, 3) // positive control: the same body without the bad byte is accepted
+		if n := queued(t, r); n != 1 {
+			t.Fatalf("[%s] %d queued jobs after a valid submit, want 1", kind, n)
 		}
 	})
 }
