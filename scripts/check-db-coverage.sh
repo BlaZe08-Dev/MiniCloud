@@ -91,7 +91,7 @@ BEGIN {
 END {
   for (i = 1; i <= nu; i++) print "  unknown database skip message (add it to scripts/check-db-coverage.sh): " unknown[i]
   for (i = 1; i <= nb; i++) print bad[i]
-  if (nu + nb > 0) { print "DB COVERAGE FAILED: " total " database skips, " nb " not in exactly one target (Makefile Coverage rule, docs/testing-postgres.md)"; exit 1 }
+  if (nu + nb > 0) { print "DB COVERAGE FAILED: " total " database skips, " nb+0 " not in exactly one target, " nu+0 " unknown skip messages (Makefile Coverage rule, docs/testing-postgres.md)"; exit 1 }
   if (total == 0) { print "DB COVERAGE FAILED: no database skips found in the log"; exit 1 }
   print "DB COVERAGE OK: " total " database skips, each in exactly one target"
 }' "$LOG"
