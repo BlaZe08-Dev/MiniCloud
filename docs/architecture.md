@@ -35,11 +35,12 @@ Each component has strictly defined responsibilities and explicit negative const
 minicloud/
 ├── cmd/
 │   ├── coordinator/        # Coordinator daemon entry point
-│   ├── worker/             # Worker process entry point
 │   ├── mc/                 # Operator/Developer CLI
-│   └── migrate/            # Migration CLI entry point
+│   ├── mcbench/            # Benchmark generator CLI (V2-2)
+│   ├── migrate/            # Migration CLI entry point
+│   └── worker/             # Worker process entry point
 ├── internal/
-│   ├── domain/             # Core entities (Job, Attempt, Worker), states, transition rules (no external deps)
+│   ├── domain/             # Core entities (Job, Attempt, Worker, Node), states, transition rules (no external deps)
 │   ├── storage/            # Repository interface, in-memory implementation & postgres package (migrations/migrator)
 │   ├── queue/              # Dispatch transport interface & in-memory queue (Redis Streams in V2)
 │   ├── executor/           # Task interface, allowlist registry (echo, sleep, sha256_loop), resource limits
@@ -48,10 +49,16 @@ minicloud/
 │   ├── api/                # net/http server, routes, request validation, structured error responses
 │   ├── worker/             # Worker agent client loop: register, heartbeat, poll/claim, execute, report
 │   ├── logsafe/            # Fixed error classes for log lines (no raw database or network error text)
+│   ├── platform/           # Platform probes and host capability detection
+│   ├── version/            # Build and release version metadata
 │   └── config/             # Environment variable parsing and startup validation
 ├── tests/
+│   ├── abuse/              # Abuse and input-hardening tests
 │   ├── architecture/       # Package boundary and dependency invariant tests
-│   └── integration/        # End-to-end integration tests with multiple processes
+│   ├── docs/               # Documentation citation and consistency checker
+│   ├── faultinject/        # Fault-injection tests
+│   ├── integration/        # End-to-end integration tests with multiple processes
+│   └── review/             # Review probe tests
 └── docs/                   # Architecture, state machine, protocol, ADRs
 ```
 
@@ -164,7 +171,7 @@ sequenceDiagram
 - **`round_robin` (default since P4-17):** the coordinator assignment loop (`internal/coordinator/assignment*.go`) calls the repository assignment pass (`storage.AssignmentRepository`; PostgreSQL in `internal/storage/postgres/assignment.go`), which reserves jobs for workers with the pure ADR-0017 rule `scheduler.NextAfterCursor` / `scheduler.CursorSet`; workers claim their reservation on poll ([ADR 0017](adr/0017-assignment-round-robin.md)).
 - **`fifo_pull`:** a polling worker claims the next eligible job through `repo.DispatchNextJob` ([ADR 0011](adr/0011-postgres-dispatch-and-recovery.md)).
 - **Not on the production path:** `internal/scheduler.RoundRobinScheduler` is constructed in `cmd/coordinator/main.go` and injected into the service, but no production code calls `SelectWorker`. `internal/queue` is imported by no production package (see the [ADR 0008](adr/0008-dispatch-transport-queue-interface.md) implementation note).
-- **Worker concurrency:** in V1.0.0 the worker executed one assignment at a time while advertising `available_slots` equal to `TotalSlots`. Slice V2-0 (ADR-0019, on `agent/claude/V2-0`, not yet in a release) replaces this with a bounded pool of `TotalSlots` concurrent attempts and reports `available_slots` as `TotalSlots` minus the running attempts; under `round_robin` parallelism stays one job per worker until V2-0b.
+- **Worker concurrency:** in V1.0.0 the worker executed one assignment at a time while advertising `available_slots` equal to `TotalSlots`. Slice V2-0 ([ADR-0019](adr/0019-worker-concurrency-semantics.md), merged in PR #57/#58 and released in `v1.1.0`) replaced this with a bounded pool of `TotalSlots` concurrent attempts and reports `available_slots` as `TotalSlots` minus the running attempts; V2-0b ([ADR-0020](adr/0020-round-robin-real-slots.md), merged in PR #63/#64, released in `v1.1.0`) enabled `round_robin` to reserve up to `total_slots` (capped at 8) for workers declaring `executes_concurrently`.
 
 ### Extension
-The post-V1 direction ([ADR 0018](adr/0018-ai-assisted-workflow-dispatch.md), design only) adds layers on top of this core without changing it: V2 node and capability model plus a resource-aware policy inside the assignment pass; V3 isolation, authentication and Node Agent evolution of the worker runtime; V4 workflows, workspaces, artifacts, CLI adapters, the Intelligence Dispatcher and interfaces. A node is a separate identity entity; hardware inventory, telemetry and installed tools live in separate tables; a worker is the execution agent and CLI tools are never workers (decision D3). Full design: [docs/post-v1/ARCHITECTURE.md](post-v1/ARCHITECTURE.md). Nothing in this section beyond the V1.0.0 production path is implemented.
+The post-V1 direction ([ADR 0018](adr/0018-ai-assisted-workflow-dispatch.md)) adds layers on top of this core without changing it: V2 node and capability model (`V2-1`, merged and released in `v1.2.0` with `NODE-HARDEN`) plus a resource-aware policy inside the assignment pass (`V2-3`, planned) and benchmark harness (`V2-2`, merged in PR #67/#68); V3 isolation, authentication and Node Agent evolution of the worker runtime; V4 workflows, workspaces, artifacts, CLI adapters, the Intelligence Dispatcher and interfaces. A node is a separate identity entity; hardware inventory, telemetry and installed tools live in separate tables; a worker is the execution agent and CLI tools are never workers (decision D3). Full design: [docs/post-v1/ARCHITECTURE.md](post-v1/ARCHITECTURE.md). V2-0, V2-0b, V2-1, and V2-2 are implemented and released (`v1.1.0`/`v1.2.0`); V2-3+ and V3–V4 remain design only.

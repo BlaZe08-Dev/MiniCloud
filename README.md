@@ -303,14 +303,21 @@ The HTTP API is implemented in `internal/api` and fully specified in [docs/proto
 - `POST /v1/jobs/{id}/attempts/{attempt_id}/renew` - Renew an active attempt lease and receive cancellation notifications.
 - `GET /v1/workers` - Operator endpoint listing registered workers.
 
+### Node Routes (V2-1, local-only)
+- `POST /v1/nodes/register` - Register or update a node and its hardware/capability manifest.
+- `POST /v1/nodes/{node_id}/telemetry` - Report periodic node resource telemetry and receive the coordinator-assigned telemetry interval.
+- `GET /v1/nodes` - List registered nodes.
+- `GET /v1/nodes/{node_id}` - Fetch a single node's manifest and latest telemetry.
+
 ## Project Layout
 
 ```text
 .
 ├── cmd/                        # Application entrypoints
 │   ├── coordinator/            # Coordinator daemon main package
-│   ├── migrate/                # PostgreSQL database migration runner
 │   ├── mc/                     # Operator and developer command-line interface
+│   ├── mcbench/                # Benchmark generator CLI (V2-2)
+│   ├── migrate/                # PostgreSQL database migration runner
 │   └── worker/                 # Worker agent main package
 ├── deployments/                # Docker compose file and database initialization scripts
 ├── docs/                       # Architecture documentation, ADRs, state machine, and security specs
@@ -318,16 +325,21 @@ The HTTP API is implemented in `internal/api` and fully specified in [docs/proto
 │   ├── api/                    # HTTP server, routing, endpoint handlers, and payload models
 │   ├── config/                 # Environment variable loading, validation, and defaults
 │   ├── coordinator/            # Coordinator core service logic and attempt tracking
-│   ├── domain/                 # Core domain models (Job, Attempt, Worker) and central FSM
+│   ├── domain/                 # Core domain models (Job, Attempt, Worker, Node) and central FSM
 │   ├── executor/               # Task execution interface and allowlisted in-process tasks
+│   ├── logsafe/                # Structured logging and secret redaction helpers
+│   ├── platform/               # Platform probes and host capability detection
 │   ├── queue/                  # Dispatch queue interface and in-memory queue implementation
 │   ├── scheduler/              # Deterministic round-robin scheduler
 │   ├── storage/                # Storage interfaces, in-memory repository, and PostgreSQL driver
+│   ├── version/                # Build and release version metadata
 │   └── worker/                 # Worker client loop, heartbeat manager, and execution runner
 ├── scripts/                    # Helper scripts for demos and verification
 └── tests/                      # Test suites
+    ├── abuse/                  # Abuse and input-hardening tests
     ├── architecture/           # Boundary and package dependency guard tests
     ├── docs/                   # Documentation citation and consistency checker
+    ├── faultinject/            # Fault-injection tests
     ├── integration/            # Multi-process end-to-end integration tests
     └── review/                 # Review probe tests
 ```
@@ -343,7 +355,7 @@ The HTTP API is implemented in `internal/api` and fully specified in [docs/proto
 - `make test`: Runs standard unit and integration tests with package execution serialized (`go test -v -p 1 ./...`).
 - `make test-race`: Runs the test suite with the Go race detector enabled and package execution serialized (`go test -v -race -p 1 ./...`).
 - `make test-docs`: Verifies documentation citations, links, and rules via `tests/docs`.
-- `make test-security`: Runs the 75-test security and adversarial test suite (`tests/faultinject` and `tests/abuse`) using `-p 1` against a dedicated per-agent test database; `-p 1` is required because the assignment pass lock is database-wide.
+- `make test-security`: Runs the 84-test security and adversarial test suite (`tests/faultinject` and `tests/abuse`) using `-p 1` against a dedicated per-agent test database; `-p 1` is required because the assignment pass lock is database-wide.
 - `make test-db`: Runs every PostgreSQL-backed test that is not in `make test-security` or `make test-outage`: `internal/storage/postgres`, `internal/coordinator`, the `tests/integration` tests listed in `tests/db-integration-tests.list`, and the `postgres` subtests of `tests/review`. The URL is the exported `MINICLOUD_TEST_DATABASE_URL`, else the make variable, else `.env`; the shared `minicloud_test` is refused unless `ALLOW_SHARED_DB=1` (see `docs/testing-postgres.md`).
 - `make bench`: Runs the benchmark harness (own database only, not part of any gate; see docs/benchmarks/README.md).
 - `make fmt`: Automatically formats Go source code using `gofmt -s -w .`.
@@ -362,7 +374,7 @@ The HTTP API is implemented in `internal/api` and fully specified in [docs/proto
 
 ## Roadmap
 
-MiniCloud development follows the version roadmap in [docs/roadmap.md](docs/roadmap.md). V1 is released; V2 to V4 are planned:
+MiniCloud development follows the version roadmap in [docs/roadmap.md](docs/roadmap.md). V1 is released; V2 is partly implemented (V2-0, V2-0b, V2-1, V2-2); V2-3+ to V4 are planned:
 
 - **V1 (Phases 0–4, released as `v1.0.0`):** Core execution with allowlisted tasks, transactional dispatch (`round_robin` default since P4-17; `fifo_pull` selectable), PostgreSQL durability, lease management, bounded retries, cancellation reaching running workers, and post-Phase 4 assignment-based round-robin scheduling.
 - **V2 (Phase 6 & Transport Evaluation):** Resource-aware scheduling policies, comparative benchmark generator, fault injection harness, and Redis Streams dispatch evaluation against the PostgreSQL baseline (ADR-0006). PostgreSQL remains the durable source of truth.
@@ -382,7 +394,7 @@ MiniCloud development follows the version roadmap in [docs/roadmap.md](docs/road
 - [docs/phase4-plan.md](docs/phase4-plan.md): Phase 4 implementation plan for leases, retries, and cancellation.
 - [docs/fault-injection-plan.md](docs/fault-injection-plan.md): End-to-end failure injection test specifications.
 - [docs/testing-postgres.md](docs/testing-postgres.md): PostgreSQL container setup and database testing guide.
-- [docs/adr/](docs/adr/): Architecture Decision Records (ADR-0001 through ADR-0016).
+- [docs/adr/](docs/adr/): Architecture Decision Records (ADR-0001 through ADR-0022).
 - [docs/security/findings.md](docs/security/findings.md): Security findings register and status.
 - [docs/security/threat-model.md](docs/security/threat-model.md): Threat model, trust boundaries, and attack vectors.
 - [docs/security/field-limits.md](docs/security/field-limits.md): API field limits and database constraint reference.

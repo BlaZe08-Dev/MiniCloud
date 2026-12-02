@@ -22,21 +22,24 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| DOC-SYNC-6 | Record FLAKY-3 and C1, and small corrections (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-6 | in progress (owner-approved 2026-12-02) |
-| GATE-1 | Makefile and DB targets | Claude Code | Gemini | agent/claude/GATE-1 | in progress (owner-approved 2026-12-02) |
+| C3 | Request JSON decoding hardening (OD-27) | Claude Code | Gemini | agent/claude/C3 | in progress |
+| DOC-SYNC-7 | Fix DOC-AUDIT-2 findings in non-C3 files (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-7 | in progress (owner-approved 2026-12-03) |
 
-### DOC-SYNC-6 — Record FLAKY-3 and C1, and small corrections (docs only)
-- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-6`. Status: in progress (owner-approved 2026-12-02).
-- Goal: move DOC-SYNC-5 to Done (`fc92bdb`), add Done entries for FLAKY-3 (`b97c07c`) and C1 (`6dd1cc8`, audit `f2a3251`), update FLAKY-2 changed test files, replace the `TestLocalCore_MultiProcessIntegration` flake bullet and add the `TestCoordinator_AssignmentLoop_SubmitBurstAddsOneRound` bullet, record DOC-SYNC-6 and GATE-1 as Active, update `docs/PROJECT_STATE.md` (sections 0 and 1), `docs/protocol.md` (line 144), and `docs/post-v1/OPEN_DECISIONS.md` (OD-28).
-- Owned files: `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md` (sections 0 and 1), `docs/protocol.md` (line 144), `docs/post-v1/OPEN_DECISIONS.md` (OD-28 row), and `reports/gemini/DOC-SYNC-6.md`.
+### C3 — Request JSON decoding hardening (OD-27)
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/C3`. Status: in progress.
 
-### GATE-1 — Makefile and DB targets
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/GATE-1`. Status: in progress (owner-approved 2026-12-02).
+### DOC-SYNC-7 — Fix DOC-AUDIT-2 findings in non-C3 files (docs only)
+- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-7`. Status: in progress (owner-approved 2026-12-03).
+- Goal: fix DOC-AUDIT-2 findings in files C3 does not touch (DA2-01..05, DA2-09..11, DA2-15..20, DA2-22..28, DA2-30, DA2-32..34, DA2-38..42); leave C3-touched findings for DOC-SYNC-8.
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| DOC-AUDIT-2 | Read-only docs drift audit after v1.2.0 | merge commit ee69611; builder: Gemini; auditor: orchestrator review |
+| C3-PROBE | Characterize request JSON decoding on the seven decode paths (OD-27) | merge commit 98ad488; builder: Claude Code; auditor: orchestrator review |
+| GATE-1 | Makefile and DB targets (`test-db` shares `test-security` URL rule/guard and runs every non-outage DB test) | merge commit dcbe292, audit merge commit fa19988; builder: Claude Code; auditor: Gemini |
+| DOC-SYNC-6 | Record FLAKY-3 and C1, and small corrections (docs only) | merge commit 9573195; builder: Gemini; auditor: orchestrator review |
 | C1 | Remove `lease_token_hash` (and `lease_token`) from `GET /v1/jobs/{id}/attempts` via `AttemptResponse` allowlist (OD-28, SEC-069 hash part fixed) | merge commit 6dd1cc8, audit merge commit f2a3251; builder: Claude Code; auditor: Gemini |
 | FLAKY-3 | Fix `TestLocalCore_MultiProcessIntegration` flake under `fifo_pull` (`tests/integration/local_core_test.go`, test-only) | merge commit b97c07c; builder: Claude Code; auditor: orchestrator review (waits until both workers have polled and starts queue with two 1 s sleep jobs; 22/50 failures under CPU load before fix, 0/50 after) |
 | DOC-SYNC-5 | Record today's merged work and small corrections (docs only) | merge commit fc92bdb; builder: Gemini; auditor: orchestrator review |
@@ -427,6 +430,9 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - Out of scope: any code under `internal/`, `cmd/`, `tests/` (except `tests/docs/citation_allowlist.txt`), any database migrations.
 
 ## Not started, not approved
+
+- [Authorized 2026-12-02, starts after C3] GATE-2: Builder: Claude Code.
+- [Planned, starts after C3 merges] DOC-SYNC-8: Fix deferred DOC-AUDIT-2 findings in C3-touched files (DA2-06..08, DA2-12..14, DA2-21, DA2-24, DA2-29, DA2-31, DA2-35..37). Builder: Gemini.
 
 - [Taken by NODE-HARDEN] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
 - [Fixed by FLAKY-3, merge commit `b97c07c`] `TestLocalCore_MultiProcessIntegration` (`tests/integration/local_core_test.go`, test-only) ran under `fifo_pull`, which does not promise spreading work; it now waits until both workers have polled and starts the queue with two 1 s sleep jobs (22/50 failures under CPU load before fix, 0/50 after).
