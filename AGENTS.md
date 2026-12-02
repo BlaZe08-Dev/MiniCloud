@@ -137,8 +137,8 @@ Evidence labels, used in every report and in `docs/security/findings.md`:
 | HTTP protocol, payload limits, status codes | `docs/protocol.md` |
 | Database schema and locking | `docs/schema.md` (lock order: jobs, workers, attempts, results, job_events) |
 | Local Postgres, test guardrails | `docs/testing-postgres.md`, section 9 below |
-| Decisions | `docs/adr/` (0001–0018; 0014 leases, 0015 retries, 0016 cancellation, 0017 round-robin, 0018 post-V1 direction) |
-| Post-V1 direction (design only, V2/V3/V4) | `docs/post-v1/README.md`, ADR-0018 |
+| Decisions | `docs/adr/` (0001–0022; 0014 leases, 0015 retries, 0016 cancellation, 0017 round-robin, 0018 post-V1 direction) |
+| Post-V1 direction (V2 partly implemented; V2-3+, V3, V4 design only) | `docs/post-v1/README.md`, ADR-0018 |
 | Phase 4 plan and slices | `docs/phase4-plan.md` |
 | Security | `docs/security/` (threat model, findings register, field limits, test plan, testing workflow), ADR-0012 |
 | Task board and ownership | `docs/agents/TASKS.md` |
@@ -322,7 +322,7 @@ sed -i -E 's#^(MINICLOUD_TEST_DATABASE_URL=.*/)minicloud_test\?#\1minicloud_clau
 grep -E '^MINICLOUD_TEST_DATABASE_URL=' .env | sed -E 's#//[^@]*@#//***@#'   # check, password redacted
 ```
 
-**Run the database tests:** `make test-db` (reads the URL from `.env`).
+**Run the database tests:** `make test-db` (resolves `MINICLOUD_TEST_DATABASE_URL` from exported env, then make variable, then `.env`, refusing `minicloud_test` unless `ALLOW_SHARED_DB=1`).
 
 **Confirm which database the tests used** (transaction counters rise on yours only):
 ```bash
