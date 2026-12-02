@@ -106,9 +106,10 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 // matching count as duplicates. UnmarshalRead reads to EOF, so trailing data, including padding past
 // the MaxBytesReader limit, is an error. Every other v1 semantic comes from DefaultOptionsV1: unknown
 // members ignored, case-insensitive names, invalid UTF-8 replaced by U+FFFD. Callers map any error
-// to the fixed MALFORMED_JSON message, so decoder text never reaches the client.
-func decodeJSONBody(r *http.Request, v any) error {
-	return jsonv2.UnmarshalRead(r.Body, v, json.DefaultOptionsV1(), jsontext.AllowDuplicateNames(false))
+// to the fixed MALFORMED_JSON message, so decoder text never reaches the client. opts are added last,
+// so a caller can tighten one path (submit uses AllowInvalidUTF8(false), C3b).
+func decodeJSONBody(r *http.Request, v any, opts ...jsonv2.Options) error {
+	return jsonv2.UnmarshalRead(r.Body, v, append([]jsonv2.Options{json.DefaultOptionsV1(), jsontext.AllowDuplicateNames(false)}, opts...)...)
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
@@ -210,7 +211,9 @@ type SubmitJobRequest struct {
 
 func (h *Handler) HandleSubmitJob(w http.ResponseWriter, r *http.Request) {
 	var req SubmitJobRequest
-	if err := decodeJSONBody(r, &req); err != nil {
+	// Invalid UTF-8 anywhere, including inside the raw payload, is rejected here only: payload is stored
+	// and echoed byte for byte, so accepting it made GET /v1/jobs/{id} invalid JSON (OD 2026-12-03, C3b).
+	if err := decodeJSONBody(r, &req, jsontext.AllowInvalidUTF8(false)); err != nil {
 		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
 		return
 	}
