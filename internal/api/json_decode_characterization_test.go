@@ -189,12 +189,26 @@ var decodePaths = []decodePath{
 				return "no job"
 			}
 			_, _, b := e.get(t, "/v1/jobs/"+j.ID)
-			return pick(t, b, "task_type", "payload", "timeout_seconds", "max_attempts")
+			// payload is the raw bytes read back, so a row can pin byte-exact storage (fix round 1).
+			var g struct{ Payload json.RawMessage }
+			if err := json.Unmarshal([]byte(b), &g); err != nil {
+				return "unreadable:" + b
+			}
+			return pick(t, b, "task_type") + " payload=" + string(g.Payload) + " " + pick(t, b, "timeout_seconds", "max_attempts")
 		},
 		dupKey: "timeout_seconds", dupFirst: "45",
 		caseFrom: "task_type", caseTo: "Task_Type",
 		utf8Key: "payload", utf8Raw: `{"message":` + badUTF8 + `}`,
 		nullKey: "task_type", numKey: "timeout_seconds",
+		// payload is json.RawMessage: duplicates are rejected at every depth, but case-insensitive
+		// matching does not apply inside it, so {"a":1,"A":2} is two keys (C3 fix round 1).
+		extra: func(base []kv) []row {
+			return []row{
+				{"OD27_nested_duplicate_payload", objOf(withVal(base, "payload", `{"a":1,"a":2}`))},
+				{"nested_case_variant_payload_kept", objOf(withVal(base, "payload", `{"a":1,"A":2}`))},
+				{"nested_duplicate_deep", objOf(withVal(base, "payload", `{"x":{"y":{"a":1,"a":2}}}`))},
+			}
+		},
 	},
 	{
 		name: "HandleRegisterWorker_POST_v1_workers_register",
@@ -304,6 +318,11 @@ var decodePaths = []decodePath{
 		caseFrom: "display_name", caseTo: "Display_Name",
 		utf8Key: "display_name", utf8Raw: badUTF8,
 		nullKey: "node_id", numKey: "contract_version",
+		// hardware is a struct, so v1 case-insensitive matching makes "OS" a duplicate of "os".
+		extra: func(base []kv) []row {
+			hw := strings.Replace(valOf(base, "hardware"), `"os":"linux",`, `"os":"linux","OS":"darwin",`, 1)
+			return []row{{"nested_hardware_case_variant_duplicate", objOf(withVal(base, "hardware", hw))}}
+		},
 	},
 	{
 		name: "HandleNodeTelemetry_POST_v1_nodes_node_id_telemetry",
@@ -350,15 +369,19 @@ func TestAPI_JSONDecodeCharacterization(t *testing.T) {
 
 // characterizationWant is today's result per path/row: "status CODE | stored observation".
 var characterizationWant = map[string]string{
-	"HandleSubmitJob_POST_v1_jobs/baseline":                                                       "201  | task_type=\"echo\" payload={\"message\":\"hi\"} timeout_seconds=30 max_attempts=3",
-	"HandleSubmitJob_POST_v1_jobs/OD27_trailing_second_value":                                     "400 MALFORMED_JSON | no job",
-	"HandleSubmitJob_POST_v1_jobs/OD27_trailing_garbage":                                          "400 MALFORMED_JSON | no job",
-	"HandleSubmitJob_POST_v1_jobs/trailing_whitespace":                                            "201  | task_type=\"echo\" payload={\"message\":\"hi\"} timeout_seconds=30 max_attempts=3",
-	"HandleSubmitJob_POST_v1_jobs/OD27_duplicate_key":                                             "400 MALFORMED_JSON | no job",
-	"HandleSubmitJob_POST_v1_jobs/duplicate_key_case_variant":                                     "400 MALFORMED_JSON | no job",
-	"HandleSubmitJob_POST_v1_jobs/unknown_field":                                                  "201  | task_type=\"echo\" payload={\"message\":\"hi\"} timeout_seconds=30 max_attempts=3",
-	"HandleSubmitJob_POST_v1_jobs/case_different_key":                                             "201  | task_type=\"echo\" payload={\"message\":\"hi\"} timeout_seconds=30 max_attempts=3",
-	"HandleSubmitJob_POST_v1_jobs/invalid_utf8_in_string":                                         "201  | task_type=\"echo\" payload={\"message\":\"bad�byte\"} timeout_seconds=30 max_attempts=3",
+	"HandleSubmitJob_POST_v1_jobs/baseline":                   "201  | task_type=\"echo\" payload={\"message\":\"hi\"} timeout_seconds=30 max_attempts=3",
+	"HandleSubmitJob_POST_v1_jobs/OD27_trailing_second_value": "400 MALFORMED_JSON | no job",
+	"HandleSubmitJob_POST_v1_jobs/OD27_trailing_garbage":      "400 MALFORMED_JSON | no job",
+	"HandleSubmitJob_POST_v1_jobs/trailing_whitespace":        "201  | task_type=\"echo\" payload={\"message\":\"hi\"} timeout_seconds=30 max_attempts=3",
+	"HandleSubmitJob_POST_v1_jobs/OD27_duplicate_key":         "400 MALFORMED_JSON | no job",
+	"HandleSubmitJob_POST_v1_jobs/duplicate_key_case_variant": "400 MALFORMED_JSON | no job",
+	"HandleSubmitJob_POST_v1_jobs/unknown_field":              "201  | task_type=\"echo\" payload={\"message\":\"hi\"} timeout_seconds=30 max_attempts=3",
+	"HandleSubmitJob_POST_v1_jobs/case_different_key":         "201  | task_type=\"echo\" payload={\"message\":\"hi\"} timeout_seconds=30 max_attempts=3",
+	// payload is json.RawMessage: the invalid byte is stored and echoed unreplaced (fix round 1 reads it raw).
+	"HandleSubmitJob_POST_v1_jobs/invalid_utf8_in_string":                                         "201  | task_type=\"echo\" payload={\"message\":\"bad\xffbyte\"} timeout_seconds=30 max_attempts=3",
+	"HandleSubmitJob_POST_v1_jobs/OD27_nested_duplicate_payload":                                  "400 MALFORMED_JSON | no job",
+	"HandleSubmitJob_POST_v1_jobs/nested_case_variant_payload_kept":                               "201  | task_type=\"echo\" payload={\"a\":1,\"A\":2} timeout_seconds=30 max_attempts=3",
+	"HandleSubmitJob_POST_v1_jobs/nested_duplicate_deep":                                          "400 MALFORMED_JSON | no job",
 	"HandleSubmitJob_POST_v1_jobs/null_required_field":                                            "400 INVALID_REQUEST | no job",
 	"HandleSubmitJob_POST_v1_jobs/empty_body":                                                     "400 MALFORMED_JSON | no job",
 	"HandleSubmitJob_POST_v1_jobs/oversized_body":                                                 "400 MALFORMED_JSON | no job",
@@ -448,6 +471,7 @@ var characterizationWant = map[string]string{
 	"HandleRegisterNode_POST_v1_nodes_register/deep_nesting_10000":                                "200  | display_name=\"desk\" hardware.os=\"linux\" hardware.memory_total_bytes=1024",
 	"HandleRegisterNode_POST_v1_nodes_register/deep_nesting_10001":                                "400 MALFORMED_JSON | no node",
 	"HandleRegisterNode_POST_v1_nodes_register/number_as_string":                                  "400 MALFORMED_JSON | no node",
+	"HandleRegisterNode_POST_v1_nodes_register/nested_hardware_case_variant_duplicate":            "400 MALFORMED_JSON | no node",
 	"HandleNodeTelemetry_POST_v1_nodes_node_id_telemetry/baseline":                                "200  | telemetry.cpu_load_1m_milli=851 telemetry.memory_available_bytes=512",
 	"HandleNodeTelemetry_POST_v1_nodes_node_id_telemetry/OD27_trailing_second_value":              "400 MALFORMED_JSON | telemetry.cpu_load_1m_milli=null telemetry.memory_available_bytes=null",
 	"HandleNodeTelemetry_POST_v1_nodes_node_id_telemetry/OD27_trailing_garbage":                   "400 MALFORMED_JSON | telemetry.cpu_load_1m_milli=null telemetry.memory_available_bytes=null",
