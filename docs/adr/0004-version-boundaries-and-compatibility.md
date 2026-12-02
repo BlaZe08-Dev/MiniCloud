@@ -61,26 +61,26 @@ We partition project development into three distinct major platform releases bui
 ## Amendment note (2026-11-15, ADR-0018)
 [ADR 0018](0018-ai-assisted-workflow-dispatch.md) amends section 1 (owner decision D1): V2 also takes the node capability inventory and capability-aware scheduling; V3 also takes node identity and authentication, Node Agent evolution of the worker runtime and remote nodes; a new **V4** holds the AI workflow layer and builds on V3; coordinator HA stays later and design-only. The text above is unchanged and section 2 applies to every version. V1 was released as `v1.0.0` on 2026-11-15. Merged sequence: [docs/roadmap.md](../roadmap.md).
 
-## Amendment 2026-12-01: narrow exception for undocumented security material (OD-28, C1) [Proposed until merged]
+## Amendment 2026-12-01: narrow exception for undocumented security material (OD-28, C1)
 
-Status: Proposed until the owner merges C1. Section 2, item 1 is left as written and still applies, except for this one case.
+Status: Accepted (C1 merged in `6dd1cc8`). Section 2, item 1 is left as written and still applies, except for this one case.
 
 - **Exception:** a field that `docs/protocol.md` never documented and that exposes internal security material may be removed from `/v1` responses. It needs (1) an owner decision recorded in an ADR, (2) a CHANGELOG "Behaviour change" entry, and (3) proof that the first-party clients (`mc`, `mcbench`, the worker) do not read it.
 - **Not a general rule:** documented fields, endpoints, field types and every other schema change stay additive-only.
 - **Only recorded case:** `lease_token_hash` in the attempt list response (OD-28, [ADR 0014](0014-lease-model-and-expiry.md) amendment of the same date). A later case needs its own owner decision and its own amendment here.
 
-## Amendment 2026-12-02: request bodies must be exactly one JSON value with unique names (OD-27, C3) [Proposed until merged]
+## Amendment 2026-12-02: request bodies must be exactly one JSON value with unique names (OD-27, C3)
 
-Status: Proposed until the owner merges C3. Section 2, item 1 is left as written and still applies, except for this one case. This ADR owns it because section 2 is the `/v1` compatibility rule that the change narrows, and the C1 exception for the same rule already lives here.
+Status: Accepted (C3 merged in `9d62e3e`). Section 2, item 1 is left as written and still applies, except for this one case. This ADR owns it because section 2 is the `/v1` compatibility rule that the change narrows, and the C1 exception for the same rule already lives here.
 
 - **Owner decision OD-27 (2026-12-01):** every `/v1` request body decode rejects trailing JSON values and duplicate member names, still tolerates unknown fields, and keeps every other v1 decoding semantic (case-insensitive name matching, invalid UTF-8 replaced by U+FFFD, `null` to zero value, nesting limit, type errors). Fixes SEC-038 and SEC-039.
 - **Owner answers (2026-12-02, after the C3-PROBE report):** (1) names that differ only in case and fill the same field under v1 matching (`"version"` plus `"VERSION"`) are duplicates and are rejected; (2) a valid body padded past the 1 MiB request limit (`api.MaxRequestSizeBytes`) is rejected with the same `400 MALFORMED_JSON` an oversized body gets.
 - **Mechanism:** one helper in `internal/api` decodes every request body with `encoding/json/v2` `UnmarshalRead` and the options `DefaultOptionsV1()` plus `jsontext.AllowDuplicateNames(false)` (candidate B1 in `reports/claude/C3-PROBE.md`). Every failure keeps the fixed `400 MALFORMED_JSON "malformed JSON request body"`.
 - **Exception to section 2, item 1:** `/v1` may reject a request body that is not exactly one JSON value with unique member names (trailing data, duplicate names including names equal under the existing case-insensitive matching, or trailing content past the body limit). It needs an owner decision in an ADR and a CHANGELOG "Behaviour change" entry. No other request that is valid today may start failing; C3 proves this with the characterization matrix in `internal/api/json_decode_characterization_test.go`.
 
-## Amendment 2026-12-03: job submissions must be valid UTF-8 (C3b) [Proposed until merged]
+## Amendment 2026-12-03: job submissions must be valid UTF-8 (C3b)
 
-Status: Proposed until the owner merges C3b. Section 2, item 1 is left as written and still applies, except for this one case.
+Status: Accepted (C3b merged in `3434d1d`). Section 2, item 1 is left as written and still applies, except for this one case.
 
 - **Facts (executed, `reports/gemini/C3-audit.md` check 7 and C3 fix round 1):** `POST /v1/jobs` accepted a body with invalid UTF-8 inside `payload` (for example a `\xff` byte). `payload` is stored byte for byte (in memory and as PostgreSQL `BYTEA`), so `GET /v1/jobs/{job_id}` returned those bytes and its response was not valid UTF-8 and therefore not valid JSON (RFC 8259 section 8.1). This predates C3. `mc` and `mcbench` coped; strict JSON clients failed. Finding SEC-071.
 - **Owner decision (2026-12-03):** reject such a submission with `400 MALFORMED_JSON` and the fixed message, like any other invalid JSON.

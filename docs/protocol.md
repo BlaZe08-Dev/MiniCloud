@@ -185,7 +185,7 @@ A duplicate cancel on a job in `CANCEL_REQUESTED` returns HTTP 200 with the exac
 - `409 Conflict`: `JOB_ALREADY_TERMINAL` (job is already in a terminal state: `SUCCEEDED`, `FAILED`, or `CANCELLED`).
 - `503 Service Unavailable`: `SERVICE_UNAVAILABLE` (database connection failure, lock timeout, or coordinator outage; includes `Retry-After: 1` header).
 
-*Note on Cancel Status Codes (Unchanged from Today):* In Milestone 1–3 and continuing through Phase 4, the cancellation handler (`internal/api/handlers.go:267`) unconditionally returns HTTP 200 `OK` with `{"job_id": "...", "state": "...", "message": "cancellation processed"}` for all valid jobs (`QUEUED`, `RETRYING`, `RUNNING`, or duplicate cancels on `CANCEL_REQUESTED`). Cancel status codes are completely unchanged from today: every successful cancel returns HTTP 200 `OK`. There is no HTTP 202 `Accepted`, no ADR-0004 compatibility exception, and no `duplicate` response field.
+*Note on Cancel Status Codes (Unchanged from Today):* In Milestone 1–3 and continuing through Phase 4, the cancellation handler (`internal/api/handlers.go` func `HandleCancelJob`) unconditionally returns HTTP 200 `OK` with `{"job_id": "...", "state": "...", "message": "cancellation processed"}` for all valid jobs (`QUEUED`, `RETRYING`, `RUNNING`, or duplicate cancels on `CANCEL_REQUESTED`). Cancel status codes are completely unchanged from today: every successful cancel returns HTTP 200 `OK`. There is no HTTP 202 `Accepted`, no ADR-0004 compatibility exception, and no `duplicate` response field.
 
 ---
 
@@ -197,17 +197,21 @@ Returns all registered workers with health status and available capacity.
 {
   "workers": [
     {
-      "worker_id": "worker-1",
+      "id": "worker-1",
       "version": "v0.1.0",
       "status": "HEALTHY",
       "total_slots": 4,
       "available_slots": 3,
+      "supported_tasks": ["echo", "sleep", "sha256_loop"],
       "last_heartbeat_at": "2026-10-19T22:00:10Z",
-      "registered_at": "2026-10-19T21:55:00Z"
+      "registered_at": "2026-10-19T21:55:00Z",
+      "executes_concurrently": true,
+      "node_id": null
     }
   ]
 }
 ```
+(`node_id` is included as a string or `null` when the coordinator is local-only, and omitted otherwise.)
 
 ---
 
@@ -225,7 +229,7 @@ Invoked when a worker starts up.
 **Request:**
 ```json
 {
-  "worker_id": "worker-1",
+  "id": "worker-1",
   "version": "v0.1.0",
   "total_slots": 4,
   "supported_tasks": ["echo", "sleep", "sha256_loop"],
@@ -574,7 +578,7 @@ MiniCloud V1 coordinator and worker binaries **deploy together as a synchronized
 
 ## 7. Node Routes (V2-1c, ADR-0022)
 
-Additive within `/v1`. The four node routes are **registered only when the coordinator is local-only** (Section 7.5). Otherwise they do not exist and the router's normal 404 for an unknown route applies. The body limit (1 MiB), the JSON error envelope and "unknown JSON fields are ignored" are the same as everywhere in `/v1`. A node ID is a lowercase RFC 9562 version 4 UUID in canonical form, and it is validated before any repository call, in the body and in the path.
+Additive within `/v1`. The four node routes are **registered only when the coordinator is local-only** (Section 7.5). Otherwise they do not exist and the router's normal 404 for an unknown route applies. The body limit (1 MiB), the request body rules (section 1: single JSON value, unique member names, unknown JSON fields ignored; C3, OD-27), and the JSON error envelope are the same as everywhere in `/v1`. A node ID is a lowercase RFC 9562 version 4 UUID in canonical form, and it is validated before any repository call, in the body and in the path.
 
 ### 7.1 `POST /v1/nodes/register`
 

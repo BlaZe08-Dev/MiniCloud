@@ -22,20 +22,23 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| C3 | Request JSON decoding hardening (OD-27) | Claude Code | Gemini | agent/claude/C3 | in progress |
-| DOC-SYNC-7 | Fix DOC-AUDIT-2 findings in non-C3 files (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-7 | in progress (owner-approved 2026-12-03) |
+| DOC-SYNC-8 | Deferred DOC-AUDIT-2 findings, C3/C3b records, and V2-3 owner answers (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-8 | in progress (owner-approved 2026-12-03) |
+| GATE-2 | Makefile, scripts, test lists, and `docs/testing-postgres.md` | Claude Code | Gemini | agent/claude/GATE-2 | in progress |
 
-### C3 — Request JSON decoding hardening (OD-27)
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/C3`. Status: in progress.
+### DOC-SYNC-8 — Deferred DOC-AUDIT-2 findings, C3/C3b records, and V2-3 owner answers (docs only)
+- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-8`. Status: in progress (owner-approved 2026-12-03).
+- Goal: resolve the 13 deferred DOC-AUDIT-2 findings (DA2-06..08, DA2-12..14, DA2-21, DA2-24, DA2-29, DA2-31, DA2-35..37), record C3 (`9d62e3e`) and C3b (`3434d1d`), and record the 2026-12-03 V2-3 owner answers (OD-21, OD-22, OD-24).
 
-### DOC-SYNC-7 — Fix DOC-AUDIT-2 findings in non-C3 files (docs only)
-- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-7`. Status: in progress (owner-approved 2026-12-03).
-- Goal: fix DOC-AUDIT-2 findings in files C3 does not touch (DA2-01..05, DA2-09..11, DA2-15..20, DA2-22..28, DA2-30, DA2-32..34, DA2-38..42); leave C3-touched findings for DOC-SYNC-8.
+### GATE-2 — Makefile, scripts, test lists, and `docs/testing-postgres.md`
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/GATE-2`. Status: in progress.
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| C3b | Reject invalid UTF-8 in `POST /v1/jobs` bodies (SEC-071 fixed for new jobs; includes owner-approved scope extension rewriting `TestAbuse_WorkerResult_InvalidUTF8ViaBuiltinEcho` under the same name to pin the closed submit route) | merge commit 3434d1d, audit merge commit 0d78974; builder: Claude Code; auditor: Gemini |
+| C3 | Request JSON decoding hardening (OD-27; SEC-038, SEC-039 fixed) | merge commit 9d62e3e, audit merge commit c844a4b; builder: Claude Code; auditor: Gemini |
+| DOC-SYNC-7 | Fix DOC-AUDIT-2 findings in non-C3 files (docs only) | merge commit f8d96c2; builder: Gemini; auditor: orchestrator review |
 | DOC-AUDIT-2 | Read-only docs drift audit after v1.2.0 | merge commit ee69611; builder: Gemini; auditor: orchestrator review |
 | C3-PROBE | Characterize request JSON decoding on the seven decode paths (OD-27) | merge commit 98ad488; builder: Claude Code; auditor: orchestrator review |
 | GATE-1 | Makefile and DB targets (`test-db` shares `test-security` URL rule/guard and runs every non-outage DB test) | merge commit dcbe292, audit merge commit fa19988; builder: Claude Code; auditor: Gemini |
@@ -431,8 +434,7 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 
 ## Not started, not approved
 
-- [Authorized 2026-12-02, starts after C3] GATE-2: Builder: Claude Code.
-- [Planned, starts after C3 merges] DOC-SYNC-8: Fix deferred DOC-AUDIT-2 findings in C3-touched files (DA2-06..08, DA2-12..14, DA2-21, DA2-24, DA2-29, DA2-31, DA2-35..37). Builder: Gemini.
+- V2-3 ADR (owner answers OD-21, OD-22, OD-24 and the D-1 package recorded 2026-12-03; draft next).
 
 - [Taken by NODE-HARDEN] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
 - [Fixed by FLAKY-3, merge commit `b97c07c`] `TestLocalCore_MultiProcessIntegration` (`tests/integration/local_core_test.go`, test-only) ran under `fifo_pull`, which does not promise spreading work; it now waits until both workers have polled and starts the queue with two 1 s sleep jobs (22/50 failures under CPU load before fix, 0/50 after).
@@ -452,7 +454,6 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - [Proposed] At-least-once contract: author a short document for task authors clarifying that a job may run twice following a partition or crash, late results are rejected, but external side effects executed by workers are not undone (at-least-once execution semantics under retries). Source: ARCH-REVIEW-1 scenarios 3 and 9, ADR-0014.
 - [Proposed] V4 design line: design a validation step before an attempt is accepted as successful; currently success is decided solely by exit code and error field (`domain.IsFailedOutcome` in `internal/domain/failure.go:7`). Source: ARCH-REVIEW-1 scenario 10.
 - [Proposed, measurement approved in principle 2026-12-01] C4 (V2-2b): Measurement only, no production behaviour change: per operation (submit, empty poll, poll with work, commit, cancel, register) queries per operation, transaction duration, pool acquire wait, and for the coordinator service mutex (SEC-036) three separately labelled quantities: **measured wait time** (time from requesting the lock to acquiring it), **measured hold time** (time from acquiring to releasing it), and **derived estimates** (for example, latency at concurrency 1), never presented as measurements. Acquisition and release are instrumented separately if practical. If that needs a build-tagged hook inside a production package, the hook needs its own owner approval first. Every run checks the job and attempt invariants. Not started. C5: Narrow the service mutex only if C4 measures material contention and correctness-preserving concurrency tests exist for each invariant the mutex protects. [Conditional] Not started. (The V2-2 results in `docs/benchmarks/` are the first measurement; SEC-036 and SEC-037 are Informational. Source: ARCH-REVIEW-1, SEC-036, SEC-037.)
-- [Approved policy, OD-27, 2026-12-01] C3: Reject trailing JSON values and duplicate object keys with 400, tolerate unknown fields, and keep every other v1 decoding behaviour (including case-insensitive field matching). First step: an executed go1.27.4 probe across all seven request decode paths (`internal/api/handlers.go` ×5, `internal/api/nodes.go` ×2), with before/after compatibility tests. Not started, not authorized.
 
 ## Follow-ups
 
