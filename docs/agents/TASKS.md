@@ -22,18 +22,25 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| DOC-SYNC-5 | Record today's merged work and small corrections (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-5 | in progress (owner-approved 2026-12-01) |
+| DOC-SYNC-6 | Record FLAKY-3 and C1, and small corrections (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-6 | in progress (owner-approved 2026-12-02) |
+| GATE-1 | Makefile and DB targets | Claude Code | Gemini | agent/claude/GATE-1 | in progress (owner-approved 2026-12-02) |
 
-### DOC-SYNC-5 — Record today's merged work and small corrections (docs only)
-- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-5`. Status: in progress (owner-approved 2026-12-01).
-- Goal: move REL-4 to Done (`a1f7f95`), record DOC-HARDEN-1 (`493d536`), FLAKY-1 (`b54e1c3`, audit `e496ad7`), FLAKY-2 (`7b4eaf9`), and P4-13 historical import (`archive/gemini/P4-13`), update `docs/PROJECT_STATE.md` (sections 0 and 1, line 13), and add the background-command wait rule to `AGENTS.md`.
-- Owned files: `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md` (sections 0 and 1, line 13), `AGENTS.md` (one added rule), `docs/agents/handoffs/P4-13.md`, `docs/agents/reviews/docs-drift-v1.md`, `reports/gemini/P4-13.md`, `reports/gemini/DOC-SYNC-5.md`.
+### DOC-SYNC-6 — Record FLAKY-3 and C1, and small corrections (docs only)
+- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-6`. Status: in progress (owner-approved 2026-12-02).
+- Goal: move DOC-SYNC-5 to Done (`fc92bdb`), add Done entries for FLAKY-3 (`b97c07c`) and C1 (`6dd1cc8`, audit `f2a3251`), update FLAKY-2 changed test files, replace the `TestLocalCore_MultiProcessIntegration` flake bullet and add the `TestCoordinator_AssignmentLoop_SubmitBurstAddsOneRound` bullet, record DOC-SYNC-6 and GATE-1 as Active, update `docs/PROJECT_STATE.md` (sections 0 and 1), `docs/protocol.md` (line 144), and `docs/post-v1/OPEN_DECISIONS.md` (OD-28).
+- Owned files: `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md` (sections 0 and 1), `docs/protocol.md` (line 144), `docs/post-v1/OPEN_DECISIONS.md` (OD-28 row), and `reports/gemini/DOC-SYNC-6.md`.
+
+### GATE-1 — Makefile and DB targets
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/GATE-1`. Status: in progress (owner-approved 2026-12-02).
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
-| FLAKY-2 | Fix log-safety digit-sentinel flakes in `internal/api/nodes_test.go` and `internal/worker/node_test.go` (test-only) | merge commit 7b4eaf9; builder: Claude Code; auditor: orchestrator review (base failures 1/200 coordinator and 2/500 random job ID; log-safety captures drop top-level `time` and all-digit secrets match whole numbers only) |
+| C1 | Remove `lease_token_hash` (and `lease_token`) from `GET /v1/jobs/{id}/attempts` via `AttemptResponse` allowlist (OD-28, SEC-069 hash part fixed) | merge commit 6dd1cc8, audit merge commit f2a3251; builder: Claude Code; auditor: Gemini |
+| FLAKY-3 | Fix `TestLocalCore_MultiProcessIntegration` flake under `fifo_pull` (`tests/integration/local_core_test.go`, test-only) | merge commit b97c07c; builder: Claude Code; auditor: orchestrator review (waits until both workers have polled and starts queue with two 1 s sleep jobs; 22/50 failures under CPU load before fix, 0/50 after) |
+| DOC-SYNC-5 | Record today's merged work and small corrections (docs only) | merge commit fc92bdb; builder: Gemini; auditor: orchestrator review |
+| FLAKY-2 | Fix log-safety digit-sentinel flakes in `internal/coordinator/logsafe_sites_test.go`, `internal/api/logsafe_sites_test.go`, `internal/logsafe/logsafe_test.go`, `internal/api/nodes_test.go`, and `internal/worker/node_test.go` (test-only) | merge commit 7b4eaf9; builder: Claude Code; auditor: orchestrator review (base failures 1/200 coordinator and 2/500 random job ID; log-safety captures drop top-level `time` and all-digit secrets match whole numbers only) |
 | FLAKY-1 | Fix setup race in `TestCoordinator_AssignmentLoop_RevokesWithinOneInterval_EndToEnd` (test-only) | merge commit b54e1c3, audit merge commit e496ad7; builder: Claude Code; auditor: Gemini (INV-6 held in every failing run; base failures 11/500 Claude and 9/500 Gemini audit, 0/2000 after fix) |
 | DOC-HARDEN-1 | Documentation hardening and fix round 1 (O1 and SEC-070) | merge commit 493d536; builder: Gemini; auditor: orchestrator review (including fix round 1: O1 and SEC-070) |
 | REL-4 | Record the v1.2.0 release (docs only) | merge commit a1f7f95; builder: Gemini; auditor: orchestrator review |
@@ -113,7 +120,12 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line).
+
+### DOC-SYNC-5 — Record today's merged work and small corrections (docs only)
+- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-5`. Status: done: merge commit fc92bdb.
+- Goal: move REL-4 to Done (`a1f7f95`), record DOC-HARDEN-1 (`493d536`), FLAKY-1 (`b54e1c3`, audit `e496ad7`), FLAKY-2 (`7b4eaf9`), and P4-13 historical import (`archive/gemini/P4-13`), update `docs/PROJECT_STATE.md` (sections 0 and 1, line 13), and add the background-command wait rule to `AGENTS.md`.
+- Owned files: `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md` (sections 0 and 1, line 13), `AGENTS.md` (one added rule), `docs/agents/handoffs/P4-13.md`, `docs/agents/reviews/docs-drift-v1.md`, `reports/gemini/P4-13.md`, `reports/gemini/DOC-SYNC-5.md`.
 
 ### REL-4 — Record the v1.2.0 release (docs only)
 - Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/REL-4`. Status: done: merge commit a1f7f95.
@@ -417,7 +429,8 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 ## Not started, not approved
 
 - [Taken by NODE-HARDEN] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
-- [Proposed] Flaky `TestLocalCore_MultiProcessIntegration` under load (`fifo_pull` jobs all claimed by one worker; passed 10/10 on rerun, owner observation 2026-11-24).
+- [Fixed by FLAKY-3, merge commit `b97c07c`] `TestLocalCore_MultiProcessIntegration` (`tests/integration/local_core_test.go`, test-only) ran under `fifo_pull`, which does not promise spreading work; it now waits until both workers have polled and starts the queue with two 1 s sleep jobs (22/50 failures under CPU load before fix, 0/50 after).
+- [Proposed] `TestCoordinator_AssignmentLoop_SubmitBurstAddsOneRound` (`internal/coordinator/assignment_fix1_test.go:157`) uses a 200 ms sleep as a negative check; replace it with a deterministic wait if it ever fails.
 - [Taken by NODE-HARDEN] Unicode format characters (for example U+202E, U+200B) are accepted in node display_name (allowed by ADR-0022 section 9); mc text output and logs escape them, mc JSON output and the API return them raw. Decide when mc nodes or V3 is designed. Source: reports/gemini/V2-1e-audit.md.
 
 ### V1.0.x maintenance candidates added by V2-0 (not started)
@@ -433,7 +446,6 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - [Proposed] At-least-once contract: author a short document for task authors clarifying that a job may run twice following a partition or crash, late results are rejected, but external side effects executed by workers are not undone (at-least-once execution semantics under retries). Source: ARCH-REVIEW-1 scenarios 3 and 9, ADR-0014.
 - [Proposed] V4 design line: design a validation step before an attempt is accepted as successful; currently success is decided solely by exit code and error field (`domain.IsFailedOutcome` in `internal/domain/failure.go:7`). Source: ARCH-REVIEW-1 scenario 10.
 - [Proposed, measurement approved in principle 2026-12-01] C4 (V2-2b): Measurement only, no production behaviour change: per operation (submit, empty poll, poll with work, commit, cancel, register) queries per operation, transaction duration, pool acquire wait, and for the coordinator service mutex (SEC-036) three separately labelled quantities: **measured wait time** (time from requesting the lock to acquiring it), **measured hold time** (time from acquiring to releasing it), and **derived estimates** (for example, latency at concurrency 1), never presented as measurements. Acquisition and release are instrumented separately if practical. If that needs a build-tagged hook inside a production package, the hook needs its own owner approval first. Every run checks the job and attempt invariants. Not started. C5: Narrow the service mutex only if C4 measures material contention and correctness-preserving concurrency tests exist for each invariant the mutex protects. [Conditional] Not started. (The V2-2 results in `docs/benchmarks/` are the first measurement; SEC-036 and SEC-037 are Informational. Source: ARCH-REVIEW-1, SEC-036, SEC-037.)
-- [Approved policy, OD-28, 2026-12-01] C1: Remove `lease_token_hash` from public `/v1` attempt responses through an API response type in `internal/api` (`domain.Attempt` and storage unchanged), with tests proving neither the hash nor the raw lease token is returned by any attempt endpoint. Not started, not authorized.
 - [Approved policy, OD-27, 2026-12-01] C3: Reject trailing JSON values and duplicate object keys with 400, tolerate unknown fields, and keep every other v1 decoding behaviour (including case-insensitive field matching). First step: an executed go1.27.4 probe across all seven request decode paths (`internal/api/handlers.go` ×5, `internal/api/nodes.go` ×2), with before/after compatibility tests. Not started, not authorized.
 
 ## Follow-ups
