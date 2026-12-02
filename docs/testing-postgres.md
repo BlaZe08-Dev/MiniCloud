@@ -171,7 +171,7 @@ test, when a database test runs in no target or in two. Place a new database tes
 - `./tests/integration`: add its top-level name to `tests/db-integration-tests.list` (any name; keep the
   file sorted), or to `OUTAGE_TESTS` if it stops the shared container, never both;
 - `./tests/review`: put the database part in a subtest named `postgres` (`DB_REVIEW_RUN`);
-- `./tests/faultinject` or `./tests/abuse`: name it `TestFault_*` or `TestAbuse_*` and regenerate
+- `./tests/faultinject` or `./tests/abuse`: give it a name matching `SECURITY_TESTS` and regenerate
   `tests/security-tests.list` (command in the Makefile);
 - any other package: move it into one of the above, or add the package to a target in the Makefile.
 
