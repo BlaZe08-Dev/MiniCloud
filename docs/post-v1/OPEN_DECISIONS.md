@@ -51,7 +51,7 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 | OD-25 | First non-Linux target, and when it is built and tested | Options: Linux arm64, macOS, Windows. Needs its own build, tests and approved task. Not answered. Owner: owner. | V3-3 |
 | OD-26 | Recovery objectives (RPO, RTO) for PostgreSQL state | No options proposed; the owner sets the values. Not answered. Owner: owner. | V3-5 (C8) |
 | OD-27 | Request JSON strictness | Answered 2026-12-01: reject trailing values and duplicate keys, tolerate unknown fields, keep other v1 semantics. Implementation gated on the executed go1.27.4 probe across seven decode paths with before/after compatibility tests. Owner: owner. | V2 security gate (C3) |
-| OD-28 | Remove `lease_token_hash` from public `/v1` attempt responses | Answered 2026-12-01: yes, through an API response type, with tests proving neither the hash nor the raw lease token is exposed. Owner: owner. | V2 security gate (C1) |
+| OD-28 | Remove `lease_token_hash` from public `/v1` attempt responses | Answered 2026-12-01: yes, through an API response type, with tests proving neither the hash nor the raw lease token is exposed. Owner: owner. Implemented by C1 (merge `6dd1cc8`). | V2 security gate (C1) |
 | OD-29 | Target scale for V2 measurements (nodes, workers, jobs per second) and the contention threshold for C5 | Not answered. Owner: owner. | C5 |
 
 ## Approval rule
