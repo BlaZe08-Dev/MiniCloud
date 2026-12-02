@@ -1,7 +1,7 @@
 # ADR 0020: Round-Robin Uses the Worker's Real Slots
 
 ## Status
-Accepted (2026-11-19, end of task V2-0b Stage B, branch `agent/claude/V2-0b`, awaiting audit and merge). Proposed in Stage A; approved by the orchestrator ("ADR approved") with the decisions below (the record is `docs/agents/handoffs/V2-0b-orchestrator-decisions.md`); implemented in Stage B. Evidence: `docs/agents/handoffs/V2-0b.md` and `docs/agents/handoffs/V2-0b-evidence/`.
+Accepted (2026-11-19, end of task V2-0b Stage B; merged in PR #63 and PR #64, released in `v1.1.0`). Proposed in Stage A; approved by the orchestrator ("ADR approved") with the decisions below (the record is `docs/agents/handoffs/V2-0b-orchestrator-decisions.md`); implemented in Stage B. Evidence: `docs/agents/handoffs/V2-0b.md` and `docs/agents/handoffs/V2-0b-evidence/`.
 
 **Decided (orchestrator, 2026-11-19; the owner can overrule):**
 - Q1: option A. Optional register field `executes_concurrently`, migration `000006`; V2-1 moves to `000007`.
@@ -278,7 +278,7 @@ Report for each: wall time, maximum concurrent attempts, attempts per job, lapse
 - Old workers keep exactly today's behaviour (option A).
 - A hostile registration can now hold up to 8 reservations and keep claiming under `round_robin` (Section 2.5); the bound is named, tested and recorded.
 - The `round_robin` per-wave overhead (Section 1.2) is not removed by this slice; it is measured again.
-- [Proposed] A reservation of a worker that re-registered without the reserved task type, or with fewer slots, is not revoked at once; it lapses after the window (owner decision Q7, FS-28). A later slice may revoke it in the pass.
+- [Decided, V2-0b merged in PR #63 and PR #64] A reservation of a worker that re-registered without the reserved task type, or with fewer slots, is not revoked at once; it lapses after the window (owner decision Q7, FS-28). A later slice may revoke it in the pass.
 
 ## 4. Open questions for the owner (item 11); answered in the Status section
 - **Q1.** Item 6: option A (optional `executes_concurrently` register field and migration `000006`, V2-1 moves to `000007`), B or C?

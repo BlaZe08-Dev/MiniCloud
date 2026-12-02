@@ -261,9 +261,9 @@ jobs -> workers -> attempts -> results -> job_events
 - Invariant 3: Stale Attempt Rejection (no resurrection of expired attempts)
 - Invariant 6: Lease Expiry Meaning (coordinator loss of trust, not worker death)
 
-## Amendment 2026-12-01: `lease_token_hash` is storage-only (OD-28, C1) [Proposed until merged]
+## Amendment 2026-12-01: `lease_token_hash` is storage-only (OD-28, C1)
 
-Status: Proposed until the owner merges C1. The sections above are left as written.
+Status: Accepted (C1 merged in `6dd1cc8`, audit `f2a3251`). The sections above are left as written.
 
 - **Owner decision (OD-28, 2026-12-01):** `attempts.lease_token_hash` is storage-only and never appears in an API response. The raw `lease_token` is returned only to the claiming worker in the poll reply (and is sent back by that worker on renew and commit); no attempt read endpoint returns it either.
 - **How:** `internal/api` maps `domain.Attempt` to its own response type that has no lease fields. `domain.Attempt` and storage are unchanged.

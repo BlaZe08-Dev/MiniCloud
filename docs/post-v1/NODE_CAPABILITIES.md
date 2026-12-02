@@ -1,6 +1,6 @@
 # Node Capability Registry and Node Agent Specification
 
-Status: designed, not executed. Slices: V2-1 (nodes, hardware, telemetry, `workers.node_id`), V2-3 (resource-aware policy), V3-2 (authenticated enrollment), V3-3 (Node Agent), V4-3 (`node_tools`, tool-aware placement). See [`ROADMAP.md`](ROADMAP.md).
+Status: V2-1 implemented (merged in V2-1a–e and NODE-HARDEN, `v1.2.0`); V2-3, V3-2, V3-3, and V4-3 remain designed, not executed. Slices: V2-1 (nodes, hardware, telemetry, `workers.node_id`), V2-3 (resource-aware policy), V3-2 (authenticated enrollment), V3-3 (Node Agent), V4-3 (`node_tools`, tool-aware placement). See [`ROADMAP.md`](ROADMAP.md).
 
 ## Device model (owner decision D3)
 
@@ -116,17 +116,17 @@ Status: **[Proposed]**, designed, not executed. Slice V2-3; needs the V2-3 ADR a
 |---|---|---|
 | Speed | V2-2 benchmark results, the median of N runs (N open, OD-22). Not datasheet specs. | [Proposed] |
 | Telemetry (CPU load, free RAM) | Smoothed with an exponential moving average plus hysteresis (parameters set from V2-2 measurements, OD-22). | [Proposed] |
-| Freshness | Every capability and telemetry record has a time-to-live (values open, OD-23). An expired record counts as unknown. Unknown fails a hard constraint and never passes it. | [Proposed]; "absent data means unknown, never zero or unlimited" and "stale telemetry is never treated as current" are existing design text in [`ROADMAP.md`](ROADMAP.md) and the rules above, not an accepted ADR, so also [Proposed] |
+| Freshness | Every capability and telemetry record has a time-to-live (telemetry interval and `3x` expiry decided and implemented in [ADR-0022](../adr/0022-node-capability-model.md) Section 18, NODE-HARDEN `35a1439`). An expired record counts as unknown. Unknown fails a hard constraint and never passes it. | [Decided] for telemetry interval/expiry (ADR-0022 Section 18); [Proposed] for V2-3 hard-constraint use |
 
 ### What already exists (V1 code, not part of the proposal)
 
 | Fact | Where | Label |
 |---|---|---|
-| The assignment pass filters eligible workers by `supported_tasks`, health, heartbeat and poll recency, and free slots | `internal/storage/postgres/assignment.go:387` and `:476` (`$1::text = ANY(w.supported_tasks)`) | [Decided] confirmed by code reading |
-| The `fifo_pull` claim filters queued jobs by the worker's `supported_tasks` | `internal/storage/postgres/repository.go:848` (`task_type = ANY($1::text[])`) | [Decided] confirmed by code reading |
-| The fallback claim filters by `supported_tasks` | `internal/storage/postgres/assignment.go:578` | [Decided] confirmed by code reading |
+| The assignment pass filters eligible workers by `supported_tasks`, health, heartbeat and poll recency, and free slots | `internal/storage/postgres/assignment.go` (`assignChooseWorker`, `assignLockAndRecheck`, `$1::text = ANY(w.supported_tasks)`) | [Decided] confirmed by code reading |
+| The `fifo_pull` claim filters queued jobs by the worker's `supported_tasks` | `internal/storage/postgres/repository.go` (`DispatchNextJob`, `task_type = ANY($1::text[])`) | [Decided] confirmed by code reading |
+| The fallback claim filters by `supported_tasks` | `internal/storage/postgres/assignment.go` (`claimTx`) | [Decided] confirmed by code reading |
 | Round-robin assignment with one cursor per task type | [ADR-0017](../adr/0017-assignment-round-robin.md) section 2.3 | [Decided] |
-| Capped exponential backoff with jitter on the worker poll loop | `internal/worker/client.go:74` (`ComputeBackoffWithJitter`) | [Decided] confirmed by code reading |
+| Capped exponential backoff with jitter on the worker poll loop | `internal/worker/client.go` (`ComputeBackoffWithJitter`) | [Decided] confirmed by code reading |
 | Capped exponential backoff with jitter for job retries | `internal/domain/retry.go` (`ComputeBackoff`, ADR-0015) | [Decided] confirmed by code reading |
 
 No V1 code filters by OS, architecture, tool or RAM, and nothing scores workers by speed or capacity.
@@ -152,7 +152,7 @@ Use versioned capability documents. Unknown fields should be safely ignored only
 
 ## Slot semantics
 
-A slot represents a real concurrently supervised execution capacity, not merely a configured number. Do not advertise N slots while the agent serially executes one task. The V1.0.0 worker did exactly that (`available_slots` equalled `TotalSlots` while one task ran at a time; confirmed by code reading in PV-01). Slice V2-0 (ADR-0019) fixes it: the worker runs up to `TotalSlots` attempts concurrently and reports `TotalSlots` minus the running attempts. Introduce concurrency only with explicit per-tool and per-node limits, resource accounting, cancellation behavior, and race tests.
+A slot represents a real concurrently supervised execution capacity, not merely a configured number. Do not advertise N slots while the agent serially executes one task. The V1.0.0 worker did exactly that (`available_slots` equalled `TotalSlots` while one task ran at a time; confirmed by code reading in PV-01). Slice V2-0 (ADR-0019) fixed it: the worker runs up to `TotalSlots` attempts concurrently and reports `TotalSlots` minus the running attempts. Introduce concurrency only with explicit per-tool and per-node limits, resource accounting, cancellation behavior, and race tests.
 
 ## Platform support
 

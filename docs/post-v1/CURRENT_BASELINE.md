@@ -32,7 +32,7 @@ MiniCloud V1 is a Go distributed job-execution platform with:
 - `internal/scheduler`: scheduler interface, an older deterministic round-robin selector (`RoundRobinScheduler`), and the pure ADR-0017 round-robin rule (`NextAfterCursor`, `CursorSet`). The binary constructs `RoundRobinScheduler` and injects it into the coordinator service, but no production code calls `SelectWorker`; the pure rule is on the production path through the assignment repositories (confirmed by code reading in PV-01).
 - `internal/queue`: queue abstraction and in-memory implementation; it is not used by the current production dispatch path.
 
-PostgreSQL is the durable source of truth for jobs, attempts, workers, results, and job events. The current migration sequence includes `000001` through `000005`; `000005` is already used for assignment-based round-robin.
+PostgreSQL is the durable source of truth for jobs, attempts, workers, nodes, results, and job events. The current migration sequence includes `000001` through `000008`: `000005` for assignment-based round-robin, `000006` for `workers.executes_concurrently` (V2-0b), `000007` for the node capability model (V2-1b), and `000008` for the node telemetry interval and expiry (NODE-HARDEN).
 
 ## Current dispatch behavior
 
@@ -50,7 +50,7 @@ Important code distinction: `internal/scheduler.RoundRobinScheduler.SelectWorker
 - The executor interface accepts validated payload bytes, a context, and a timeout; output is bounded.
 - The worker process communicates with the coordinator over HTTP and handles registration, heartbeats, polling, lease renewal, execution, and result reporting.
 - Since V2-0 ([ADR-0019](../adr/0019-worker-concurrency-semantics.md)) the worker runs a bounded pool of up to `MINICLOUD_WORKER_SLOTS` (default 4, at most 1024) concurrent attempts of the built-in tasks; it is not a general-purpose pool of heterogeneous AI CLI processes. A worker with no free slot does not poll.
-- **Resolved by V2-0 (was the finding carried into V2):** in V1 the worker ran one task at a time while register and heartbeat reported `available_slots` equal to `TotalSlots`. They now report `TotalSlots` minus the running attempts (`internal/worker/client.go` func `availableSlots`). The coordinator still ignores the reported field and derives capacity from PENDING and RUNNING attempts. Under the default `round_robin` policy `domain.EffectiveWorkerSlots = 1` keeps reservations to one job per idle worker, so parallelism stays one job per worker until slice V2-0b; `fifo_pull` gives a worker up to `TotalSlots` jobs.
+- **Resolved by V2-0 and V2-0b:** in V1 the worker ran one task at a time while register and heartbeat reported `available_slots` equal to `TotalSlots`. Since V2-0 they report `TotalSlots` minus the running attempts (`internal/worker/client.go` func `availableSlots`). The coordinator still ignores the reported field and derives capacity from PENDING and RUNNING attempts. V2-0b ([ADR-0020](../adr/0020-round-robin-real-slots.md), migration `000006`) removed `domain.EffectiveWorkerSlots` and enabled `round_robin` to reserve up to `total_slots` (capped at 8) for workers declaring `executes_concurrently`.
 - There is no provider adapter system and no CLI discovery/launch capability.
 
 ## Current worker/node metadata
@@ -66,11 +66,11 @@ Important code distinction: `internal/scheduler.RoundRobinScheduler.SelectWorker
 - CLI authentication/readiness status
 - per-tool execution modes or capabilities
 
-No separate node-capability registry exists in V1.
+No separate node-capability registry existed in V1. V2-1 ([ADR-0022](../adr/0022-node-capability-model.md), migrations `000007` and `000008`, released in `v1.2.0`) added the node and capability registry (`nodes`, `node_hardware`, `node_telemetry`, `workers.node_id`); `node_tools` remains deferred to V4-3.
 
 ## Current user interfaces
 
-- HTTP API routes cover job submission, job inspection, attempts, cancellation, worker listing, worker registration/heartbeat/poll, result reporting, lease renewal, and health/readiness.
+- HTTP API routes cover job submission, job inspection, attempts, cancellation, worker listing, worker registration/heartbeat/poll, result reporting, lease renewal, health/readiness, and (when local-only) node registration, node telemetry, node listing, and node inspection (`POST /v1/nodes/register`, `POST /v1/nodes/{node_id}/telemetry`, `GET /v1/nodes`, `GET /v1/nodes/{node_id}`).
 - `mc` currently offers basic submit/get/attempts/workers commands (no cancel command; cancellation is an HTTP API call).
 - There is no web chat UI, workflow DAG API, official SDK, or primary-agent integration adapter in the inspected V1 source.
 

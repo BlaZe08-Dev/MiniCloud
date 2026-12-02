@@ -88,9 +88,9 @@ The repository owner has **APPROVED** `jackc/pgx/v5` + `pgxpool` and `postgres:1
 - **Negative:**
   - Introduces MiniCloud's first external Go module dependency tree (`github.com/jackc/pgx/v5`) in Slice 3b for the migration runner and schema invariant testing.
 
-## Amendment 2026-11-30: Go 1.27.4 (GO-127) [Proposed]
+## Amendment 2026-11-30: Go 1.27.4 (GO-127)
 
-Status: Proposed. It takes effect when the owner merges GO-127. The sections above are left as written; where they name `go1.22.2`, `go <= 1.22` or `v5.7.1`, this amendment replaces them from the merge on.
+Status: Accepted (GO-127 merged in `0510405`, audit `67aaf49`). The sections above are left as written; where they name `go1.22.2`, `go <= 1.22` or `v5.7.1`, this amendment replaces them from the merge on.
 
 - **Toolchain:** the development host and release builds use `go1.27.4`. `go.mod` says `go 1.27.4` and has no `toolchain` directive; `GOTOOLCHAIN=local` stays (condition 2), and `scripts/check-go-version.sh` keeps its exact match against the `go.mod` line.
 - **Why:** Go supports only the two newest minor releases (1.27 and 1.26 on 2026-11-30). Go 1.22 gets no security fixes, and MiniCloud is an HTTP server. On the base commit `govulncheck ./...` with `go1.22.2` reported 52 reachable vulnerabilities; on the GO-127 branch with `go1.27.4` it reported none (`reports/claude/GO-127.md`).
