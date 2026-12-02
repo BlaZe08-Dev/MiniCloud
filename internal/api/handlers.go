@@ -101,6 +101,16 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	_, _ = w.Write(append(b, '\n')) // trailing newline, as json.Encoder wrote
 }
 
+// decodeJSONBody decodes a /v1 request body into v (OD-27, ADR-0004 amendment 2026-12-02). The body
+// must be exactly one JSON value with unique member names; names equal under v1's case-insensitive
+// matching count as duplicates. UnmarshalRead reads to EOF, so trailing data, including padding past
+// the MaxBytesReader limit, is an error. Every other v1 semantic comes from DefaultOptionsV1: unknown
+// members ignored, case-insensitive names, invalid UTF-8 replaced by U+FFFD. Callers map any error
+// to the fixed MALFORMED_JSON message, so decoder text never reaches the client.
+func decodeJSONBody(r *http.Request, v any) error {
+	return jsonv2.UnmarshalRead(r.Body, v, json.DefaultOptionsV1(), jsontext.AllowDuplicateNames(false))
+}
+
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	if status == http.StatusServiceUnavailable && code == "SERVICE_UNAVAILABLE" {
 		w.Header().Set("Retry-After", "1")
@@ -200,7 +210,7 @@ type SubmitJobRequest struct {
 
 func (h *Handler) HandleSubmitJob(w http.ResponseWriter, r *http.Request) {
 	var req SubmitJobRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSONBody(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
 		return
 	}
@@ -373,7 +383,7 @@ type registerWorkerRequest struct {
 
 func (h *Handler) HandleRegisterWorker(w http.ResponseWriter, r *http.Request) {
 	var req registerWorkerRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSONBody(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
 		return
 	}
@@ -440,7 +450,7 @@ func (h *Handler) HandleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) 
 	}
 
 	var req HeartbeatRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSONBody(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
 		return
 	}
@@ -501,7 +511,7 @@ func (h *Handler) HandleReportResult(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req ReportResultRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSONBody(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
 		return
 	}
@@ -567,7 +577,7 @@ func (h *Handler) HandleRenewLease(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req RenewLeaseRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSONBody(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
 		return
 	}

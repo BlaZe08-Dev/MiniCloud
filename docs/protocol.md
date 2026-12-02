@@ -8,7 +8,8 @@ MiniCloud uses HTTP/1.1 with JSON payloads for both the public Client API and th
 ## 2. Global Protocol Rules & Limits
 
 - **Content-Type:** `application/json` required for all request and response bodies.
-- **Maximum Request Body Size:** 1 MiB (hard server limit via `http.MaxBytesReader`).
+- **Maximum Request Body Size:** 1 MiB (hard server limit via `http.MaxBytesReader`). The limit covers the whole body, including anything after the JSON value: a valid value padded past 1 MiB is rejected (C3, OD-27).
+- **Request Body Rules (C3, OD-27, [ADR 0004](adr/0004-version-boundaries-and-compatibility.md) amendment 2026-12-02):** every `/v1` request body must be exactly one JSON value (whitespace after it is allowed; a second value or any other trailing data is not) whose objects have unique member names at every depth, including inside `payload` (for example `"payload":{"a":1,"a":2}` is rejected). Names that differ only in case count as duplicates for documented fields and their nested objects (such as `hardware`), because those names still match case-insensitively; inside `payload`, which is free-form and stored byte for byte as sent, `{"a":1,"A":2}` is two different names and is accepted. Unknown fields are ignored. Invalid UTF-8 in a string is replaced with U+FFFD, except inside `payload`, where the bytes are stored and returned unchanged. Any violation, like any other decode failure, answers 400 `MALFORMED_JSON` with the fixed message `malformed JSON request body`.
 - **Maximum Task Payload Size:** 64 KiB.
 - **Maximum Task Output Size:** 64 KiB (clamped via `ClampText`).
 - **Maximum Attempt Error Text Size:** 10 KiB (10,240 bytes clamped via `ClampText`).

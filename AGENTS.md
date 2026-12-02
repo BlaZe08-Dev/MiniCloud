@@ -60,6 +60,7 @@ working code. Major changes are designed and reviewed before they are built.
 - Compatibility: additive-only changes within the `/v1` API; forward-only migrations
   (ADR-0010); tests protect architectural invariants.
   Exception (owner decision for OD-28, 2026-12-01; ADR-0004 amendment): a field that `docs/protocol.md` never documented and that exposes internal security material may be removed from `/v1` responses, only with an owner decision in an ADR, a CHANGELOG "Behaviour change" entry and proof that first-party clients don't read it; `lease_token_hash` is the only recorded case.
+  Exception (owner decision for OD-27, 2026-12-02; ADR-0004 amendment): `/v1` may reject a request body that is not exactly one JSON value with unique member names (trailing data, duplicate names including names equal under the existing case-insensitive matching, or trailing content past the body limit), only with an owner decision in an ADR and a CHANGELOG "Behaviour change" entry; no other request that is valid today may start failing.
 - No new dependency without explicit owner approval and an ADR (pgx was approved in
   ADR-0009; Redis client is a V2 decision).
 - Kubernetes and multi-tenancy stay prohibited. Consensus/Raft/Paxos stays deferred
