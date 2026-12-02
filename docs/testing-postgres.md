@@ -120,7 +120,7 @@ db-psql:
 db-reset-test:
 	@docker compose -f deployments/docker-compose.yml --env-file .env exec -T postgres sh -c '...'
 
-# Run database tests with MINICLOUD_TEST_DATABASE_URL loaded from .env without echoing
+# Run every database test that is not in test-security or test-outage (one test process at a time)
 test-db:
 	@...
 
@@ -128,3 +128,36 @@ test-db:
 test-security:
 	@...
 ```
+
+### `make test-db`
+
+**Database URL** (the same rule as `make test-security`, in `tests/require-own-db.sh`), first match wins:
+
+1. an exported `MINICLOUD_TEST_DATABASE_URL` (even an empty one, which is then refused);
+2. the make variable (`make test-db MINICLOUD_TEST_DATABASE_URL=...`);
+3. the `MINICLOUD_TEST_DATABASE_URL=` line of `.env`.
+
+**Guard:** before any test runs, the target refuses (exit 2) an unset URL, a database name that does not
+end in `_test`, and the shared `minicloud_test`. The assignment advisory key is database-wide (ADR-0017
+INV-22), so two test processes on one database break each other's tests; every agent uses its own
+`minicloud_<agent>_test`. `ALLOW_SHARED_DB=1 make test-db` lets `minicloud_test` through (only when nothing
+else uses it); it never lets an unset or non-`_test` URL through.
+
+```bash
+# per-agent database from the environment (wins over .env)
+MINICLOUD_TEST_DATABASE_URL='postgres://<user>:<password>@127.0.0.1:5433/minicloud_claude_test?sslmode=disable' make test-db
+# shared database, deliberately
+ALLOW_SHARED_DB=1 make test-db
+```
+
+**What it runs** (each `go test` call runs after the previous one):
+
+- every test in `./internal/storage/postgres/...` and `./internal/coordinator/...` (`-p 1`);
+- the `./tests/integration` tests named in `tests/db-integration-tests.list`: every database test there
+  except the three container-restarting tests that only `make test-outage` runs. A `-list` guard
+  compares the list with `go test -list` and fails with the missing and extra names on any difference;
+- the `postgres` subtests of `./tests/review` (`-run '/^postgres$'`), so their `memory` subtests are not
+  run a second time.
+
+`./tests/faultinject` and `./tests/abuse` stay in `make test-security`; every test that needs the
+database URL runs in exactly one of `test-db`, `test-security` and `test-outage`.

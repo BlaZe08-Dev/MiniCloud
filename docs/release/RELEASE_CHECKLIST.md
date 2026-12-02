@@ -27,8 +27,9 @@ This checklist documents the procedure for producing official MiniCloud releases
      make test-docs
      env -u MINICLOUD_TEST_DATABASE_URL go test -v -count=1 ./...
      env -u MINICLOUD_TEST_DATABASE_URL make test-race
-     make test-db
-     make test-security
+     # The guard refuses the shared minicloud_test that ~/MiniCloud/.env points at: export an idle agent's own database.
+     ( export MINICLOUD_TEST_DATABASE_URL="$(grep -E '^MINICLOUD_TEST_DATABASE_URL=' ~/MiniCloud-claude/.env | cut -d= -f2-)"
+       make test-db && make test-security )                       # minicloud_claude_test; the subshell keeps the export out of later commands
      make test-outage CONFIRM=minicloud-postgres                  # run last with every agent idle
      ```
    - Count top-level lines starting with `--- PASS`, `--- SKIP`, and `--- FAIL` to verify gate results.
