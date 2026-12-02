@@ -79,41 +79,43 @@ ALLOW_SHARED_DB ?=
 MINICLOUD_TEST_DATABASE_URL ?=
 RESOLVE_DB_URL = ALLOW_SHARED_DB="$${ALLOW_SHARED_DB:-$(ALLOW_SHARED_DB)}" tests/require-own-db.sh $@ "$(MINICLOUD_TEST_DATABASE_URL)"
 
-# Coverage rule (GATE-1): every test that needs MINICLOUD_TEST_DATABASE_URL runs in exactly one of
-# test-db, test-security or test-outage. test-db runs:
-#   - every test in ./internal/storage/postgres/... and ./internal/coordinator/...;
-#   - the ./tests/integration tests in tests/db-integration-tests.list (all DB tests there except the
-#     three test-outage ones). The sorted names that go test -list prints for DB_INTEGRATION_TESTS,
-#     minus OUTAGE_TESTS, must equal the list exactly: go test -run exits 0 for a pattern that matches
-#     nothing, and a count alone stays green when one test is renamed and another added. On a
-#     difference the target prints the missing and the extra names and fails. A new DB test in
-#     ./tests/integration must use one of the prefixes below (or extend the pattern). Regenerate with:
-#       env -u MINICLOUD_TEST_DATABASE_URL go test -list '^(TestPostgres|TestSecurity_PartD_|TestLeakScanPollHelper_)' ./tests/integration/ | grep '^Test' | grep -vE '^(TestPostgresWiring_DatabaseOutageAndRecovery|TestSecurity_PartD_Outage_MidDispatchAndMidCommit|TestSecurity_PartD_LeakScan)$' | LC_ALL=C sort > tests/db-integration-tests.list
-#   - the "postgres" subtests of ./tests/review (-run '/^postgres$'), so the "memory" subtests that
+# Coverage rule (GATE-1, GATE-2): every test that needs MINICLOUD_TEST_DATABASE_URL runs in exactly one
+# of test-db, test-security or test-outage. scripts/check-db-coverage.sh enforces it in make gate: it
+# finds database tests by the unset run's skip messages (not by name), reads the targets from the
+# variables here (make print-VAR), and fails on a database test that no target runs or two targets run.
+# test-db runs:
+#   - every test in DB_PACKAGES;
+#   - the INTEGRATION_PACKAGE tests named in tests/db-integration-tests.list (every DB test there
+#     except the OUTAGE_TESTS ones). Add a new DB test there by name, any name (GATE-2 removed the old
+#     name-prefix pattern; the gate checker finds unlisted DB tests). The target fails when a listed
+#     name is not found by go test -list, because go test -run exits 0 for a pattern matching nothing.
+#   - the "postgres" subtests of DB_REVIEW_PACKAGE (-run DB_REVIEW_RUN), so the "memory" subtests that
 #     the unset gate already runs are not run twice. A top-level review test without subtests would
 #     run in full here.
 # One test process at a time per test database (-p 1, and the go test calls run one after the other):
 # the assignment pass advisory key is database-wide (ADR-0017 INV-22, implementation note 15), so two
 # test processes on one database make each other's passes skip and the assignment tests fail.
-DB_INTEGRATION_TESTS := ^(TestPostgres|TestSecurity_PartD_|TestLeakScanPollHelper_)
+DB_PACKAGES := ./internal/storage/postgres/... ./internal/coordinator/...
+INTEGRATION_PACKAGE := ./tests/integration/
 DB_INTEGRATION_TEST_LIST := tests/db-integration-tests.list
+DB_REVIEW_PACKAGE := ./tests/review/
+DB_REVIEW_RUN := /^postgres$$
 
 test-db: go-version
 	@if [ ! -f $(DB_INTEGRATION_TEST_LIST) ]; then echo "$(DB_INTEGRATION_TEST_LIST) missing" >&2; exit 1; fi
 	@set -e; \
 	URL=$$($(RESOLVE_DB_URL)); \
 	ACT=$$(mktemp); trap 'rm -f "$$ACT"' EXIT; \
-	env -u MINICLOUD_TEST_DATABASE_URL go test -list '$(DB_INTEGRATION_TESTS)' ./tests/integration/ | grep '^Test' | grep -vE '$(OUTAGE_TESTS)' | LC_ALL=C sort > "$$ACT" || true; \
-	if ! diff -q $(DB_INTEGRATION_TEST_LIST) "$$ACT" >/dev/null; then \
-		echo "FALSE-GREEN GUARD: pattern '$(DB_INTEGRATION_TESTS)' (minus the outage tests) does not match $(DB_INTEGRATION_TEST_LIST)" >&2; \
-		echo "missing (in the list, not found by go test -list):" >&2; LC_ALL=C comm -23 $(DB_INTEGRATION_TEST_LIST) "$$ACT" | sed 's/^/  /' >&2; \
-		echo "extra (found by go test -list, not in the list):" >&2; LC_ALL=C comm -13 $(DB_INTEGRATION_TEST_LIST) "$$ACT" | sed 's/^/  /' >&2; \
+	env -u MINICLOUD_TEST_DATABASE_URL go test -list . $(INTEGRATION_PACKAGE) | grep '^Test' | LC_ALL=C sort > "$$ACT" || true; \
+	MISSING=$$(LC_ALL=C sort $(DB_INTEGRATION_TEST_LIST) | LC_ALL=C comm -23 - "$$ACT"); \
+	if [ -n "$$MISSING" ]; then \
+		echo "FALSE-GREEN GUARD: names in $(DB_INTEGRATION_TEST_LIST) not found by go test -list:" >&2; echo "$$MISSING" | sed 's/^/  /' >&2; \
 		exit 1; \
 	fi; \
 	RUN="^($$(paste -sd'|' $(DB_INTEGRATION_TEST_LIST)))$$"; \
-	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -v -race -count=1 -p 1 ./internal/storage/postgres/... ./internal/coordinator/...; \
-	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -v -race -count=1 -run "$$RUN" ./tests/integration/; \
-	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -v -race -count=1 -run '/^postgres$$' ./tests/review/
+	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -v -race -count=1 -p 1 $(DB_PACKAGES); \
+	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -v -race -count=1 -run "$$RUN" $(INTEGRATION_PACKAGE); \
+	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -v -race -count=1 -run '$(DB_REVIEW_RUN)' $(DB_REVIEW_PACKAGE)
 
 # P4-4e executed fault-injection and API-abuse security suite. The database URL follows the shared
 # rule above (RESOLVE_DB_URL: exported, then make variable, then .env; minicloud_test refused unless
@@ -132,20 +134,21 @@ test-db: go-version
 # reserved. Measured in P4-08f fix round 1: before -p 1, 4 of 6 runs failed with a skipped pass.
 SECURITY_TESTS := ^(TestFault_|TestAbuse_)
 SECURITY_TEST_LIST := tests/security-tests.list
+SECURITY_PACKAGES := ./tests/faultinject/ ./tests/abuse/
 
 test-security: go-version
 	@if [ ! -f $(SECURITY_TEST_LIST) ]; then echo "$(SECURITY_TEST_LIST) missing" >&2; exit 1; fi
 	@set -e; \
 	URL=$$($(RESOLVE_DB_URL)); \
 	ACT=$$(mktemp); trap 'rm -f "$$ACT"' EXIT; \
-	env -u MINICLOUD_TEST_DATABASE_URL go test -list '$(SECURITY_TESTS)' ./tests/faultinject/ ./tests/abuse/ | grep '^Test' | LC_ALL=C sort > "$$ACT" || true; \
+	env -u MINICLOUD_TEST_DATABASE_URL go test -list '$(SECURITY_TESTS)' $(SECURITY_PACKAGES) | grep '^Test' | LC_ALL=C sort > "$$ACT" || true; \
 	if ! diff -q $(SECURITY_TEST_LIST) "$$ACT" >/dev/null; then \
 		echo "FALSE-GREEN GUARD: pattern '$(SECURITY_TESTS)' does not match $(SECURITY_TEST_LIST)" >&2; \
 		echo "missing (in the list, not found by go test -list):" >&2; LC_ALL=C comm -23 $(SECURITY_TEST_LIST) "$$ACT" | sed 's/^/  /' >&2; \
 		echo "extra (found by go test -list, not in the list):" >&2; LC_ALL=C comm -13 $(SECURITY_TEST_LIST) "$$ACT" | sed 's/^/  /' >&2; \
 		exit 1; \
 	fi; \
-	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -v -race -count=1 -p 1 -timeout 20m -run '$(SECURITY_TESTS)' ./tests/faultinject/ ./tests/abuse/
+	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -v -race -count=1 -p 1 -timeout 20m -run '$(SECURITY_TESTS)' $(SECURITY_PACKAGES)
 
 # DANGEROUS: runs the tests that stop and start the SHARED minicloud-postgres container.
 # Never part of test-db or any default target. Requires CONFIRM=minicloud-postgres.
@@ -160,10 +163,10 @@ test-outage: go-version
 	@set -e; \
 	URL=$$(grep -E '^MINICLOUD_TEST_DATABASE_URL=' .env | cut -d= -f2-); \
 	if [ -z "$$URL" ]; then echo "MINICLOUD_TEST_DATABASE_URL not set in .env" >&2; exit 1; fi; \
-	N=$$(env -u MINICLOUD_TEST_DATABASE_URL go test -list '$(OUTAGE_TESTS)' ./tests/integration/ | grep -c '^Test' || true); \
+	N=$$(env -u MINICLOUD_TEST_DATABASE_URL go test -list '$(OUTAGE_TESTS)' $(INTEGRATION_PACKAGE) | grep -c '^Test' || true); \
 	if [ "$$N" != "$(OUTAGE_TEST_COUNT)" ]; then echo "FALSE-GREEN GUARD: outage pattern lists $$N tests, expected $(OUTAGE_TEST_COUNT)" >&2; exit 1; fi; \
 	MINICLOUD_TEST_DATABASE_URL="$$URL" MINICLOUD_ALLOW_CONTAINER_RESTART=1 MINICLOUD_CONFIRM_CONTAINER=minicloud-postgres \
-		go test -v -race -count=1 -run '$(OUTAGE_TESTS)' ./tests/integration/
+		go test -v -race -count=1 -run '$(OUTAGE_TESTS)' $(INTEGRATION_PACKAGE)
 
 clean:
 	rm -rf $(BIN_DIR)
@@ -180,3 +183,7 @@ bench: build
 	@URL=$$(grep -E '^MINICLOUD_TEST_DATABASE_URL=' .env | cut -d= -f2-); \
 	if [ -z "$$URL" ]; then echo "MINICLOUD_TEST_DATABASE_URL not set in .env" >&2; exit 1; fi; \
 	go run ./cmd/mcbench -scenario $(SCENARIO) -db-url "$$URL" -allowed-db $(BENCH_ALLOWED_DB) -bin-dir $(BIN_DIR) $(if $(BENCH_OUT),-out $(BENCH_OUT)) $(BENCH_ARGS)
+
+# Prints one variable (make -s print-VAR); scripts/check-db-coverage.sh reads the database targets with it.
+print-%:
+	@printf '%s\n' '$($*)'

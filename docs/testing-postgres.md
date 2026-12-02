@@ -155,9 +155,25 @@ ALLOW_SHARED_DB=1 make test-db
 - every test in `./internal/storage/postgres/...` and `./internal/coordinator/...` (`-p 1`);
 - the `./tests/integration` tests named in `tests/db-integration-tests.list`: every database test there
   except the three container-restarting tests that only `make test-outage` runs. A `-list` guard
-  compares the list with `go test -list` and fails with the missing and extra names on any difference;
+  fails when a listed name is not found by `go test -list`;
 - the `postgres` subtests of `./tests/review` (`-run '/^postgres$'`), so their `memory` subtests are not
   run a second time.
 
 `./tests/faultinject` and `./tests/abuse` stay in `make test-security`; every test that needs the
 database URL runs in exactly one of `test-db`, `test-security` and `test-outage`.
+
+**Registering a new database test** (GATE-2). `make gate` runs `scripts/check-db-coverage.sh` on the
+unset run's log. It finds database tests by their skip message (the helpers' "MINICLOUD_TEST_DATABASE_URL
+is unset" texts, and the outage tests' container-control skip), not by their names. It fails, naming the
+test, when a database test runs in no target or in two. Place a new database test like this:
+
+- `./internal/storage/postgres/...` or `./internal/coordinator/...`: nothing to do (`DB_PACKAGES`);
+- `./tests/integration`: add its top-level name to `tests/db-integration-tests.list` (any name; keep the
+  file sorted), or to `OUTAGE_TESTS` if it stops the shared container, never both;
+- `./tests/review`: put the database part in a subtest named `postgres` (`DB_REVIEW_RUN`);
+- `./tests/faultinject` or `./tests/abuse`: give it a name matching `SECURITY_TESTS` and regenerate
+  `tests/security-tests.list` (command in the Makefile);
+- any other package: move it into one of the above, or add the package to a target in the Makefile.
+
+A new skip helper must reuse one of the messages listed in `scripts/check-db-coverage.sh` (or be added
+there); a skip message that names the variable but is not listed fails the gate.
