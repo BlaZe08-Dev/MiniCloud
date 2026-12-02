@@ -37,6 +37,12 @@ step go build ./...
 step make test-docs
 step env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
 
+# GATE-2: every test skipped above for the missing database must run in exactly one database target.
+echo "== scripts/check-db-coverage.sh $LOG" >> "$LOG"
+cov=$(scripts/check-db-coverage.sh "$LOG" 2>&1) && cov_ok=1 || cov_ok=0
+echo "$cov" >> "$LOG"
+if [ "$cov_ok" -eq 1 ]; then echo "ok:     $(echo "$cov" | tail -1)"; else echo "FAILED: scripts/check-db-coverage.sh"; echo "$cov"; fail=1; fi
+
 # AGENTS.md section 6 count grep, over the -v run above (no other step prints --- lines unless it fails).
 pass=$(grep -c '^--- PASS' "$LOG"); skip=$(grep -c '^--- SKIP' "$LOG"); nfail=$(grep -c '^--- FAIL' "$LOG")
 echo "PASS $pass SKIP $skip FAIL $nfail"
