@@ -74,13 +74,13 @@ MiniCloud establishes the schema values as the canonical state names across the 
 
 | Domain Constant (`internal/domain/state.go`) | Constant Value | Schema Enum (`chk_attempts_state`) | Writing Code Path | State Transition Trigger |
 |---|---|---|---|---|
-| `AttemptPending` | `"PENDING"` | `PENDING` | `repo.AssignJob` (planned; post-Phase 4 Round-Robin) | Pre-assignment window before worker claims slot |
-| `AttemptRunning` | `"RUNNING"` | `RUNNING` | `repo.DispatchJob` (`internal/storage/postgres/repository.go:634`) and `repo.DispatchNextJob` (`internal/storage/postgres/repository.go:873`) | Worker claims job via pull dispatch |
-| `AttemptCompleted` | `"COMPLETED"` | `COMPLETED` | `repo.CommitAttempt` (`internal/storage/postgres/repository.go:946`) | Worker reports exit code 0 and empty error |
-| `AttemptFailed` | `"FAILED"` | `FAILED` | `repo.CommitAttempt` (`internal/storage/postgres/repository.go:946`) | Worker reports non-zero exit code or task error |
+| `AttemptPending` | `"PENDING"` | `PENDING` | Reserved in domain/schema (checked in active-attempt guards; ADR-0017 round-robin reserves on `jobs.reserved_for_worker_id` and `ClaimForPoll` inserts attempts directly in `RUNNING`) | Reserved pre-assignment state (not written by current dispatch) |
+| `AttemptRunning` | `"RUNNING"` | `RUNNING` | `repo.DispatchJob`, `repo.DispatchNextJob`, and `repo.ClaimForPoll` (`internal/storage/postgres/repository.go`, `internal/storage/postgres/assignment.go`) | Worker claims job via pull or assigned dispatch |
+| `AttemptCompleted` | `"COMPLETED"` | `COMPLETED` | `repo.CommitAttempt` (`internal/storage/postgres/repository.go`) | Worker reports exit code 0 and empty error |
+| `AttemptFailed` | `"FAILED"` | `FAILED` | `repo.CommitAttempt` (`internal/storage/postgres/repository.go`) | Worker reports non-zero exit code or task error |
 | `AttemptTimedOut` (reserved) | `"TIMED_OUT"` | `TIMED_OUT` | Reserved state in schema; not written in V1 | Reserved; worker executor timeout reports `FAILED` with execution timeout |
-| `AttemptCancelled` (canonical) / `AttemptCanceled` | `"CANCELLED"` | `CANCELLED` | Coordinator Sweeper / `repo.CommitAttempt` | Sweeper reaps attempt on CANCEL_REQUESTED job, or commit on terminal CANCELLED job closes running attempt |
-| `AttemptLost` (canonical) / `AttemptExpired` (alias) | `"LOST"` | `LOST` | Coordinator Sweeper (ADR-0014) | Lease expires without renewal (`lease_expires_at < clock_timestamp()`) |
+| `AttemptCancelled` | `"CANCELLED"` | `CANCELLED` | Coordinator Sweeper / `repo.CommitAttempt` | Sweeper reaps attempt on CANCEL_REQUESTED job, or commit on terminal CANCELLED job closes running attempt |
+| `AttemptLost` | `"LOST"` | `LOST` | Coordinator Sweeper (ADR-0014) | Lease expires without renewal (`lease_expires_at < clock_timestamp()`) |
 
 #### Code & API Mapping Plan
 Slice 4a updated `internal/domain/state.go` to declare:
@@ -94,13 +94,9 @@ const (
     AttemptCancelled AttemptState = "CANCELLED"
     AttemptLost      AttemptState = "LOST"
 )
-
-// Aliases preserved during Phase 4 transition for backwards compatibility:
-const (
-    AttemptCanceled = AttemptCancelled
-    AttemptExpired  = AttemptLost
-)
 ```
+Note: `AttemptCanceled` and `AttemptExpired` were removed in slice 4a (no compatibility aliases exist in `internal/domain/state.go`).
+
 In-memory attempt state validation: In Slice 4a, the in-memory repository validated attempt states against canonical attempt states (preventing typos like `"CANCELED"` from being stored in memory tests).
 
 #### Migration Impact
@@ -146,7 +142,7 @@ Reconciliation in slice 4a removed both unused constants. Neither constant was e
        (FAILED)                                  (CANCELLED)
 ```
 
-- `PENDING`: Staged for post-Phase 4 Assignment-Based Round-Robin slice (Candidate A pre-assignment window).
+- `PENDING`: Reserved pre-assignment state (checked in active-attempt queries alongside `RUNNING`). ADR-0017 assignment-based round-robin reserves jobs on the `jobs` row (`reserved_for_worker_id`) and `ClaimForPoll` inserts the attempt directly in `RUNNING`.
 - `RUNNING`: Initial state upon pull dispatch. Holds an active lease (`lease_expires_at`). Under the **Symmetric Accept-Until-Swept Rule**, renewals (`POST /renew`) and commits (`POST /result`) are accepted while `state == 'RUNNING'` even if `lease_expires_at` has passed on database time; renewal extends the lease from current database time (`clock_timestamp() + lease_duration`) (except on a CANCEL_REQUESTED job, where the renewal returns the current expiry unchanged without extending the lease). HTTP 409 Conflict (`LEASE_EXPIRED` / `domain.ErrLeaseExpired`) is returned only after the attempt has been swept to `LOST` by the coordinator sweeper.
 - `COMPLETED`: Terminal attempt success (exit code 0, empty error).
 - `FAILED`: Terminal attempt execution failure (non-zero exit code or application error).

@@ -2,9 +2,9 @@
 
 ## Status
 
-**Accepted (2026-11-21, owner decision).** Written 2026-11-20 by task V2-1-ADR (branch `agent/claude/V2-1-ADR`), revised after the first Gemini audit (`reports/gemini/V2-1-ADR-audit.md`, fix round 1), after the owner's answers Q1 to Q7 (fix round 2, 2026-11-20) and after the second audit (`reports/gemini/V2-1-ADR-audit2.md`, fix round 3, which also records the owner's answers on OQ-8 and the `sample_age_ms` wording and the acceptance, `docs/agents/handoffs/V2-1-owner-acceptance.md`). Design only: no Go code, no migration file and no test exists for anything in this ADR yet. Every test named below is a planned test. Each implementation slice (V2-1a to V2-1e, Section 15) still needs its own owner-approved task entry in `docs/agents/TASKS.md` before any code is written.
+**Accepted (2026-11-21, owner decision; V2-1a to V2-1e merged in PRs #77–#84 and `43a1f3c`, NODE-HARDEN merged in `35a1439`, released in `v1.2.0`).** Written 2026-11-20 by task V2-1-ADR (branch `agent/claude/V2-1-ADR`), revised after the first Gemini audit (`reports/gemini/V2-1-ADR-audit.md`, fix round 1), after the owner's answers Q1 to Q7 (fix round 2, 2026-11-20) and after the second audit (`reports/gemini/V2-1-ADR-audit2.md`, fix round 3, which also records the owner's answers on OQ-8 and the `sample_age_ms` wording and the acceptance, `docs/agents/handoffs/V2-1-owner-acceptance.md`).
 
-Owner answers used here: OD-08, OD-09 and OD-19, recorded verbatim in [`docs/agents/handoffs/V2-1-orchestrator-decisions.md`](../agents/handoffs/V2-1-orchestrator-decisions.md); and Q1 to Q7 (the former OQ-1 to OQ-7), recorded verbatim in [`docs/agents/handoffs/V2-1-owner-answers.md`](../agents/handoffs/V2-1-owner-answers.md). Also answered by the owner: OQ-8 and the `sample_age_ms` wording (2026-11-20 evening) and the acceptance of this ADR (2026-11-21), recorded in [`docs/agents/handoffs/V2-1-owner-acceptance.md`](../agents/handoffs/V2-1-owner-acceptance.md). Still open and not answered here: OD-20, OD-21, OD-22, OD-23 (values), OD-24, OD-25, the coordinator availability model and the target scale, and the V2-3 worker-declines design item (Section 16).
+Owner answers used here: OD-08, OD-09 and OD-19, recorded verbatim in [`docs/agents/handoffs/V2-1-orchestrator-decisions.md`](../agents/handoffs/V2-1-orchestrator-decisions.md); and Q1 to Q7 (the former OQ-1 to OQ-7), recorded verbatim in [`docs/agents/handoffs/V2-1-owner-answers.md`](../agents/handoffs/V2-1-owner-answers.md). Also answered by the owner: OQ-8 and the `sample_age_ms` wording (2026-11-20 evening) and the acceptance of this ADR (2026-11-21), recorded in [`docs/agents/handoffs/V2-1-owner-acceptance.md`](../agents/handoffs/V2-1-owner-acceptance.md). OD-23 (values) was subsequently decided and implemented in Section 18 (`NODE-HARDEN`, `35a1439`). Still open and not answered here: OD-20, OD-21, OD-22, OD-24, OD-25, the coordinator availability model and the target scale, and the V2-3 worker-declines design item (Section 16).
 
 Builds on [ADR 0018](0018-ai-assisted-workflow-dispatch.md) (owner decision D3, device model), [ADR 0020](0020-round-robin-real-slots.md) (slots per worker, the reservation cap), [ADR 0004](0004-version-boundaries-and-compatibility.md) and [ADR 0010](0010-migrations-policy.md) (additive `/v1`, forward-only migrations). Supporting design: [`docs/post-v1/NODE_CAPABILITIES.md`](../post-v1/NODE_CAPABILITIES.md).
 
@@ -817,9 +817,9 @@ Builder: Claude Code for V2-1b and V2-1c (migration, repository, locking); V2-1a
 - Identity, Observation and Authority stay separate: a UUID identifies, telemetry describes, authentication (V3-2) establishes trust. [Decided: owner principle]
 - Non-Linux machines report `os` and `arch` and nothing else until an adapter for them is built and tested. [Decided: OD-08]
 
-## 18. Amendment 2026-11-30: OD-23 values and node hardening (NODE-HARDEN) [Proposed]
+## 18. Amendment 2026-11-30: OD-23 values and node hardening (NODE-HARDEN)
 
-This section amends the ADR; earlier sections are not rewritten. Where they disagree with it, this section applies. It stays Proposed until the owner merges it. Task: NODE-HARDEN.
+This section amends the ADR; earlier sections are not rewritten. Where they disagree with it, this section applies. Accepted and merged in NODE-HARDEN (`35a1439`, audit `c3ffd72`, released in `v1.2.0`).
 
 ### 18.1 Owner decisions (owner decision, 2026-11-30)
 

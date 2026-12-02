@@ -1,7 +1,7 @@
 # MiniCloud Field Limits & Boundary Validation Specification
 
 ## Mission & Threat Context
-MiniCloud enforces strict defense-in-depth boundary validation across all entrypoints. Untrusted input is validated at the coordinator/API boundary using typed domain validations, and backed by PostgreSQL database-level `CHECK` constraints (migrations 000001, 000002, 000003, 000004, 000005). 
+MiniCloud enforces strict defense-in-depth boundary validation across all entrypoints. Untrusted input is validated at the coordinator/API boundary using typed domain validations, and backed by PostgreSQL database-level `CHECK` constraints (migrations 000001, 000002, 000003, 000004, 000005, 000006, 000007, 000008). 
 
 This document defines the normative limits across all entity types (Jobs, Workers, Attempts, Results), documenting the exact byte/character limits, regular expression character sets, default values, database constraint names, and HTTP error mappings.
 

@@ -479,7 +479,7 @@ ALTER TABLE workers
     ADD COLUMN executes_concurrently BOOLEAN NOT NULL DEFAULT FALSE;
 ```
 
-Stores the optional register field `executes_concurrently`. Existing rows read `FALSE` (one assignable slot) until the worker re-registers; `UpsertWorker` writes it on every registration. The `worker_capacity` view is unchanged; `GetWorker` and `ListWorkers` read the column with a subquery. Tests: `TestMigrator_Migration000006_FreshSchema`, `TestMigrator_Migration000006_UpgradeFrom000005_WithExistingRows`. **Rollback note:** after a code rollback the column stays and the old coordinator ignores it, so a v1.0.0 worker that re-registers under the old coordinator keeps a stored `TRUE`. Before rolling forward again, run `UPDATE workers SET executes_concurrently = false;` (workers that are still running send `true` again on their next register), or restart all workers. The next free migration number is `000007` (V2-1).
+Stores the optional register field `executes_concurrently`. Existing rows read `FALSE` (one assignable slot) until the worker re-registers; `UpsertWorker` writes it on every registration. The `worker_capacity` view is unchanged; `GetWorker` and `ListWorkers` read the column with a subquery. Tests: `TestMigrator_Migration000006_FreshSchema`, `TestMigrator_Migration000006_UpgradeFrom000005_WithExistingRows`. **Rollback note:** after a code rollback the column stays and the old coordinator ignores it, so a v1.0.0 worker that re-registers under the old coordinator keeps a stored `TRUE`. Before rolling forward again, run `UPDATE workers SET executes_concurrently = false;` (workers that are still running send `true` again on their next register), or restart all workers. At the time of V2-0b the next free migration number was `000007` (taken by V2-1b, and `000008` by NODE-HARDEN; next free is `000009`).
 
 ## 7. Migration `000007_node_capability_model.sql` (V2-1b, served by V2-1c)
 
@@ -494,7 +494,7 @@ Reads (`GetNode`, `ListNodes`) run in one read-only `REPEATABLE READ` transactio
 
 ## 8. Migration `000008_node_telemetry_interval.sql` (NODE-HARDEN)
 
-*Status: merged (`35a1439`); [ADR-0022](adr/0022-node-capability-model.md) Section 18 [Proposed], OD-23. Forward-only; rollback is code-only and the columns stay (verified with a v1.1.0 coordinator and worker on a schema 8 database, REL-3).*
+*Status: merged (`35a1439`); [ADR-0022](adr/0022-node-capability-model.md) Section 18, OD-23. Forward-only; rollback is code-only and the columns stay (verified with a v1.1.0 coordinator and worker on a schema 8 database, REL-3).*
 
 - **`nodes.telemetry_interval_ms`**: `INTEGER NOT NULL DEFAULT 10000`, the interval last assigned to the node; `chk_nodes_telemetry_interval`: `BETWEEN 1000 AND 300000` (1 s to 5 min, added `NOT VALID`, then validated). The constant default adds the column without rewriting rows.
 - **`node_telemetry.expires_at`**: `TIMESTAMPTZ NOT NULL`, `received_at + 3 x` the interval the node was following when it sent the report (computed by the repository from the interval stored before the reply). Added nullable, existing rows backfilled from `nodes.telemetry_interval_ms` (10 s for every existing node, so `received_at + 30 s`), then set `NOT NULL`; `chk_node_telemetry_expiry`: `expires_at > received_at` (added `NOT VALID`, then validated).

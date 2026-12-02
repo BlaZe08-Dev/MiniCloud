@@ -109,7 +109,7 @@ Status: the table mixes labels on purpose. [Decided] rows cite their source; [Pr
 | Jumping CPU/RAM readings | Moving average with hysteresis | [Proposed] |
 | Stale device data | Time-to-live; expired counts as unknown | [Proposed] |
 | Noisy benchmark timings | Median of several runs | [Proposed] |
-| Repeated side effects on retry | One mutable workspace per attempt, plus backoff with jitter (worker poll loop `internal/worker/client.go:74`; job retries ADR-0015). Retry can still repeat external side effects; semantics stay at-least-once. | [Decided] (`AGENTS.md` post-V1 standing rules, invariant 5) |
+| Repeated side effects on retry | One mutable workspace per attempt, plus backoff with jitter (worker poll loop `internal/worker/client.go` func `ComputeBackoffWithJitter`; job retries ADR-0015). Retry can still repeat external side effects; semantics stay at-least-once. | [Decided] (`AGENTS.md` post-V1 standing rules, invariant 5) |
 | Cost and run-time variance | Per-task timeouts and budgets enforced by the scheduler | [Proposed] for budgets; the V1 per-job timeout is [Decided] (`AGENTS.md` invariant 4) |
 
 ## V1 controls remain

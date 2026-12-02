@@ -24,7 +24,7 @@ The V2 and V3 rows that stood here (Phase 6 scheduling research; transport evalu
 
 ---
 
-## 2a. Merged V2/V3/V4 Roadmap (post-V1, planned)
+## 2a. Merged V2/V3/V4 Roadmap (post-V1: V2-0 to V2-2 merged, rest planned)
 
 Slice names are proposals for the task board (`docs/agents/TASKS.md`). V2-0 (PR #57, #58), V2-0b (PR #63, #64), V2-2 (PR #67, #68), V2-1a to V2-1d (PRs #77 to #84), V2-1e (merge `43a1f3c`) and NODE-HARDEN (merge `35a1439`) are merged; V2-3 and later rows are planned, not started.
 
