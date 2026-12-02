@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -26,7 +25,7 @@ func writeNodeError(w http.ResponseWriter, err error) {
 // HandleRegisterNode serves POST /v1/nodes/register (ADR-0022 Section 4.1).
 func (h *Handler) HandleRegisterNode(w http.ResponseWriter, r *http.Request) {
 	var reg domain.NodeRegistration
-	if err := json.NewDecoder(r.Body).Decode(&reg); err != nil {
+	if err := decodeJSONBody(r, &reg); err != nil {
 		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
 		return
 	}
@@ -56,7 +55,7 @@ func (h *Handler) HandleNodeTelemetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var report domain.NodeTelemetryReport
-	if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
+	if err := decodeJSONBody(r, &report); err != nil {
 		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
 		return
 	}
