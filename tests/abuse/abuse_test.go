@@ -103,28 +103,29 @@ func TestAbuse_MalformedBodies(t *testing.T) {
 	})
 }
 
-// TestAbuse_TrailingDuplicateUnknownFields records three accepted-by-design quirks of
-// encoding/json decoding, each one a finding: F-4e-8 trailing data after the JSON value is ignored,
-// F-4e-9 duplicate keys resolve to the last value and unknown keys are ignored. The test pins
-// the observed behaviour and proves the ignored parts have no effect on stored state.
+// TestAbuse_TrailingDuplicateUnknownFields pins OD-27 (C3, ADR-0004 amendment 2026-12-02), which
+// fixed F-4e-8 (SEC-038, trailing data after the JSON value was ignored) and F-4e-9 (SEC-039,
+// duplicate keys resolved to the last value): both are now 400 MALFORMED_JSON with nothing stored,
+// including names that differ only in case. Unknown keys are still ignored, and client-supplied
+// server fields have no effect on stored state.
 func TestAbuse_TrailingDuplicateUnknownFields(t *testing.T) {
 	sectest.EachBackend(t, func(t *testing.T, kind string) {
 		r := sectest.NewRig(t, kind)
-		resp := r.Do("POST", "/v1/jobs", validSubmit+` {"task_type":"sleep","payload":{"duration_ms":1}}`)
-		if resp.Status != http.StatusCreated || queued(t, r) != 1 {
-			t.Fatalf("trailing second object: %s, queued %d (F-4e-8: accepted, only the first value is used)", resp, queued(t, r))
+		for name, body := range map[string]string{
+			"trailing second object (F-4e-8)": validSubmit + ` {"task_type":"sleep","payload":{"duration_ms":1}}`,
+			"trailing garbage (F-4e-8)":       validSubmit + "garbage",
+			"duplicate task_type (F-4e-9)":    `{"task_type":"echo","task_type":"sleep","payload":{"duration_ms":1}}`,
+			"case-variant duplicate (OD-27)":  `{"task_type":"echo","TASK_TYPE":"sleep","payload":{"duration_ms":1}}`,
+		} {
+			resp := r.Do("POST", "/v1/jobs", body)
+			if resp.Status != http.StatusBadRequest || !strings.Contains(string(resp.Body), "MALFORMED_JSON") {
+				t.Errorf("%s: %s, want 400 MALFORMED_JSON", name, resp)
+			}
 		}
-		if got := r.Job(sectest.JobID(resp)).TaskType; got != "echo" {
-			t.Errorf("task type %q, want the first object's echo", got)
+		if n := queued(t, r); n != 0 {
+			t.Fatalf("rejected bodies stored %d jobs", n)
 		}
-		if resp := r.Do("POST", "/v1/jobs", validSubmit+"garbage"); resp.Status != http.StatusCreated {
-			t.Errorf("trailing garbage: %s", resp)
-		}
-		resp = r.Do("POST", "/v1/jobs", `{"task_type":"echo","task_type":"sleep","payload":{"duration_ms":1}}`)
-		if resp.Status != http.StatusCreated || r.Job(sectest.JobID(resp)).TaskType != "sleep" {
-			t.Errorf("duplicate task_type: %s (F-4e-9: last value wins)", resp)
-		}
-		resp = r.Do("POST", "/v1/jobs", `{"task_type":"echo","payload":{"message":"x"},"state":"SUCCEEDED","id":"job_forged","priority":99,"admin":true,"max_attempts":2,"max_attempts":3}`)
+		resp := r.Do("POST", "/v1/jobs", `{"task_type":"echo","payload":{"message":"x"},"state":"SUCCEEDED","id":"job_forged","priority":99,"admin":true,"max_attempts":3}`)
 		if resp.Status != http.StatusCreated {
 			t.Fatalf("unknown fields: %s", resp)
 		}
