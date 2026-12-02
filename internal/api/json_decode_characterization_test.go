@@ -207,6 +207,11 @@ var decodePaths = []decodePath{
 				{"OD27_nested_duplicate_payload", objOf(withVal(base, "payload", `{"a":1,"a":2}`))},
 				{"nested_case_variant_payload_kept", objOf(withVal(base, "payload", `{"a":1,"A":2}`))},
 				{"nested_duplicate_deep", objOf(withVal(base, "payload", `{"x":{"y":{"a":1,"a":2}}}`))},
+				// C3b: invalid UTF-8 is rejected anywhere in a submit body; valid non-ASCII is kept byte for byte.
+				{"C3b_invalid_utf8_in_task_type", objOf(withVal(base, "task_type", badUTF8))},
+				{"C3b_invalid_utf8_in_unknown_field", objOf(withVal(base, "zz_note", badUTF8))},
+				{"C3b_invalid_utf8_in_payload_member_name", objOf(withVal(base, "payload", `{`+badUTF8+`:1}`))},
+				{"valid_non_ascii_payload_kept", objOf(withVal(base, "payload", `{"m":["é","日本"]}`))},
 			}
 		},
 	},
@@ -377,8 +382,12 @@ var characterizationWant = map[string]string{
 	"HandleSubmitJob_POST_v1_jobs/duplicate_key_case_variant": "400 MALFORMED_JSON | no job",
 	"HandleSubmitJob_POST_v1_jobs/unknown_field":              "201  | task_type=\"echo\" payload={\"message\":\"hi\"} timeout_seconds=30 max_attempts=3",
 	"HandleSubmitJob_POST_v1_jobs/case_different_key":         "201  | task_type=\"echo\" payload={\"message\":\"hi\"} timeout_seconds=30 max_attempts=3",
-	// payload is json.RawMessage: the invalid byte is stored and echoed unreplaced (fix round 1 reads it raw).
-	"HandleSubmitJob_POST_v1_jobs/invalid_utf8_in_string":                                         "201  | task_type=\"echo\" payload={\"message\":\"bad\xffbyte\"} timeout_seconds=30 max_attempts=3",
+	// C3b (owner decision 2026-12-03): was 201 with the byte stored and echoed raw; submit now rejects it.
+	"HandleSubmitJob_POST_v1_jobs/invalid_utf8_in_string":                                         "400 MALFORMED_JSON | no job",
+	"HandleSubmitJob_POST_v1_jobs/C3b_invalid_utf8_in_task_type":                                  "400 MALFORMED_JSON | no job",
+	"HandleSubmitJob_POST_v1_jobs/C3b_invalid_utf8_in_unknown_field":                              "400 MALFORMED_JSON | no job",
+	"HandleSubmitJob_POST_v1_jobs/C3b_invalid_utf8_in_payload_member_name":                        "400 MALFORMED_JSON | no job",
+	"HandleSubmitJob_POST_v1_jobs/valid_non_ascii_payload_kept":                                   "201  | task_type=\"echo\" payload={\"m\":[\"é\",\"日本\"]} timeout_seconds=30 max_attempts=3",
 	"HandleSubmitJob_POST_v1_jobs/OD27_nested_duplicate_payload":                                  "400 MALFORMED_JSON | no job",
 	"HandleSubmitJob_POST_v1_jobs/nested_case_variant_payload_kept":                               "201  | task_type=\"echo\" payload={\"a\":1,\"A\":2} timeout_seconds=30 max_attempts=3",
 	"HandleSubmitJob_POST_v1_jobs/nested_duplicate_deep":                                          "400 MALFORMED_JSON | no job",
