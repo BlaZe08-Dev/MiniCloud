@@ -2,7 +2,6 @@ package postgres_test
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -126,17 +125,9 @@ func TestPostgresWiring_NodeReserve_SurvivesCoordinatorRestart(t *testing.T) {
 		t.Fatalf("before restart: snapshot %+v err %v, want 1024 reserved with 512 of reservations", before, err)
 	}
 
-	// The restarted coordinator: a new pool on the same schema and a new repository.
-	var schema string
-	if err := h.Repo.(*postgres.Repository).Pool().QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
-		t.Fatalf("current_schema: %v", err)
-	}
-	cfg, err := pgxpool.ParseConfig(os.Getenv("MINICLOUD_TEST_DATABASE_URL"))
-	if err != nil {
-		t.Fatalf("ParseConfig: %v", err)
-	}
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	pool2, err := pgxpool.NewWithConfig(ctx, cfg)
+	// The restarted coordinator: a new pool and repository with the first pool's configuration (the
+	// URL setupTestPool guarded, and the test schema's search_path).
+	pool2, err := pgxpool.NewWithConfig(ctx, h.Repo.(*postgres.Repository).Pool().Config())
 	if err != nil {
 		t.Fatalf("second pool: %v", err)
 	}
