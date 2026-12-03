@@ -1,4 +1,4 @@
-.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security bench
+.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security bench bench-db
 
 BIN_DIR := bin
 
@@ -183,6 +183,25 @@ bench: build
 	@URL=$$(grep -E '^MINICLOUD_TEST_DATABASE_URL=' .env | cut -d= -f2-); \
 	if [ -z "$$URL" ]; then echo "MINICLOUD_TEST_DATABASE_URL not set in .env" >&2; exit 1; fi; \
 	go run ./cmd/mcbench -scenario $(SCENARIO) -db-url "$$URL" -allowed-db $(BENCH_ALLOWED_DB) -bin-dir $(BIN_DIR) $(if $(BENCH_OUT),-out $(BENCH_OUT)) $(BENCH_ARGS)
+
+# C4 (V2-2b) coordinator DB path and Service.mu measurement harness, internal/storage/postgres/
+# benchdb_test.go behind the benchdb build tag, so make gate and make test-db never compile it. Measurement
+# only, not part of any gate. Database URL: the GATE-1 rule (RESOLVE_DB_URL; minicloud_test refused). It
+# first runs one reduced configuration under -race as a correctness check (its numbers are not results),
+# then the matrix. Parameters are BENCH_DB_* environment variables (see the file header), for example
+#   BENCH_DB_WORKERS=1,4 BENCH_DB_REPS=1 BENCH_DB_JOBS=50 make bench-db
+# BENCH_DB_OUT=<dir> records one JSON file per cell and refuses a 1-minute load average >= 1.0.
+BENCH_DB_RUN := ^TestBenchDB$$
+BENCH_DB_RACE_ENV := BENCH_DB_WORKERS=4 BENCH_DB_REPS=1 BENCH_DB_JOBS=50 BENCH_DB_QUEUES=backlog BENCH_DB_OUT=
+
+bench-db: go-version
+	@set -e; \
+	URL=$$($(RESOLVE_DB_URL)); \
+	MINICLOUD_TEST_DATABASE_URL="$$URL" $(BENCH_DB_RACE_ENV) \
+		go test -race -tags benchdb -count=1 -run '$(BENCH_DB_RUN)' -v ./internal/storage/postgres/; \
+	MINICLOUD_TEST_DATABASE_URL="$$URL" BENCH_DB_COMMIT=$$(git rev-parse --short HEAD) \
+		BENCH_DB_DIRTY=$$(if [ -z "$$(git status --porcelain)" ]; then echo false; else echo true; fi) \
+		go test -tags benchdb -count=1 -timeout 0 -run '$(BENCH_DB_RUN)' -v ./internal/storage/postgres/
 
 # Prints one variable (make -s print-VAR); scripts/check-db-coverage.sh reads the database targets with it.
 print-%:
