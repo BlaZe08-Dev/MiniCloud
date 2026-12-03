@@ -106,13 +106,19 @@ func (r *Repository) CreateJob(ctx context.Context, job *domain.Job) error {
 	}
 
 	query := `
-		INSERT INTO jobs (id, task_type, payload, state, max_attempts, timeout_seconds, created_at, updated_at)
+		INSERT INTO jobs (id, task_type, payload, state, max_attempts, timeout_seconds, created_at, updated_at,
+		                  req_memory_mb, req_os, req_arch,
+		                  unplaceable_since, unplaceable_reason, unplaceable_detail, unplaceable_episode_at, waiting_since)
 		VALUES ($1, $2, $3, $4, $5, $6, 
 			COALESCE(NULLIF($7, '0001-01-01 00:00:00+00'::timestamptz), CURRENT_TIMESTAMP),
-			COALESCE(NULLIF($8, '0001-01-01 00:00:00+00'::timestamptz), CURRENT_TIMESTAMP)
+			COALESCE(NULLIF($8, '0001-01-01 00:00:00+00'::timestamptz), CURRENT_TIMESTAMP),
+			$9, $10, $11, $12, $13, $14, $15, $16
 		);
 	`
-	_, err := r.pool.Exec(ctx, query,
+	if err := validateRequirements(job); err != nil {
+		return err
+	}
+	_, err := r.pool.Exec(ctx, query, append([]any{
 		job.ID,
 		job.TaskType,
 		job.Payload,
@@ -121,7 +127,7 @@ func (r *Repository) CreateJob(ctx context.Context, job *domain.Job) error {
 		job.TimeoutSeconds,
 		job.CreatedAt,
 		job.UpdatedAt,
-	)
+	}, jobPlacementArgs(job)...)...)
 	if err != nil {
 		return mapPgError(err)
 	}
@@ -133,7 +139,9 @@ func (r *Repository) GetJob(ctx context.Context, id string) (*domain.Job, error)
 	query := `
 		SELECT id, task_type, payload, state, max_attempts, timeout_seconds, current_attempt_id, created_at, updated_at,
 		       not_before, cancel_requested_at,
-		       assigned_worker_id, assigned_at, assignment_expires_at, assignment_lapses, assignment_fallback_reason
+		       assigned_worker_id, assigned_at, assignment_expires_at, assignment_lapses, assignment_fallback_reason,
+		       assigned_node_id, req_memory_mb, req_os, req_arch,
+		                  unplaceable_since, unplaceable_reason, unplaceable_detail, unplaceable_episode_at, waiting_since
 		FROM jobs
 		WHERE id = $1;
 	`
@@ -141,6 +149,7 @@ func (r *Repository) GetJob(ctx context.Context, id string) (*domain.Job, error)
 		job              domain.Job
 		stateStr         string
 		currentAttemptID *string
+		place            jobPlacementScan
 	)
 	err := r.pool.QueryRow(ctx, query, id).Scan(
 		&job.ID,
@@ -159,6 +168,9 @@ func (r *Repository) GetJob(ctx context.Context, id string) (*domain.Job, error)
 		&job.AssignmentExpiresAt,
 		&job.AssignmentLapses,
 		&job.AssignmentFallbackReason,
+		&job.AssignedNodeID,
+		&place.memoryMB, &place.os, &place.arch,
+		&job.UnplaceableSince, &place.reason, &job.UnplaceableDetail, &job.UnplaceableEpisodeAt, &job.WaitingSince,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -166,6 +178,7 @@ func (r *Repository) GetJob(ctx context.Context, id string) (*domain.Job, error)
 		}
 		return nil, mapPgError(err)
 	}
+	place.apply(&job)
 	job.State = domain.JobState(stateStr)
 	if currentAttemptID != nil {
 		job.CurrentAttemptID = *currentAttemptID
@@ -251,7 +264,7 @@ func (r *Repository) ListQueuedJobs(ctx context.Context) ([]*domain.Job, error) 
 func (r *Repository) GetAttempt(ctx context.Context, id string) (*domain.Attempt, error) {
 	query := `
 		SELECT id, job_id, attempt_no, worker_id, lease_token_hash, state, started_at, finished_at, exit_code, output, error,
-		       lease_expires_at, error_class
+		       lease_expires_at, error_class, node_id, demand_memory_mb, decline_reason
 		FROM attempts
 		WHERE id = $1;
 	`
@@ -263,6 +276,7 @@ func (r *Repository) GetAttempt(ctx context.Context, id string) (*domain.Attempt
 		output     *string
 		errSummary *string
 		errorClass *string
+		decline    *string
 	)
 	err := r.pool.QueryRow(ctx, query, id).Scan(
 		&att.ID,
@@ -278,6 +292,9 @@ func (r *Repository) GetAttempt(ctx context.Context, id string) (*domain.Attempt
 		&errSummary,
 		&att.LeaseExpiresAt,
 		&errorClass,
+		&att.NodeID,
+		&att.DemandMemoryMB,
+		&decline,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -300,6 +317,7 @@ func (r *Repository) GetAttempt(ctx context.Context, id string) (*domain.Attempt
 	if errorClass != nil {
 		att.ErrorClass = domain.ErrorClass(*errorClass)
 	}
+	att.DeclineReason = (*domain.DeclineReason)(decline)
 	return &att, nil
 }
 
@@ -307,7 +325,7 @@ func (r *Repository) GetAttempt(ctx context.Context, id string) (*domain.Attempt
 func (r *Repository) ListAttemptsByJob(ctx context.Context, jobID string) ([]*domain.Attempt, error) {
 	query := `
 		SELECT id, job_id, attempt_no, worker_id, lease_token_hash, state, started_at, finished_at, exit_code, output, error,
-		       lease_expires_at, error_class
+		       lease_expires_at, error_class, node_id, demand_memory_mb, decline_reason
 		FROM attempts
 		WHERE job_id = $1
 		ORDER BY attempt_no ASC;
@@ -328,6 +346,7 @@ func (r *Repository) ListAttemptsByJob(ctx context.Context, jobID string) ([]*do
 			output     *string
 			errSummary *string
 			errorClass *string
+			decline    *string
 		)
 		err := rows.Scan(
 			&att.ID,
@@ -343,6 +362,9 @@ func (r *Repository) ListAttemptsByJob(ctx context.Context, jobID string) ([]*do
 			&errSummary,
 			&att.LeaseExpiresAt,
 			&errorClass,
+			&att.NodeID,
+			&att.DemandMemoryMB,
+			&decline,
 		)
 		if err != nil {
 			return nil, mapPgError(err)
@@ -361,6 +383,7 @@ func (r *Repository) ListAttemptsByJob(ctx context.Context, jobID string) ([]*do
 		if errorClass != nil {
 			att.ErrorClass = domain.ErrorClass(*errorClass)
 		}
+		att.DeclineReason = (*domain.DeclineReason)(decline)
 		attempts = append(attempts, &att)
 	}
 	if err := rows.Err(); err != nil {
@@ -381,13 +404,14 @@ func (r *Repository) UpsertWorker(ctx context.Context, worker *domain.Worker) er
 	}
 
 	query := `
-		INSERT INTO workers (id, version, total_slots, status, supported_tasks, registered_at, last_heartbeat_at, executes_concurrently, node_id)
-		VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $6, $7)
+		INSERT INTO workers (id, version, total_slots, status, supported_tasks, registered_at, last_heartbeat_at, executes_concurrently, node_id, checks_resources)
+		VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, $6, $7, $8)
 		ON CONFLICT (id) DO UPDATE 
 		SET version = EXCLUDED.version,
 			total_slots = EXCLUDED.total_slots,
 			executes_concurrently = EXCLUDED.executes_concurrently,
 			node_id = EXCLUDED.node_id,
+			checks_resources = EXCLUDED.checks_resources,
 			status = EXCLUDED.status,
 			supported_tasks = EXCLUDED.supported_tasks,
 			last_heartbeat_at = CURRENT_TIMESTAMP;
@@ -400,6 +424,7 @@ func (r *Repository) UpsertWorker(ctx context.Context, worker *domain.Worker) er
 		worker.SupportedTasks,
 		worker.ExecutesConcurrently,
 		worker.NodeID,
+		worker.ChecksResources,
 	)
 	if err != nil {
 		return mapPgError(err)
@@ -429,7 +454,8 @@ func (r *Repository) GetWorker(ctx context.Context, id string) (*domain.Worker, 
 	query := `
 		SELECT id, version, total_slots, status, supported_tasks, registered_at, last_heartbeat_at, available_slots,
 		       (SELECT x.executes_concurrently FROM workers x WHERE x.id = worker_capacity.id),
-		       (SELECT x.node_id FROM workers x WHERE x.id = worker_capacity.id)
+		       (SELECT x.node_id FROM workers x WHERE x.id = worker_capacity.id),
+		       (SELECT x.checks_resources FROM workers x WHERE x.id = worker_capacity.id)
 		FROM worker_capacity
 		WHERE id = $1;
 	`
@@ -448,6 +474,7 @@ func (r *Repository) GetWorker(ctx context.Context, id string) (*domain.Worker, 
 		&w.AvailableSlots,
 		&w.ExecutesConcurrently,
 		&w.NodeID,
+		&w.ChecksResources,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -464,7 +491,8 @@ func (r *Repository) ListWorkers(ctx context.Context) ([]*domain.Worker, error) 
 	query := `
 		SELECT id, version, total_slots, status, supported_tasks, registered_at, last_heartbeat_at, available_slots,
 		       (SELECT x.executes_concurrently FROM workers x WHERE x.id = worker_capacity.id),
-		       (SELECT x.node_id FROM workers x WHERE x.id = worker_capacity.id)
+		       (SELECT x.node_id FROM workers x WHERE x.id = worker_capacity.id),
+		       (SELECT x.checks_resources FROM workers x WHERE x.id = worker_capacity.id)
 		FROM worker_capacity
 		ORDER BY id ASC;
 	`
@@ -491,6 +519,7 @@ func (r *Repository) ListWorkers(ctx context.Context) ([]*domain.Worker, error) 
 			&w.AvailableSlots,
 			&w.ExecutesConcurrently,
 			&w.NodeID,
+			&w.ChecksResources,
 		)
 		if err != nil {
 			return nil, mapPgError(err)
@@ -539,6 +568,9 @@ func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
 	if job == nil || job.ID == "" {
 		return domain.ErrInvalidRequest
 	}
+	if err := validateRequirements(job); err != nil {
+		return err
+	}
 
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -547,13 +579,16 @@ func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
 	defer tx.Rollback(ctx)
 
 	jobQuery := `
-		INSERT INTO jobs (id, task_type, payload, state, max_attempts, timeout_seconds, created_at, updated_at)
+		INSERT INTO jobs (id, task_type, payload, state, max_attempts, timeout_seconds, created_at, updated_at,
+		                  req_memory_mb, req_os, req_arch,
+		                  unplaceable_since, unplaceable_reason, unplaceable_detail, unplaceable_episode_at, waiting_since)
 		VALUES ($1, $2, $3, $4, $5, $6,
 			COALESCE(NULLIF($7, '0001-01-01 00:00:00+00'::timestamptz), CURRENT_TIMESTAMP),
-			COALESCE(NULLIF($8, '0001-01-01 00:00:00+00'::timestamptz), CURRENT_TIMESTAMP)
+			COALESCE(NULLIF($8, '0001-01-01 00:00:00+00'::timestamptz), CURRENT_TIMESTAMP),
+			$9, $10, $11, $12, $13, $14, $15, $16
 		);
 	`
-	_, err = tx.Exec(ctx, jobQuery,
+	_, err = tx.Exec(ctx, jobQuery, append([]any{
 		job.ID,
 		job.TaskType,
 		job.Payload,
@@ -562,7 +597,7 @@ func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
 		job.TimeoutSeconds,
 		job.CreatedAt,
 		job.UpdatedAt,
-	)
+	}, jobPlacementArgs(job)...)...)
 	if err != nil {
 		return mapPgError(err)
 	}
@@ -723,9 +758,13 @@ func (r *Repository) DispatchJob(ctx context.Context, jobID string, workerID str
 
 	// Step 8: Insert attempt row
 	insertAttemptQuery := `
-		INSERT INTO attempts (id, job_id, attempt_no, worker_id, lease_token_hash, state, started_at, lease_expires_at)
+		INSERT INTO attempts (id, job_id, attempt_no, worker_id, lease_token_hash, state, started_at, lease_expires_at,
+		                      node_id, demand_memory_mb)
 		VALUES ($1, $2, $3, $4, $5, 'RUNNING', CURRENT_TIMESTAMP,
-		        clock_timestamp() + make_interval(secs => $6::double precision))
+		        clock_timestamp() + make_interval(secs => $6::double precision),
+		        (SELECT CASE WHEN j.req_memory_mb IS NOT NULL OR j.req_os IS NOT NULL OR j.req_arch IS NOT NULL THEN w.node_id END
+		         FROM jobs j, workers w WHERE j.id = $2 AND w.id = $4),
+		        (SELECT j.req_memory_mb FROM jobs j WHERE j.id = $2))
 		RETURNING started_at, lease_expires_at;
 	`
 	var startedAt, leaseExpiresAt time.Time
@@ -746,7 +785,8 @@ func (r *Repository) DispatchJob(ctx context.Context, jobID string, workerID str
 	updateJobQuery := `
 		UPDATE jobs
 		SET state = 'RUNNING', current_attempt_id = $2, not_before = NULL, updated_at = CURRENT_TIMESTAMP,
-		    assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assignment_lapses = 0
+		    assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assignment_lapses = 0,
+		    assigned_node_id = NULL
 		WHERE id = $1;
 	`
 	if _, err := tx.Exec(ctx, updateJobQuery, jobID, attemptID); err != nil {
@@ -972,9 +1012,13 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 
 	// Step 9: Insert attempt row
 	const insertAttemptQuery = `
-		INSERT INTO attempts (id, job_id, attempt_no, worker_id, lease_token_hash, state, started_at, lease_expires_at)
+		INSERT INTO attempts (id, job_id, attempt_no, worker_id, lease_token_hash, state, started_at, lease_expires_at,
+		                      node_id, demand_memory_mb)
 		VALUES ($1, $2, $3, $4, $5, 'RUNNING', clock_timestamp(),
-		        clock_timestamp() + make_interval(secs => $6::double precision))
+		        clock_timestamp() + make_interval(secs => $6::double precision),
+		        (SELECT CASE WHEN j.req_memory_mb IS NOT NULL OR j.req_os IS NOT NULL OR j.req_arch IS NOT NULL THEN w.node_id END
+		         FROM jobs j, workers w WHERE j.id = $2 AND w.id = $4),
+		        (SELECT j.req_memory_mb FROM jobs j WHERE j.id = $2))
 		RETURNING started_at, lease_expires_at;
 	`
 	var startedAt, leaseExpiresAt time.Time
@@ -996,7 +1040,8 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 	const updateJobQuery = `
 		UPDATE jobs
 		SET state = 'RUNNING', current_attempt_id = $2, not_before = NULL, updated_at = clock_timestamp(),
-		    assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assignment_lapses = 0
+		    assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assignment_lapses = 0,
+		    assigned_node_id = NULL
 		WHERE id = $1;
 	`
 	if _, err := tx.Exec(ctx, updateJobQuery, job.ID, attemptID); err != nil {
@@ -1462,7 +1507,7 @@ func (r *Repository) CancelJob(ctx context.Context, jobID string) (*domain.Job, 
 	updateJobQuery := `
 		UPDATE jobs
 		SET state = $1, updated_at = CURRENT_TIMESTAMP, not_before = NULL,
-		    assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL
+		    assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assigned_node_id = NULL
 		WHERE id = $2
 		RETURNING updated_at;
 	`

@@ -279,7 +279,11 @@ func (r *Repository) loadNodeViews(ctx context.Context, only *string, afterID st
 		return nil, mapPgError(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	return loadNodeViewsTx(ctx, tx, only, afterID, limit)
+}
 
+// loadNodeViewsTx is loadNodeViews inside the caller's transaction.
+func loadNodeViewsTx(ctx context.Context, tx pgx.Tx, only *string, afterID string, limit int) ([]*domain.NodeView, error) {
 	var idQuery string
 	var idArgs []any
 	if only != nil {

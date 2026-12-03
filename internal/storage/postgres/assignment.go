@@ -213,7 +213,7 @@ func assignRevoke(ctx context.Context, tx pgx.Tx, p storage.AssignParams, res *s
 	for _, rr := range revokes {
 		if rr.unhealthy {
 			if _, err := tx.Exec(ctx, `
-				UPDATE jobs SET assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL
+				UPDATE jobs SET assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assigned_node_id = NULL
 				WHERE id = $1;`, rr.jobID); err != nil {
 				return mapPgError(err)
 			}
@@ -228,7 +228,7 @@ func assignRevoke(ctx context.Context, tx pgx.Tx, p storage.AssignParams, res *s
 		counted := storage.LapseCounts(p, rr.now)
 		var lapses int
 		if err := tx.QueryRow(ctx, `
-			UPDATE jobs SET assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL,
+			UPDATE jobs SET assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assigned_node_id = NULL,
 			                assignment_lapses = assignment_lapses + CASE WHEN $2::boolean THEN 1 ELSE 0 END
 			WHERE id = $1
 			RETURNING assignment_lapses;`, rr.jobID, counted).Scan(&lapses); err != nil {
@@ -332,12 +332,13 @@ func assignReserve(ctx context.Context, tx pgx.Tx, p storage.AssignParams, res *
 			}
 			var expires time.Time
 			if err := tx.QueryRow(ctx, `
-				UPDATE jobs
+				UPDATE jobs j
 				SET assigned_worker_id = $2, assigned_at = c.n,
-				    assignment_expires_at = c.n + make_interval(secs => $3::double precision)
+				    assignment_expires_at = c.n + make_interval(secs => $3::double precision),
+				    assigned_node_id = CASE WHEN (j.req_memory_mb IS NOT NULL OR j.req_os IS NOT NULL OR j.req_arch IS NOT NULL) THEN (SELECT w.node_id FROM workers w WHERE w.id = $2) END
 				FROM (SELECT clock_timestamp() AS n) c
-				WHERE jobs.id = $1
-				RETURNING jobs.assignment_expires_at;`, jobID, selected, p.AcceptWindow.Seconds()).Scan(&expires); err != nil {
+				WHERE j.id = $1
+				RETURNING j.assignment_expires_at;`, jobID, selected, p.AcceptWindow.Seconds()).Scan(&expires); err != nil {
 				return nil, mapPgError(err)
 			}
 			capped := eligible
@@ -698,9 +699,13 @@ func (r *Repository) claimTx(ctx context.Context, workerID string, supportedTask
 
 	var startedAt, leaseExpiresAt time.Time
 	err = tx.QueryRow(ctx, `
-		INSERT INTO attempts (id, job_id, attempt_no, worker_id, lease_token_hash, state, started_at, lease_expires_at)
+		INSERT INTO attempts (id, job_id, attempt_no, worker_id, lease_token_hash, state, started_at, lease_expires_at,
+		                      node_id, demand_memory_mb)
 		VALUES ($1, $2, $3, $4, $5, 'RUNNING', clock_timestamp(),
-		        clock_timestamp() + make_interval(secs => $6::double precision))
+		        clock_timestamp() + make_interval(secs => $6::double precision),
+		        (SELECT CASE WHEN j.req_memory_mb IS NOT NULL OR j.req_os IS NOT NULL OR j.req_arch IS NOT NULL THEN w.node_id END
+		         FROM jobs j, workers w WHERE j.id = $2 AND w.id = $4),
+		        (SELECT j.req_memory_mb FROM jobs j WHERE j.id = $2))
 		RETURNING started_at, lease_expires_at;`,
 		attemptID, job.ID, nextAttemptNo, workerID, tokenHash, r.leaseDuration.Seconds()).Scan(&startedAt, &leaseExpiresAt)
 	if err != nil {
@@ -719,7 +724,7 @@ func (r *Repository) claimTx(ctx context.Context, workerID string, supportedTask
 		UPDATE jobs
 		SET state = 'RUNNING', current_attempt_id = $2, not_before = NULL, updated_at = clock_timestamp(),
 		    assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assignment_lapses = 0,
-		    assignment_fallback_reason = COALESCE($3, assignment_fallback_reason)
+		    assigned_node_id = NULL, assignment_fallback_reason = COALESCE($3, assignment_fallback_reason)
 		WHERE id = $1 AND state IN ('QUEUED', 'RETRYING')
 		RETURNING updated_at, assignment_fallback_reason;`, job.ID, attemptID, reasonParam).Scan(&updatedAt, &fallbackReason)
 	if err != nil {

@@ -92,6 +92,14 @@ type Repository interface {
 	ListNodes(ctx context.Context, afterID string, limit int) ([]*domain.NodeView, error)
 	// CountNodes returns the number of registered nodes.
 	CountNodes(ctx context.Context) (int, error)
+	// NodeSnapshot returns the admission inputs of one node (ADR-0023 Sections 5.2 and 5.3), read as
+	// one snapshot: the current hardware row, the latest telemetry, the assigned telemetry interval,
+	// the demand snapshot of every PENDING or RUNNING attempt with attempts.node_id = nodeID (ordered
+	// by started_at), and the summed demand of the live reservations with jobs.assigned_node_id =
+	// nodeID (assigned_worker_id set and assignment_expires_at > now). It never reads
+	// workers.node_id, so a re-registration cannot move demand (ADR-0022 Section 7.2). An unknown
+	// node returns domain.ErrNodeNotFound. Nothing in placement calls it before V2-3c.
+	NodeSnapshot(ctx context.Context, nodeID string) (*domain.NodeSnapshot, error)
 
 	// Event operations
 	ListEventsByJob(ctx context.Context, jobID string) ([]*domain.JobEvent, error)

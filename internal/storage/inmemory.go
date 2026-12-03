@@ -158,6 +158,9 @@ func (r *InMemoryRepository) CreateJob(ctx context.Context, job *domain.Job) err
 	}
 
 	copied := *job
+	if err := copied.NormalizeRequirements(); err != nil {
+		return err
+	}
 	r.jobs[job.ID] = &copied
 	r.jobOrder = append(r.jobOrder, job.ID)
 	return nil
@@ -391,6 +394,9 @@ func (r *InMemoryRepository) SubmitJob(ctx context.Context, job *domain.Job) err
 	}
 
 	copied := *job
+	if err := copied.NormalizeRequirements(); err != nil {
+		return err
+	}
 	r.jobs[job.ID] = &copied
 	r.jobOrder = append(r.jobOrder, job.ID)
 
@@ -501,6 +507,8 @@ func (r *InMemoryRepository) DispatchJob(ctx context.Context, jobID string, work
 		State:          domain.AttemptRunning,
 		StartedAt:      now,
 		LeaseExpiresAt: r.newLeaseExpiryLocked(),
+		NodeID:         r.placementNodeLocked(job, workerID),
+		DemandMemoryMB: demandSnapshot(job),
 	}
 	r.attempts[attemptID] = storedAttempt
 	job.CurrentAttemptID = attemptID
@@ -607,6 +615,8 @@ func (r *InMemoryRepository) DispatchNextJob(ctx context.Context, workerID strin
 		State:          domain.AttemptRunning,
 		StartedAt:      now,
 		LeaseExpiresAt: r.newLeaseExpiryLocked(),
+		NodeID:         r.placementNodeLocked(selectedJob, workerID),
+		DemandMemoryMB: demandSnapshot(selectedJob),
 	}
 	r.attempts[attemptID] = storedAttempt
 	selectedJob.CurrentAttemptID = attemptID
