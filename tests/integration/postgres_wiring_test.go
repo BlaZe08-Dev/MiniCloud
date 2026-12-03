@@ -719,7 +719,7 @@ func TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart(t *test
 	if jobs != totalJobs {
 		t.Fatalf("expected %d jobs in database, got %d", totalJobs, jobs)
 	}
-	if totalAttempts > totalJobs {
+	if totalAttempts > totalJobs && !t.Failed() {
 		t.Logf("%d attempts for %d jobs: each extra attempt was swept LOST/LEASE_EXPIRED and retried", totalAttempts, totalJobs)
 	}
 }
