@@ -110,7 +110,7 @@ Status: **[Proposed]**, designed, not executed. Slice V2-3; needs the V2-3 ADR a
 | 2. Score | Rank the survivors by free capacity and measured speed. The function is open (OD-21). | [Proposed] |
 | 3. Tie-break | Stable round-robin in ADR-0017 order: worker ID in byte order after the per-task-type cursor, wrapping. | [Proposed]; the rotation rule itself is [Decided, ADR-0017 section 2.3] |
 
-> **Superseded in part (2026-12-03).** Row 2 (score by free capacity **and measured speed**) is superseded by OD-21 (capacity only; speed later, once measured). How scoring meets ADR-0017 fairness is still an owner question: see [ADR-0023](../adr/0023-resource-aware-placement.md) Section 3.4. The text above is kept as history.
+> **Superseded in part (2026-12-03).** Rows 2 and 3 (score by free capacity and measured speed, round-robin only for ties) are superseded by OD-21 as amended by the owner on 2026-12-03 (ADR-0023 OV-6): capacity is a filter, then plain ADR-0017 round-robin among the workers that pass; no ranking; speed later, once measured. See [ADR-0023](../adr/0023-resource-aware-placement.md) Sections 3.4 and 6. The text above is kept as history.
 
 ### Inputs
 
@@ -120,7 +120,7 @@ Status: **[Proposed]**, designed, not executed. Slice V2-3; needs the V2-3 ADR a
 | Telemetry (CPU load, free RAM) | Smoothed with an exponential moving average plus hysteresis (parameters set from V2-2 measurements, OD-22). | [Proposed] |
 | Freshness | Every capability and telemetry record has a time-to-live (telemetry interval and `3x` expiry decided and implemented in [ADR-0022](../adr/0022-node-capability-model.md) Section 18, NODE-HARDEN `35a1439`). An expired record counts as unknown. Unknown fails a hard constraint and never passes it. | [Decided] for telemetry interval/expiry (ADR-0022 Section 18); [Proposed] for V2-3 hard-constraint use |
 
-> **Superseded in part (2026-12-03).** The Speed row (median of N runs) and the Telemetry row (exponential moving average plus hysteresis) are superseded by OD-21 and OD-22: no speed input and no smoothing in the first V2-3 version, the latest fresh sample plus a fixed safety margin, smoothing only if the V2-3 flip-flop benchmark shows it is needed. See [ADR-0023](../adr/0023-resource-aware-placement.md) Sections 5 and 11; for the Freshness row, ADR-0023 Section 3.3 (proposed: stale telemetry fails closed for jobs with demand). The rows above are kept as history.
+> **Superseded in part (2026-12-03).** The Speed row (median of N runs) and the Telemetry row (exponential moving average plus hysteresis) are superseded by OD-21 and OD-22: no speed input and no smoothing in the first V2-3 version, the latest fresh sample plus a fixed safety margin, smoothing only if the V2-3 flip-flop benchmark shows it is needed. See [ADR-0023](../adr/0023-resource-aware-placement.md) Sections 5 and 11; for the Freshness row, ADR-0023 Section 3.3 (proposed: stale telemetry fails closed for jobs with demand) and Section 6.1 (jobs no current machine can hold; stale telemetry does not make a machine count as absent). The rows above are kept as history.
 
 ### What already exists (V1 code, not part of the proposal)
 
