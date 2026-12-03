@@ -104,3 +104,56 @@ PASS 600 SKIP 144 FAIL 2
 - **Assumptions challenged:** Checked that the `[!IMPORTANT]` security boundary block (`SEC-004`, `127.0.0.1:8080` default bind) remained verbatim in `README.md` (**confirmed by code reading**). Verified that all four new SVGs matched their exact SHA-256 digests from the task spec (**executed**).
 - **Attacks tried / not tested:** No Go code or runtime paths changed; database/security suites (`make test-db`, `make test-security`, `make test-outage`) were not run since no Go or SQL files were touched (**not tested**).
 - **Findings:** None.
+
+---
+
+## Fix round 1
+
+- **[Decided]** Rebased `agent/gemini/README-1` onto `origin/main` at `76083d2` (`Merge branch 'agent/claude/V2-3a'`). Work tip before this report update: `10bd3db`.
+- **[Decided]** Annotated the historical `README.md:178` citations in `docs/agents/reviews/DOC-AUDIT-1.md` (lines 34 and 123, 3 occurrences) to `` `README.md` line 178 (as of DOC-AUDIT-1; that sample moved to `docs/quickstart.md` in README-1) ``; nothing else in that file was changed.
+- **[Decided]** Checked the moved `mc attempts` sample in `docs/quickstart.md`: the `CLASS` column fix (DA-10) **is present** (`NO   ATTEMPT ID           WORKER     STATE       CLASS   EXIT   STARTED`, line 114).
+- **[Decided]** Visual check (Check 8): skipped browser check per orchestrator instruction; owner will inspect the branch `README.md` on GitHub.
+
+### Fix round 1 verification (`executed`)
+
+1. `grep -n "README.md" docs/agents/reviews/DOC-AUDIT-1.md`:
+```text
+34:| **DA-10** | Minor | `README.md` line 178 (as of DOC-AUDIT-1; that sample moved to `docs/quickstart.md` in README-1) | `./bin/mc attempts` sample output header has columns `NO ATTEMPT ID WORKER STATE EXIT STARTED`. | CLI command output includes `CLASS` column: `NO ATTEMPT ID WORKER STATE CLASS EXIT STARTED`. | executed | Add `CLASS` column to the sample output in `README.md` line 178 (as of DOC-AUDIT-1; that sample moved to `docs/quickstart.md` in README-1). |
+57:  - Ports: Coordinator default `127.0.0.1:8080` matches `internal/config/config.go:42` and `README.md:9,89`. Postgres container `127.0.0.1:5433` matches `deployments/docker-compose.yml:6` and `docs/testing-postgres.md`.
+86:- **Markdown Links:** Checked 178 relative markdown links across all docs. In all live documentation (`README.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/*.md`, `docs/post-v1/*.md`, `docs/adr/*.md`, `docs/security/*.md`), zero broken links found. (7 relative link targets with missing `../../` prefixes were found strictly in frozen review records `P0-03-round2.md` and `P0-03-round3.md`).
+99:  - Found 30 occurrences of `Proposed` / `[Proposed]`. None of these proposed designs is claimed as currently implemented in `README.md`, `docs/roadmap.md`, or `docs/PROJECT_STATE.md`. All are clearly qualified with "planned, not started / none is implemented".
+123:- **Finding:** In `./bin/mc attempts` sample output, `README.md` line 178 (as of DOC-AUDIT-1; that sample moved to `docs/quickstart.md` in README-1) shows `NO ATTEMPT ID WORKER STATE EXIT STARTED`, but actual CLI output includes the `CLASS` column: `NO ATTEMPT ID WORKER STATE CLASS EXIT STARTED` (DA-10).
+```
+
+2. `make test-docs`:
+```text
+go test ./tests/docs
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.698s
+```
+
+3. `make gate`:
+```text
+ok:     go version go1.27.4
+ok:     gofmt -l .
+ok:     go vet ./...
+ok:     go build ./...
+ok:     make test-docs
+ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+ok:     DB COVERAGE OK: 265 database skips, each in exactly one target
+PASS 611 SKIP 144 FAIL 0
+```
+
+4. `git diff --stat origin/main` (before committing this report update):
+```text
+ README.md                             | 389 +++-------------------------------
+ assets/readme/minicloud-lifecycle.svg |   1 +
+ assets/readme/minicloud-recovery.svg  |   1 +
+ assets/readme/minicloud-states.svg    |   1 +
+ assets/readme/minicloud-verify.svg    |   1 +
+ docs/agents/reviews/DOC-AUDIT-1.md    |   4 +-
+ docs/configuration.md                 | 106 +++++++++
+ docs/development.md                   |  97 +++++++++
+ docs/quickstart.md                    | 154 ++++++++++++++
+ reports/gemini/README-1.md            | 106 +++++++++
+ 10 files changed, 493 insertions(+), 367 deletions(-)
+```
