@@ -260,6 +260,12 @@ Database container provisioning in `deployments/docker-compose.yml` also uses:
 
 ## CLI Usage
 
+<p align="center">
+  <img src="assets/readme/minicloud-cli.gif" alt="Animated walkthrough of MiniCloud mc commands using output captured from a live make demo run" width="100%"/>
+  <br/>
+  <sub>Generated from a fresh, successful multi-process <code>make demo</code> run. Job IDs, timestamps, worker states, attempt history and task results are captured from that run's actual CLI output—no fixture or mock job data.</sub>
+</p>
+
 Command options from `mc --help`:
 
 ```text
