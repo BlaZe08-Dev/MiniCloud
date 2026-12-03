@@ -19,27 +19,23 @@ This checklist documents the procedure for producing official MiniCloud releases
 2. **Execute quality gates on `main`:**
    - Execute the gate commands in order:
      ```bash
-     scripts/check-go-version.sh                                   # must print "ok:     go version go1.27.4" (ADR-0009)
-     gofmt -l .                                                    # must be empty
-     go vet ./...
-     go build ./...
-     go clean -testcache
-     make test-docs
-     env -u MINICLOUD_TEST_DATABASE_URL go test -v -count=1 ./...
-     env -u MINICLOUD_TEST_DATABASE_URL make test-race
-     # The guard refuses the shared minicloud_test that ~/MiniCloud/.env points at: export an idle agent's own database.
+     make gate    # scripts/gate.sh: Go version (go1.27.4, ADR-0009), gofmt -l, go vet, go build, make test-docs,
+                  # go test -v -race -count=1 ./... with MINICLOUD_TEST_DATABASE_URL unset, then scripts/check-db-coverage.sh;
+                  # must end with "GATE PASSED" (log: .gate.log)
+     # The guard refuses the shared minicloud_test that ~/MiniCloud/.env points at: export an idle agent's `.env`
+     # (~/MiniCloud-claude/.env for minicloud_claude_test, or ~/MiniCloud-gemini/.env for minicloud_gemini_test).
      ( export MINICLOUD_TEST_DATABASE_URL="$(grep -E '^MINICLOUD_TEST_DATABASE_URL=' ~/MiniCloud-claude/.env | cut -d= -f2-)"
-       make test-db && make test-security )                       # minicloud_claude_test; the subshell keeps the export out of later commands
+       make test-db && make test-security )                       # the subshell keeps the export out of later commands
      make test-outage CONFIRM=minicloud-postgres                  # run last with every agent idle
      ```
-   - Count top-level lines starting with `--- PASS`, `--- SKIP`, and `--- FAIL` to verify gate results.
+   - `make gate` prints the top-level `PASS`/`SKIP`/`FAIL` counts; for the database targets, count top-level lines starting with `--- PASS`, `--- SKIP`, and `--- FAIL`.
 
 ---
 
 ### Step 2 [Decided]: Version verification
 
 1. Check compiled version in `internal/version/version.go`:
-   - `internal/version.Version` must match the release tag (e.g. `v1.2.0`).
+   - `internal/version.Version` must match the release tag (e.g. `v1.3.0`).
    - If overriding via build flags, pass `-ldflags "-X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=<tag>"`.
 
 ---
@@ -49,7 +45,7 @@ This checklist documents the procedure for producing official MiniCloud releases
 1. **Build static binaries for `linux/amd64` in a folder outside the repository:**
    Build with `-trimpath` and `-ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=${RELEASE_TAG}"` into a staging folder outside the repository. `-s -w` are the `v1.0.0` and `v1.1.0` build flags; the `-X` flag (new path since MOD-PATH; the old `.../Minicloud` path silently does nothing) pins the reported version to the tag even if `version.go` was not bumped. Binary sizes are not comparable with `v1.1.0`, which was built with go1.22.2.
    ```bash
-   RELEASE_TAG="v1.2.0"
+   RELEASE_TAG="v1.3.0"
    DIST_DIR="/tmp/minicloud-${RELEASE_TAG}-linux-amd64"
    rm -rf "${DIST_DIR}"
    mkdir -p "${DIST_DIR}"
@@ -82,7 +78,7 @@ This checklist documents the procedure for producing official MiniCloud releases
 2. **Inspect archive contents:**
    - Ensure the tarball unpacks into `minicloud-${RELEASE_TAG}-linux-amd64/` holding `README.md` and the four binaries (`coordinator`, `worker`, `mc`, `migrate`).
 3. **Verify binary behavior:**
-   - Binaries under `cmd/` do not provide a `-version` or `--version` flag. `go version -m <binary>` prints the Go version (must be `go1.27.4`); with `-trimpath` it does not record `-ldflags`. Only `worker` links `internal/version`: `strings worker | grep -cx "${RELEASE_TAG}"` must print `1`. `coordinator`, `mc` and `migrate` carry no version string. The `mod` line shows a pseudo-version (for example `v1.1.1-0.<date>-<commit>`) because the tag is created after the build (Step 5); it is not the reported version.
+   - Binaries under `cmd/` do not provide a `-version` or `--version` flag. `go version -m <binary>` prints the Go version (must be `go1.27.4`); with `-trimpath` it does not record `-ldflags`. Only `worker` links `internal/version`: `strings worker | grep -cx "${RELEASE_TAG}"` must print `1`. `coordinator`, `mc` and `migrate` carry no version string. The `mod` line shows a pseudo-version (for example `v1.2.1-0.<date>-<commit>` for v1.3.0) because the tag is created after the build (Step 5); it is not the reported version.
    - `mc help` or `mc --help` prints usage.
    - To verify worker runtime version reporting, register a test worker and check the `version` attribute in `GET /v1/workers`.
 
