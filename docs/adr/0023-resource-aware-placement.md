@@ -682,7 +682,7 @@ Every owner value is answered (Section 16; OV-4 and OV-14a to OV-14e on 2026-12-
 
 | ID | Value | Status | Value now | Sections |
 |---|---|---|---|---|
-| OV-1 | Cool-down length | **Decided (owner), 2026-12-03** | Setting `MINICLOUD_PLACEMENT_DECLINE_COOLDOWN`, default 60 s, a starting default, not measured. Range (10 s to 1 h, at least 2 x telemetry interval) Decided at acceptance, merge `d6e7b7d`. | 7.2, 10 |
+| OV-1 | Cool-down length | **Decided (owner), 2026-12-03** | Setting `MINICLOUD_PLACEMENT_DECLINE_COOLDOWN`, default 60 s, a starting default, not measured. Range (10 s to 1 h, at least 2 x telemetry interval) Decided at acceptance, merge `d6e7b7d` (default amended: Section 18). | 7.2, 10 |
 | OV-2 | Refusal cap | **Decided (owner), 2026-12-03** | Setting `MINICLOUD_PLACEMENT_MAX_DECLINES`, default 5, a starting default, not measured. Range (1 to 20) Decided at acceptance, merge `d6e7b7d`. | 7.2, 10 |
 | OV-3 | Safety margin | **Decided (owner), 2026-12-03** | The ADR-0022 Section 7.7 reserve; does not adapt to telemetry; scales per machine. | 5.1 |
 | OV-4 | Field names and units | **Decided (owner), 2026-12-03** | `requirements` with `memory_mb` (MiB), `os`, `arch`. | 4.1 |
@@ -717,3 +717,10 @@ Every owner value is answered (Section 16; OV-4 and OV-14a to OV-14e on 2026-12-
 - A job with requirements that no current machine can hold is reported at submit and fails after one hour by default, instead of waiting silently. Its `JOB_UNPLACEABLE` event is written once per episode, after one `MINICLOUD_WORKER_TIMEOUT`, so a late heartbeat adds nothing to the event log. [Decided: OV-14, OV-14a to OV-14e; timer start Decided (orchestrator, 2026-12-03); definitions Proposed, Section 6.1]
 - Speed-based scoring, capacity ranking, smoothing and CPU requirements stay out until measured. [Decided: OD-21 as amended, OD-22, OV-15]
 - Before V3-2, any local process can post node data (SEC-070), and placement built on it inherits that. [Decided: ADR-0022 Section 17]
+
+## 18. Amendment 2026-12-03: cool-down default (owner decision during V2-3a)
+
+- When `MINICLOUD_PLACEMENT_DECLINE_COOLDOWN` is unset, the default is `max(60 s, 2 × MINICLOUD_NODE_TELEMETRY_INTERVAL)`.
+- An explicit value must be `10 s` to `1 h` and at least `2 ×` the interval.
+- Why: with a flat `60 s` default, a valid telemetry interval above `30 s` would stop the coordinator from starting after an upgrade.
+- Applied in `internal/config/config.go`, V2-3a merge `76083d2`.
