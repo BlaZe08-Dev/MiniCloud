@@ -445,7 +445,7 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 
 ## Not started, not approved
 
-- [Owner-approved 2026-12-03, queued, not started] FLAKY-4. The spec is private (AGENTS.md section 7); the orchestrator writes the task entry when it starts.
+- [Owner-approved 2026-12-03, queued, not started] FLAKY-4: `TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart` (`tests/integration/postgres_wiring_test.go:495`) is intermittent: 51 attempts for 50 jobs, 32.7 s instead of about 3 s, seen once in `make test-db` during C4 part 1 (finding F-1 in `reports/claude/C4-PART1.md`); it passed on rerun. Builder: Claude Code, test first (reproduce before fixing).
 - [Owner-approved 2026-12-03, queued, not started] C4 part 2 (V2-2b): run the `make bench-db` matrix on an idle machine and record the results in `docs/benchmarks/`; the hold-time option for part 2 ((a), (b) or (c), `reports/claude/C4-PART1.md`) is the owner's decision. Gemini audits the results.
 - [Taken by NODE-HARDEN] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
 - [Fixed by FLAKY-3, merge commit `b97c07c`] `TestLocalCore_MultiProcessIntegration` (`tests/integration/local_core_test.go`, test-only) ran under `fifo_pull`, which does not promise spreading work; it now waits until both workers have polled and starts the queue with two 1 s sleep jobs (22/50 failures under CPU load before fix, 0/50 after).
