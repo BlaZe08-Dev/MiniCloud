@@ -56,6 +56,10 @@ MINICLOUD_DATABASE_URL="$SCHEMA_URL" "$BIN/migrate-old"
 echo "-- new migrate (this tree)"
 MINICLOUD_DATABASE_URL="$SCHEMA_URL" "$BIN/migrate-new"
 psql_db "SELECT 'schema version ' || max(version) FROM $SCHEMA.schema_migrations" | sed 's/^/   /'
+echo "-- old migrate ($TAG) again on the new schema: verifies its checksums and applies nothing (ADR-0023 Section 9.2)"
+OUT=$(MINICLOUD_DATABASE_URL="$SCHEMA_URL" "$BIN/migrate-old" 2>&1) || { echo "FAIL: $OUT"; exit 1; }
+echo "   $OUT"
+case "$OUT" in *"0 migrations applied."*) ;; *) echo "FAIL: expected nothing applied"; exit 1 ;; esac
 
 echo "-- start the $TAG coordinator on the migrated schema"
 MINICLOUD_STORAGE_DRIVER=postgres MINICLOUD_DATABASE_URL="$SCHEMA_URL" MINICLOUD_HTTP_ADDR="$ADDR" \
