@@ -22,17 +22,18 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| REL-5 | Prepare release v1.3.0 (the owner tags and publishes) | Claude Code | Gemini | agent/claude/REL-5 | in progress (owner decision 2026-12-03; v1.3.0 prepared, not yet tagged) |
+| REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 
-### REL-5 — Prepare release v1.3.0
-- Builder: Claude Code. Auditor: Gemini (`agent/gemini/REL-5-audit`). Branch: `agent/claude/REL-5`, based on `origin/main` at `fc62bac`. Status: in progress; `v1.3.0` is prepared, not yet tagged (only the owner tags; REL-6 records the tag).
-- Goal: `internal/version` at `v1.3.0`; `CHANGELOG.md` `[1.3.0] - 2026-12-03`; `docs/release/v1.3.0-notes.md` from `NEXT-notes.md` (deleted), every behaviour change checked with a live `curl`, rollback to v1.2.0 executed; three stale checklist items from REL-5-PREP; ADR-0023 status Accepted; status docs say v1.3.0 is prepared, not yet tagged.
-- Owned files: `internal/version/version.go`, `CHANGELOG.md`, `docs/release/v1.3.0-notes.md` (new), the draft notes `NEXT-notes.md` (delete), `docs/release/RELEASE_CHECKLIST.md`, `docs/adr/0023-resource-aware-placement.md` (status lines and the OV table status only), `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/claude/REL-5.md`.
+### REL-6 — Record the v1.3.0 release (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
+- Goal: verify `v1.3.0` tag (`459ff4f`) and published release assets, reproduce the tarball checksum, update `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, and two lines in `docs/adr/0023-resource-aware-placement.md`.
+- Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (release lines and badge only), `docs/roadmap.md` (release line), `docs/agents/TASKS.md`, `docs/adr/0023-resource-aware-placement.md` (two lines), `reports/gemini/REL-6.md`.
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| REL-5 | Prepare release v1.3.0 (the owner tags and publishes) | merge commit df991fe, audit merge commit 459ff4f; released as v1.3.0 (tag on 459ff4f, 2026-12-03); builder: Claude Code; auditor: Gemini |
 | V2-3-ADR | ADR-0023 resource-aware placement (V2-3 design; accepted, design only) | merge commit d6e7b7d, audit merge commit fc62bac; builder: Claude Code; auditor: Gemini |
 | REL-5-PREP | v1.3.0 preparation: draft notes (`NEXT-notes.md`), CHANGELOG GATE-1/GATE-2 entries, checklist findings (docs only) | merge commit 108df8a; builder: Gemini; auditor: orchestrator review |
 | C4 part 1 | Coordinator DB path and `Service.mu` measurement harness (`make bench-db`, build tag `benchdb`; measurement only, no result recorded) | merge commit 36e0c84; builder: Claude Code; auditor: orchestrator review |
@@ -130,7 +131,12 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line).
+
+### REL-5 — Prepare release v1.3.0
+- Builder: Claude Code. Auditor: Gemini (`agent/gemini/REL-5-audit`). Branch: `agent/claude/REL-5`, based on `origin/main` at `fc62bac`. Status: done: merge commit df991fe, audit merge commit 459ff4f; released as v1.3.0 (tag on 459ff4f, 2026-12-03).
+- Goal: `internal/version` at `v1.3.0`; `CHANGELOG.md` `[1.3.0] - 2026-12-03`; `docs/release/v1.3.0-notes.md` from `NEXT-notes.md` (deleted), every behaviour change checked with a live `curl`, rollback to v1.2.0 executed; three stale checklist items from REL-5-PREP; ADR-0023 status Accepted; status docs say v1.3.0 is prepared, not yet tagged.
+- Owned files: `internal/version/version.go`, `CHANGELOG.md`, `docs/release/v1.3.0-notes.md` (new), the draft notes `NEXT-notes.md` (delete), `docs/release/RELEASE_CHECKLIST.md`, `docs/adr/0023-resource-aware-placement.md` (status lines and the OV table status only), `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/claude/REL-5.md`.
 
 ### V2-3-ADR — V2-3 node capabilities and scheduling ADR
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3-ADR`. Status: done: merge commit d6e7b7d, audit merge commit fc62bac; ADR-0023 accepted 2026-12-03 (design only).
@@ -445,6 +451,7 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 
 ## Not started, not approved
 
+- [Owner-approved 2026-12-03, next] V2-3a: migration 000009 (ADR-0023 §9, §15 slice 1).
 - [Owner-approved 2026-12-03, queued, not started] FLAKY-4: `TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart` (`tests/integration/postgres_wiring_test.go:495`) is intermittent: 51 attempts for 50 jobs, 32.7 s instead of about 3 s, seen once in `make test-db` during C4 part 1 (finding F-1 in `reports/claude/C4-PART1.md`); it passed on rerun. Builder: Claude Code, test first (reproduce before fixing).
 - [Owner-approved 2026-12-03, queued, not started] C4 part 2 (V2-2b): run the `make bench-db` matrix on an idle machine and record the results in `docs/benchmarks/`; the hold-time option for part 2 ((a), (b) or (c), `reports/claude/C4-PART1.md`) is the owner's decision. Gemini audits the results.
 - [Taken by NODE-HARDEN] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.

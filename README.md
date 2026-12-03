@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/BlaZe08-Dev/MiniCloud/releases/tag/v1.2.0"><img src="https://img.shields.io/badge/release-v1.2.0-8DA697?style=flat-square&labelColor=171b1a" alt="Release v1.2.0"/></a>
+  <a href="https://github.com/BlaZe08-Dev/MiniCloud/releases/tag/v1.3.0"><img src="https://img.shields.io/badge/release-v1.3.0-8DA697?style=flat-square&labelColor=171b1a" alt="Release v1.3.0"/></a>
   <img src="https://img.shields.io/badge/Go-1.27.4-71A8A0?style=flat-square&labelColor=171b1a" alt="Go 1.27.4"/>
   <img src="https://img.shields.io/badge/PostgreSQL-16-2F32FE?style=flat-square&labelColor=171b1a" alt="PostgreSQL 16"/>
   <img src="https://img.shields.io/badge/status-pre--production-EDA231?style=flat-square&labelColor=171b1a" alt="Pre-production"/>
@@ -33,11 +33,11 @@ MiniCloud is designed to explore, implement, and measure real distributed-system
 | Reliability | Per-attempt leases, bounded retries, recovery and cancellation |
 | Persistence | In-memory or PostgreSQL 16 storage |
 | Interfaces | mc CLI and HTTP API |
-| Current release | v1.2.0 · pre-production (v1.3.0 prepared, not yet tagged) |
+| Current release | v1.3.0 · pre-production |
 
 ## Status
 
-- **Release:** v1.3.0 prepared, not yet tagged (REL-5, 2026-12-03): the C1, C3 and C3b `/v1` security fixes, no migration; [docs/release/v1.3.0-notes.md](docs/release/v1.3.0-notes.md). v1.2.0 released (tag `v1.2.0`, 2026-12-01; commit `ab7c921`). MiniCloud remains a learning-oriented, pre-production system. The release adds the node and capability model (V2-1, ADR-0022, opt-in node reporting), Go 1.27.4 and the module path `github.com/BlaZe08-Dev/MiniCloud`: [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.2.0-notes.md](docs/release/v1.2.0-notes.md). V2-0, V2-0b and V2-2 shipped in v1.1.0. Post-v1 hardening merged after v1.2.0 includes C1 (removal of `lease_token_hash` from public `/v1` attempt responses), the Go 1.27.4 JSON-decoder probe and follow-up fixes (C3/C3b), with independent audits recorded in the project history. Current design work: V2-3 resource-aware placement; owner inputs OD-21, OD-22 and OD-24 have been answered; ADR-0023 accepted (2026-12-03, merge `d6e7b7d`); V2-3 implementation not started. These post-release changes do not change the v1.2.0 release tag. See [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and the [post-V1 design pack](docs/post-v1/README.md).
+- **Release:** v1.3.0 released (tag `v1.3.0`, 2026-12-03; commit `459ff4f`): the C1, C3 and C3b `/v1` security fixes, no migration; [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.3.0-notes.md](docs/release/v1.3.0-notes.md). v1.2.0 released (tag `v1.2.0`, 2026-12-01; commit `ab7c921`). MiniCloud remains a learning-oriented, pre-production system. The release adds the node and capability model (V2-1, ADR-0022, opt-in node reporting), Go 1.27.4 and the module path `github.com/BlaZe08-Dev/MiniCloud`: [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.2.0-notes.md](docs/release/v1.2.0-notes.md). V2-0, V2-0b and V2-2 shipped in v1.1.0. Post-v1 hardening merged after v1.2.0 includes C1 (removal of `lease_token_hash` from public `/v1` attempt responses), the Go 1.27.4 JSON-decoder probe and follow-up fixes (C3/C3b), with independent audits recorded in the project history. Current design work: V2-3 resource-aware placement; owner inputs OD-21, OD-22 and OD-24 have been answered; ADR-0023 accepted (2026-12-03, merge `d6e7b7d`); V2-3 implementation not started. These post-release changes do not change the v1.3.0 release tag. See [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and the [post-V1 design pack](docs/post-v1/README.md).
 - **Security Posture:** The HTTP API and worker endpoints currently lack authentication, authorization, and TLS (documented as accepted risk SEC-004 in [docs/security/findings.md](docs/security/findings.md)); network security is deferred to V3. The coordinator defaults to binding strictly on localhost (`127.0.0.1:8080`) and must not be exposed to untrusted networks.
 - **Living Status:** The authoritative implementation progress, active milestones, and verified test passes are tracked in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md).
 
@@ -381,7 +381,7 @@ The HTTP API is implemented in `internal/api` and fully specified in [docs/proto
 
 ## Roadmap
 
-MiniCloud development follows the version roadmap in [docs/roadmap.md](docs/roadmap.md). V1 is released through v1.2.0; V2 is partly implemented (V2-0, V2-0b, V2-1, V2-2, plus the C1/C3/C3b security and compatibility follow-ups); ADR-0023 accepted (2026-12-03, merge `d6e7b7d`); V2-3 implementation not started, while V2-4 and V3–V4 remain planned:
+MiniCloud development follows the version roadmap in [docs/roadmap.md](docs/roadmap.md). V1 is released through v1.3.0; V2 is partly implemented (V2-0, V2-0b, V2-1, V2-2, plus the C1/C3/C3b security and compatibility follow-ups); ADR-0023 accepted (2026-12-03, merge `d6e7b7d`); V2-3 implementation not started, while V2-4 and V3–V4 remain planned:
 
 - **V1 (Phases 0–4, released as `v1.0.0`):** Core execution with allowlisted tasks, transactional dispatch (`round_robin` default since P4-17; `fifo_pull` selectable), PostgreSQL durability, lease management, bounded retries, cancellation reaching running workers, and post-Phase 4 assignment-based round-robin scheduling.
 - **V2 (Phase 6 & Transport Evaluation):** V2-0 through V2-2 provide worker concurrency, node/capability reporting and the benchmark harness. The V2 security/fault follow-ups C1, C3 and C3b are merged. V2-3 is the next design track: resource-aware scheduling with hard constraints, a resource filter, then round-robin (ADR-0023 OV-6) and auditable placement decisions; ADR-0023 accepted (2026-12-03, merge `d6e7b7d`); V2-3 implementation not started. V2-4 will evaluate Redis Streams against the PostgreSQL baseline (ADR-0006); PostgreSQL remains the durable source of truth.
