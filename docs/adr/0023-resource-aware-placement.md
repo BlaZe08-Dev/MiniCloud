@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed (2026-12-03).** Written by task V2-3-ADR (branch `agent/claude/V2-3-ADR`, based on `origin/main` at `2d3f2fd`, after GATE-2 and V2-3-INPUTS were merged). Revision 2 applies an EGM review of revision 1 (eight fresh-context reviewers; the findings and what changed are in `reports/claude/V2-3-ADR.md`). Revision 3 (fix round 1) applies the owner's answers of 2026-12-03 to OV-1, OV-2, OV-3, OV-6, OV-8, OV-11, OV-14 and OV-15, and the orchestrator's decisions on OV-5, OV-7, OV-9, OV-10, OV-12 and OV-13 (Section 1.1, rows A7 to A15), then a follow-up EGM review. Revision 4 (fix round 2) applies the owner's answers of 2026-12-03 to OV-4 and OV-14a to OV-14e (rows A16 to A18): the episode delay, the timer reset and the timer start (Section 6.1.3). Revision 5 (fix rounds 3 and 4) records the owner's clarifications of OV-14c to OV-14e (Section 6.1.7), the orchestrator's decision on the timer start, and the fixes from the Gemini audit (`reports/gemini/V2-3-ADR-audit.md`): `not_admitted` in Sections 6.1.5 and 10, the `bigint` cast in Section 6.1.1, and AM-12. The review reports are kept in `reports/claude/V2-3-ADR-egm/`.
+**Accepted (2026-12-03, owner decision; merged in `d6e7b7d`, audit `fc62bac`; design only, not yet implemented).** At acceptance OV-5, OV-7, OV-9, OV-10 and OV-13 became Decided (row A15, Section 16). Written by task V2-3-ADR (branch `agent/claude/V2-3-ADR`, based on `origin/main` at `2d3f2fd`, after GATE-2 and V2-3-INPUTS were merged). Revision 2 applies an EGM review of revision 1 (eight fresh-context reviewers; the findings and what changed are in `reports/claude/V2-3-ADR.md`). Revision 3 (fix round 1) applies the owner's answers of 2026-12-03 to OV-1, OV-2, OV-3, OV-6, OV-8, OV-11, OV-14 and OV-15, and the orchestrator's decisions on OV-5, OV-7, OV-9, OV-10, OV-12 and OV-13 (Section 1.1, rows A7 to A15), then a follow-up EGM review. Revision 4 (fix round 2) applies the owner's answers of 2026-12-03 to OV-4 and OV-14a to OV-14e (rows A16 to A18): the episode delay, the timer reset and the timer start (Section 6.1.3). Revision 5 (fix rounds 3 and 4) records the owner's clarifications of OV-14c to OV-14e (Section 6.1.7), the orchestrator's decision on the timer start, and the fixes from the Gemini audit (`reports/gemini/V2-3-ADR-audit.md`): `not_admitted` in Sections 6.1.5 and 10, the `bigint` cast in Section 6.1.1, and AM-12. The review reports are kept in `reports/claude/V2-3-ADR-egm/`.
 
 Design only. This task ships no code and no migration. It changes no other ADR: every amendment to an accepted ADR is **proposed here** (Section 14) and applied by the slice that implements it, after the owner accepts this ADR. The only other file this task edits is [`docs/post-v1/NODE_CAPABILITIES.md`](../post-v1/NODE_CAPABILITIES.md), where it adds pointers to the rows this ADR supersedes (Section 3.1).
 
@@ -678,7 +678,7 @@ Every owner value is answered (Section 16; OV-4 and OV-14a to OV-14e on 2026-12-
 
 ## 16. Values and their decisions
 
-"Placeholder, not measured" means no measurement stands behind the number. Status after fix round 4, revision 5 (2026-12-03): **Decided (owner)** is an owner answer; **Decided (orchestrator)** is an orchestrator decision within the owner's answers; **Proposed, kept** becomes Decided when the owner merges the accepted ADR (row A15).
+"Placeholder, not measured" means no measurement stands behind the number. Status at acceptance (merge `d6e7b7d`, 2026-12-03); before it, after fix round 4, revision 5: **Decided (owner)** is an owner answer; **Decided (orchestrator)** is an orchestrator decision within the owner's answers; **Proposed, kept** becomes Decided when the owner merges the accepted ADR (row A15).
 
 | ID | Value | Status | Value now | Sections |
 |---|---|---|---|---|
@@ -686,15 +686,15 @@ Every owner value is answered (Section 16; OV-4 and OV-14a to OV-14e on 2026-12-
 | OV-2 | Refusal cap | **Decided (owner), 2026-12-03** | Setting `MINICLOUD_PLACEMENT_MAX_DECLINES`, default 5, a starting default, not measured. Range (1 to 20) Proposed. | 7.2, 10 |
 | OV-3 | Safety margin | **Decided (owner), 2026-12-03** | The ADR-0022 Section 7.7 reserve; does not adapt to telemetry; scales per machine. | 5.1 |
 | OV-4 | Field names and units | **Decided (owner), 2026-12-03** | `requirements` with `memory_mb` (MiB), `os`, `arch`. | 4.1 |
-| OV-5 | State and event names | **Proposed, kept (orchestrator, 2026-12-03)** | Attempt state `DECLINED`; job back to `QUEUED`; event `JOB_DECLINED`; cap ends in `FAILED` with `declined_cap`. | 7.1, 7.3 |
+| OV-5 | State and event names | **Decided at acceptance (merge `d6e7b7d`, 2026-12-03)**; proposed, kept by the orchestrator 2026-12-03 | Attempt state `DECLINED`; job back to `QUEUED`; event `JOB_DECLINED`; cap ends in `FAILED` with `declined_cap`. | 7.1, 7.3 |
 | OV-6 | Tension 4 | **Decided (owner), 2026-12-03: option A** | Capacity and requirements filter; plain round-robin among those that pass; no ranking. OD-21 amended. | 3.4, 6 |
-| OV-7 | Stale telemetry | **Proposed, kept (orchestrator, 2026-12-03)** | Fail closed for demand. | 3.3 |
+| OV-7 | Stale telemetry | **Decided at acceptance (merge `d6e7b7d`, 2026-12-03)**; proposed, kept by the orchestrator 2026-12-03 | Fail closed for demand. | 3.3 |
 | OV-8 | Cool-down scope | **Decided (owner), 2026-12-03** | Node after `memory`; worker after `probe_unknown`. Amends A4. | 7.2, 9.1 |
-| OV-9 | `checks_resources` | **Proposed, kept (orchestrator, 2026-12-03)** | Add it. | 7.5 |
-| OV-10 | FIFO within a type | **Proposed, kept (orchestrator, 2026-12-03)** | Option B' (`holdable` filter, then skip); C' if measured. | 3.5 |
+| OV-9 | `checks_resources` | **Decided at acceptance (merge `d6e7b7d`, 2026-12-03)**; proposed, kept by the orchestrator 2026-12-03 | Add it. | 7.5 |
+| OV-10 | FIFO within a type | **Decided at acceptance (merge `d6e7b7d`, 2026-12-03)**; proposed, kept by the orchestrator 2026-12-03 | Option B' (`holdable` filter, then skip); C' if measured. | 3.5 |
 | OV-11 | Unknown keys inside `requirements` | **Decided (owner), 2026-12-03** | 400 `INVALID_REQUEST`. | 4.1 |
 | OV-12 | Validated new field and the `/v1` rule | **Decided (orchestrator), 2026-12-03** | Additive under ADR-0004; the one edge is noted. | 4.2 |
-| OV-13 | Benchmark thresholds | **Proposed, kept (orchestrator, 2026-12-03)** | No flip in scripts 1 and 2; declines < 5% and no cap failure for fitting jobs in script 3. Placeholders, not measured. | 11 |
+| OV-13 | Benchmark thresholds | **Decided at acceptance (merge `d6e7b7d`, 2026-12-03)**; proposed, kept by the orchestrator 2026-12-03 | No flip in scripts 1 and 2; declines < 5% and no cap failure for fitting jobs in script 3. Placeholders, not measured. | 11 |
 | OV-14 | Jobs no current machine can hold | **Decided (owner), 2026-12-03** | 201 with the reason; reason on the job view; one `JOB_UNPLACEABLE` event per episode (OV-14b); `FAILED` with `unplaceable` after `MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT` (default 1 h, `0` = never). Setting name and range (1 min to 168 h) Proposed. | 6.1, 9, 10 |
 | OV-14a | Timer reset | **Decided (owner), 2026-12-03** | Reset: each episode gets the full limit. The timer starts at the first unholdable observation [Decided (orchestrator), 2026-12-03, Section 6.1.3]. | 6.1.3, 6.1.6 |
 | OV-14b | One event per job or per episode | **Decided (owner), 2026-12-03** | One per episode, starting after one `MINICLOUD_WORKER_TIMEOUT` of being unholdable; a reason change writes no event. | 6.1.3, 6.1.4, 6.1.6, 9.1 |
