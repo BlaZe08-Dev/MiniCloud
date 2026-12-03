@@ -1,0 +1,56 @@
+name: Live CLI walkthrough
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "cmd/mc/**"
+      - "cmd/coordinator/**"
+      - "cmd/worker/**"
+      - "internal/**"
+      - "scripts/demo.sh"
+      - "scripts/render_cli_walkthrough.py"
+      - ".github/workflows/cli-walkthrough.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: minicloud-live-cli-walkthrough
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: true
+
+      - name: Run MiniCloud's real multi-process demo
+        shell: bash
+        run: |
+          set -o pipefail
+          make demo 2>&1 | tee /tmp/minicloud-live-demo.log
+
+      - name: Render from captured live CLI output
+        run: |
+          python -m pip install --quiet Pillow
+          python scripts/render_cli_walkthrough.py /tmp/minicloud-live-demo.log assets/readme/minicloud-cli.gif
+
+      - name: Commit updated walkthrough
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/readme/minicloud-cli.gif
+          if git diff --cached --quiet; then
+            echo "The walkthrough is unchanged; nothing to commit."
+            exit 0
+          fi
+          git commit --quiet --message "docs: refresh live CLI walkthrough"
+          git pull --rebase origin main
+          git push --quiet
