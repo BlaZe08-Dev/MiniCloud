@@ -12,7 +12,7 @@ Builds on [ADR 0022](0022-node-capability-model.md) (node model; resource model,
 
 - **[Decided: source]**: an owner answer, an accepted ADR, or merged code (confirmed by code reading on `origin/main` at `2d3f2fd`). ADR-0022 says that after its acceptance a [Proposed] label in it means "designed and accepted, not yet implemented"; this ADR cites such text as **[Decided: ADR-0022 (accepted design)]**.
 - **[Proposed]**: this ADR's design, binding only after the owner accepts it. **[Proposed; OV-n]** marks a proposed value the owner may change (Section 16).
-- **[Owner question OV-n]**: a choice this ADR does not make. After revision 3 the only open owner questions are the four OV-14 details OV-14a to OV-14d (Section 6.1.6).
+- **[Owner question OV-n]**: a choice this ADR does not make. After revision 3 the open owner questions are the OV-14 details OV-14a to OV-14e (Section 6.1.6) and OV-4 (field names), which neither the owner nor the orchestrator answered (Section 16).
 - A label on the first line of a section or table covers every statement in it that has no label of its own. A statement with a Decided part and a Proposed part says which label covers which part.
 
 No number in this ADR is a measurement. Every proposed number is marked "placeholder, not measured".
@@ -274,6 +274,7 @@ For job `j` and a worker `w` on node `n`. The rules are numbered for this ADR; t
 | Decline, commit, sweep, cancel, renew | Release only (derived); never lock `nodes`. | unchanged |
 | In memory | Same rules and the same Go function under the repository mutex. | — |
 
+- **`assigned_node_id` is cleared wherever `assigned_worker_id` is cleared** (lapse, revoke, claim, cancel, the deadline failure), so it never outlives its reservation and `idx_jobs_assigned_node` stays small.
 - **Node columns are written only for jobs with requirements.** A job with no `requirements` gets `jobs.assigned_node_id` NULL and `attempts.node_id` NULL, so the own-arm node check never applies to it. [Proposed]
 - **Locks across decisions.** The pass keeps the locks of earlier decisions until it commits, so a later decision can request a node lock while holding another node's worker lock. Every pass lock wait runs under `lock_timeout` inside a savepoint, so a wait ends in a skip, not a hang. If PostgreSQL still reports a deadlock (`40P01`), the pass transaction aborts and the next tick runs it again; a pass writes nothing outside its transaction, so this is safe. A planned test covers it (Section 15.1).
 - Jobs with no requirements never lock `nodes`. Constraint-only jobs (`os`/`arch`) read the current hardware row without locking `nodes`: `os` and `arch` hold no capacity, so there is nothing to serialise.
@@ -290,7 +291,7 @@ Capacity and requirements are a **filter**; the choice among the workers that pa
 
 ### 6.1 Jobs no current machine can hold (OV-14)
 
-[Behaviour Decided: OV-14, owner 2026-12-03, row A9. Every definition below is Proposed. The four points marked OV-14a to OV-14d need the owner.]
+[Behaviour Decided: OV-14, owner 2026-12-03, row A9. Every definition below is Proposed. The five points marked OV-14a to OV-14e need the owner.]
 
 **What the owner decided.** Submit still returns 201, and the reply says the job is unplaceable now and why. `GET /v1/jobs/{id}` keeps showing that reason while it applies, and one `JOB_UNPLACEABLE` event is recorded. If the job is still unplaceable after a time limit, it ends `FAILED` with reason `unplaceable`. The limit is a setting, default 1 h, `0` = wait forever. A machine that fits and joins before the limit still runs it.
 
@@ -304,7 +305,11 @@ A worker `w` is **present for type `t`** when `status = 'HEALTHY'`, `last_heartb
 1. `n` has a current hardware row (rule 1 of Section 5.2), and, if `j` has demand, `memory_total_bytes` is not NULL;
 2. `os(n)` and `arch(n)` match `j` where given (rule 2);
 3. if `j` has demand, `w.checks_resources = true` (rule 3);
-4. if `j` has demand, `d_mem <= memory_total(n) - reserve(n)` (rule 4 with `reserved_mem(n) = 0`), with the same integer arithmetic and the same domain function.
+4. if `j` has demand, memory is configured (Section 5.1) and `d_mem <= memory_total(n) - reserve(n)` (rule 4 with `reserved_mem(n) = 0`), with the integer arithmetic of Section 5.2.
+
+**One definition, two evaluations.** The Go domain function is the reference: it returns `holdable` and, when false, the reason and `detail`. SQL evaluates only the boolean (in the candidate reads and the sweeper's selection) and returns no reason; the reserve expression in SQL is `GREATEST(min_mb * 1048576, ceil(total_bytes * pct / 100.0))` rounded up to MiB, the total floored to MiB, matching Section 5.2. The reason is computed in Go, only for jobs being marked. A planned conformance test (`TestConformance_Holdable_SQLMatchesDomain`) compares the SQL boolean with the Go function over random hardware, workers and requirements in both backends, including exact fit and 1 MiB over.
+
+**Memory not configured.** If the coordinator runs without the memory settings (for example restarted without them while demand jobs wait), every demand job is not holdable with reason `not_configured`. Rule 1 of Section 5.2 already refuses demand in that case (Section 5.1). Raising the reserve at restart can likewise turn waiting jobs unplaceable; they fail after the limit unless the setting is restored.
 
 A job with requirements is **unplaceable** when `holdable(j)` is false. Consequences of the definition:
 
@@ -313,6 +318,7 @@ A job with requirements is **unplaceable** when `holdable(j)` is false. Conseque
 - **A node with no present worker** does not count: its hardware row stays in the database after its workers stop, but no worker could run the job there. A worker that restarts within `MINICLOUD_WORKER_TIMEOUT` (heartbeat-based) does not interrupt presence. [OV-14c]
 - **Legacy workers** (no node) and V2-3 workers registered with `checks_resources = false` never satisfy a demand job; legacy workers never satisfy an `os`/`arch` job either (rule 1). A cluster of only legacy workers therefore marks every job with requirements unplaceable at submit, with reason `no_node`, and fails it after the limit.
 - **Same predicate as the batch filter.** The static candidate filter of Section 3.5 (option B') is `holdable(j)`, evaluated in SQL in the candidate read. Placement never reads the unplaceable columns below; they report, they do not decide.
+- **Holdable is not admissible** (EGM review fix-round-1 blocker). `holdable` compares demand with `memory_total - reserve`; admission rule 5 compares it with `memory_available - reserve - recent`, and `memory_available` is always below the total (kernel, the worker itself, page cache in a cgroup). A job whose demand lies between the two is holdable for ever and admitted never: it is never marked, never declined, never capped, and passes the batch filter, so `B` such jobs would stall their type for good, reopening T-D6. Section 6.1.3 therefore bounds these jobs with the same limit (reason `not_admitted`); OV-14e asks the owner to confirm.
 
 #### 6.1.2 The reason
 
@@ -320,10 +326,11 @@ The check computes the first failing stage over the present workers of the type,
 
 | Order | `reason` | Stage fails when | `detail` example (at most 256 bytes) |
 |---|---|---|---|
+| 0 | `not_configured` | The job has demand and the memory settings are not configured. | `memory settings are not configured on the coordinator` |
 | 1 | `no_node` | No present worker for `t` has a node with a current hardware row (and, for a demand job, `checks_resources = true`). | `no worker for task type sha256_loop reports node hardware and checks resources` |
 | 2 | `os` | None of those nodes has `os = j.os`. | `needs os windows; present nodes report linux, darwin` |
 | 3 | `arch` | None of the remaining nodes has `arch = j.arch`. | `needs arch arm64; matching nodes report amd64` |
-| 4 | `memory` | None of the remaining nodes passes item 4 of Section 6.1.1 (a NULL memory total does not pass). | `needs 65536 MiB; largest matching node offers 14000 MiB after its reserve` |
+| 4 | `memory` | None of the remaining nodes passes item 4 of Section 6.1.1; a NULL memory total fails here, not at stage 1. | `needs 65536 MiB; largest matching node offers 14000 MiB after its reserve` |
 
 `detail` lists at most four distinct values, sorted, and is built only from bounded, validated values (`os`/`arch` match `^[a-z0-9_]{1,32}$`, task types are validated at registration), so it carries no client-controlled free text.
 
@@ -332,7 +339,9 @@ The check computes the first failing stage over the present workers of the type,
 - **Start.** `jobs.unplaceable_since` is set to database time (`clock_timestamp()`) by the first check that finds `holdable(j)` false: the submit transaction, or a later sweeper tick if the job was holdable at submit and the fitting machine left.
 - **Reset.** When a check finds `holdable(j)` true, it clears `unplaceable_since`, `unplaceable_reason` and `unplaceable_detail`. If the machine leaves again, a new episode starts with a new `unplaceable_since` and the full limit. A claim (own arm, fallback arms, `fifo_pull`, `DispatchJob`) also clears the three columns, so a job that runs never shows a stale reason. [OV-14a]
 - **Deadline.** A waiting job is failed when `unplaceable_since <= now - MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT` **and** `holdable(j)` is still false when re-evaluated under its row lock. A machine that fits and is present at that moment saves the job, so a machine that joins before the limit always runs it (subject to admission, like any job).
-- **Limit `0`.** The job is still marked and the event still written; it is never failed.
+- **Holdable but never admitted** [Proposed; OV-14e]. A new column `jobs.waiting_since` is set to database time when a job with requirements becomes waiting (submit, decline requeue, retry) and on every reservation or claim of it (admission passed, so the job is making progress). A waiting job with requirements whose `waiting_since <= now - limit` and which is holdable is failed with reason `not_admitted` and detail `not admitted on any present machine for <limit>`. This bounds the B1 stall of Section 6.1.1 and limit L-1 by the same setting; with limit `0` the stall is unbounded, which the owner accepts by choosing `0`.
+- **Limit `0`.** The job is still marked and the event still written; it is never failed. `JOB_UNPLACEABLE` then has `timeout_s: 0` and no `fails_at`.
+- **Cancel** leaves the columns as they are; the job view shows `unplaceable` only while the job is `QUEUED` or `RETRYING`, or when it is `FAILED` with reason `unplaceable` or `not_admitted`.
 - **Precision.** A job fails up to one sweeper interval (default 5 s) after its deadline; a machine that joins is seen by the next tick or the next pass, whichever comes first.
 - **Rollback.** A v1.2.0 coordinator does not read or clear the columns; Section 9.3 covers the roll-forward case.
 
@@ -341,15 +350,15 @@ The check computes the first failing stage over the present workers of the type,
 | Where | What | Cost |
 |---|---|---|
 | Submit (`POST /v1/jobs`), jobs with requirements only | Inside the submit transaction, after the insert: evaluate `holdable(j)` and, if false, the reason; set the three columns; write `JOB_UNPLACEABLE` after `JOB_QUEUED`. The 201 reply is the job view, so it carries the `unplaceable` field (Section 10). | One read query over present workers joined to their nodes' current hardware rows; no lock on `workers` or `nodes`. Jobs without requirements run no extra query. |
-| Lease sweeper, every tick (`MINICLOUD_SWEEPER_INTERVAL`, default 5 s), under both dispatch policies | Step 1, marking: for waiting jobs with requirements (`QUEUED`, or `RETRYING`), recompute `holdable(j)`; set the columns and write `JOB_UNPLACEABLE` for each job that starts an episode; update `unplaceable_reason`/`unplaceable_detail` without an event when only the reason changed; clear the columns where holdable. Step 2, deadline: lock past-deadline jobs `FOR UPDATE SKIP LOCKED`, re-check state and `holdable(j)`, and fail those still unplaceable (Section 6.1.5). | Step 1 is one set-based statement whose cost grows with (waiting jobs with requirements) x (present node-attached workers); not measured (S-4). It reads through the partial index `idx_jobs_waiting_requirements` (Section 9.1). |
+| Lease sweeper, every tick (`MINICLOUD_SWEEPER_INTERVAL`, default 5 s), under both dispatch policies | New repository calls after `SweepExpiredLeases`, in their own transactions, in the existing sweeper pattern (`internal/storage/postgres/leases.go`): read up to `domain.DefaultSweepBatchSize` candidate IDs without locks, oldest checked first; then per job, under `lock_timeout`, `SELECT ... FOR UPDATE SKIP LOCKED` with a `state IN ('QUEUED','RETRYING')` re-check, evaluate in Go, and write only if a value changes (`IS DISTINCT FROM`). Step 1, marking: start an episode (set the columns, write `JOB_UNPLACEABLE`), refresh reason/detail without an event, or clear. Step 2, deadline: fail per Section 6.1.3 and 6.1.5. **Errors** from these calls are logged and do not mark the tick failed, so they never open the outage grace window that suppresses lease reaping. **Both steps are skipped while the sweeper's grace state suppresses sweeping** (`SweepGraceState`, startup grace 30 s by default), because after a restart every heartbeat is stale until workers report again, and every job would otherwise be marked `no_node`. In memory: the same steps under the repository mutex. | Per tick at most `DefaultSweepBatchSize` jobs per step; the holdable work per job grows with present node-attached workers; not measured (S-4). Reads through `idx_jobs_waiting_requirements` (Section 9.1). |
 | Assignment pass | Not used for this check. | — |
 
-**Why the sweeper and not the pass.** The pass stops reading a type when no worker is eligible for it (early exit, Section 3.5), which is exactly when its jobs may be unplaceable, and it does not run under `fifo_pull`. The sweeper already runs every time-limit rule (leases), under both policies. The marking statement takes no lock on job rows: a concurrent claim or cancel wins; the deadline step re-checks under the row lock.
+**Why the sweeper and not the pass.** The pass stops reading a type when no worker is eligible for it (early exit, Section 3.5), which is exactly when its jobs may be unplaceable, and it does not run under `fifo_pull`. The sweeper already runs every time-limit rule (leases), under both policies. Both steps lock one job row at a time with `SKIP LOCKED`: a row held by a pass, claim or cancel is skipped this tick and picked up later, and the state re-check means a concurrent claim or cancel wins.
 
 #### 6.1.5 The `FAILED` transition
 
 - **Edges.** `QUEUED -> FAILED` is **new**; `RETRYING -> FAILED` exists (`internal/domain/transition.go`). `docs/state-machine.md` Sections 2 and 3 gain the edge and its meaning ("unplaceable after the time limit"); ADR-0015 gains a second, non-attempt cause of `FAILED` (AM-11).
-- **Writes, one transaction** (lock order `jobs -> job_events`): `jobs.state = 'FAILED'`, `updated_at = now`, the three unplaceable columns kept so the view still shows why; no attempt row is created or changed (a `RETRYING` job's last attempt is already terminal); no `results` row, as on the sweeper's exhausted path; event `JOB_FAILED {reason: "unplaceable", unplaceable_reason, detail, unplaceable_since, timeout_s}`.
+- **Writes, one transaction** (lock order `jobs -> job_events`): `jobs.state = 'FAILED'`, `updated_at = now`, and, as the cancel path does (`CancelJob`), `not_before`, `assigned_worker_id`, `assigned_at`, `assignment_expires_at` and `assigned_node_id` set to NULL, because `chk_jobs_assignment_shape` (migration 000005) allows assignment columns only on waiting jobs and a stale reservation can remain (for example after a switch to `fifo_pull`); the unplaceable columns kept (set for `not_admitted` too) so the view still shows why; no attempt row is created or changed (a `RETRYING` job's last attempt is already terminal); no `results` row, as on the sweeper's exhausted path; event `JOB_FAILED {reason: "unplaceable", unplaceable_reason, detail, unplaceable_since, timeout_s}` with `from_state`/`to_state` and no `attempt_id`, database time. This changes the shape of `JOB_FAILED` details (today `{attempt_no, error, error_class}`); `docs/state-machine.md` records both shapes.
 - **No retry is used and none is left.** The budget is not involved: the failure is not an attempt outcome, so ADR-0015's failure classes do not apply.
 - **Cancel wins** a race: the deadline step re-checks state under the row lock and skips a job that is no longer `QUEUED` or `RETRYING`.
 
@@ -358,9 +367,10 @@ The check computes the first failing stage over the present workers of the type,
 | ID | Question | Proposal | Why it matters |
 |---|---|---|---|
 | OV-14a | Does the timer reset when a fitting machine appears and then leaves? | **Reset**: each episode gets the full limit. | Without reset, a job whose machine is up 50 minutes, then down, then up again could fail moments into the second outage. With reset, a machine that flaps faster than the limit keeps the job waiting indefinitely; it is not lost, because the job runs whenever that machine is present and admits it. |
-| OV-14b | "One `JOB_UNPLACEABLE` event": one per job, or one per episode? | **One per episode**; a reason change within an episode writes no event. | One per job hides a second episode from the event log; per episode keeps the log bounded by the number of times a fitting machine leaves. |
+| OV-14b | "One `JOB_UNPLACEABLE` event": one per job, or one per episode? | **One per episode**; a reason change within an episode writes no event. | One per job hides a second episode from the event log. Per episode is bounded only by how often presence flaps: one late heartbeat on the only fitting worker ends and restarts an episode for every dependent job. If the owner wants per-episode events, a hysteresis (an episode starts only after one `MINICLOUD_WORKER_TIMEOUT` of being unholdable) is the follow-up. |
 | OV-14c | What counts as a current machine | Hardware row plus a present worker (heartbeat-based); stale telemetry does not disqualify. | A node whose telemetry stops for good while its worker keeps heartbeating makes a demand job holdable but never admitted: it waits without a limit. Counting only nodes with fresh telemetry would fail jobs during ordinary 30 s telemetry gaps. |
-| OV-14d | Blocked-now jobs | **No time limit**: a job that fits some present machine but is never admitted (always full, or cool-downs) waits; only declines are capped (Section 7.2). | The owner's limit covers "no current machine can hold" only. A total wait limit for every job with requirements would be a further setting. |
+| OV-14d | Blocked-now jobs that are admitted from time to time | **No extra limit**: a job that is reserved or claimed now and then (so `waiting_since` moves) waits; only declines are capped (Section 7.2). | The owner's limit covers "no current machine can hold" only. |
+| OV-14e | Holdable but never admitted (Section 6.1.1, the review blocker) | **Same limit, reason `not_admitted`**, counted by `waiting_since` (Section 6.1.3). | Without it, `B` such jobs stall their type for good (T-D6 reopened). Alternatives: read past skipped jobs up to a larger scan bound (still floodable), or derate `holdable` by telemetry (conflicts with OV-14c). |
 
 ## 7. Worker decline (D-1)
 
@@ -397,6 +407,7 @@ POST /v1/jobs/{id}/attempts/{attempt_id}/decline
 - Authorisation exactly as `/result`: current attempt, `RUNNING`, owned by `worker_id` (else 403 `WORKER_MISMATCH`), matching lease token; allowed while `RUNNING` even past `lease_expires_at` (ADR-0014 accept-until-swept).
 - Rejections follow the existing 409 order of `docs/protocol.md` section 6.3, unchanged: `JOB_ALREADY_TERMINAL`, then `LEASE_EXPIRED`, then `STALE_ATTEMPT_REJECTED`. As on `/result`, a decline on an already terminal job closes a still-`RUNNING` current attempt (`CANCELLED` if the job is `CANCELLED`, else `LOST`) through the same code path as `/result` and writes `DIAGNOSTIC_LATE_RESULT`; any other rejection writes nothing.
 - A repeated decline after a lost response finds the attempt `DECLINED`: 409 `STALE_ATTEMPT_REJECTED` while the job is queued again, or 409 `JOB_ALREADY_TERMINAL` if the decline hit the cap or cancelled the job. The worker treats every 409 as final: it frees the slot and reports nothing, which matches the state after a decline.
+- A decline of a job without `memory_mb` is rejected with 409 `DECLINE_NOT_ALLOWED` and writes nothing, so a buggy or rogue worker cannot spend the cap of a zero-demand job; `chk_attempts_decline_reason` also requires `node_id` when `decline_reason = 'memory'`.
 - 200 returns the job view. A malformed body is 400 `MALFORMED_JSON`; an unknown `reason` is 400 `INVALID_REQUEST`; the body limit, strict JSON (OD-27) and identifier checks of the other attempt routes apply.
 
 ### 7.2 Q2: retry budget, backoff, cool-down and the refusal cap
@@ -454,10 +465,10 @@ Answered in Section 5.3 (coordinator) and Section 7.5 (worker).
 
 ### 9.1 Statements, in order
 
-1. `ALTER TABLE jobs ADD COLUMN req_memory_mb INTEGER, ADD COLUMN req_os VARCHAR(32), ADD COLUMN req_arch VARCHAR(32), ADD COLUMN assigned_node_id TEXT, ADD COLUMN unplaceable_since TIMESTAMPTZ, ADD COLUMN unplaceable_reason VARCHAR(16), ADD COLUMN unplaceable_detail VARCHAR(256);` All nullable, no default, no table rewrite. No CPU column (OV-15).
-2. `chk_jobs_requirements`: `req_memory_mb` NULL or > 0; `req_os`/`req_arch` NULL or `~ '^[a-z0-9_]{1,32}$'`. `chk_jobs_unplaceable`: the three unplaceable columns are all NULL or all set, and `unplaceable_reason IN ('no_node','os','arch','memory')`. Each `NOT VALID`, then `VALIDATE` (every existing row is NULL), the pattern of migrations 000003 to 000008.
+1. `ALTER TABLE jobs ADD COLUMN req_memory_mb INTEGER, ADD COLUMN req_os VARCHAR(32), ADD COLUMN req_arch VARCHAR(32), ADD COLUMN assigned_node_id TEXT, ADD COLUMN unplaceable_since TIMESTAMPTZ, ADD COLUMN unplaceable_reason VARCHAR(16), ADD COLUMN unplaceable_detail VARCHAR(256), ADD COLUMN waiting_since TIMESTAMPTZ;` (`detail` is at most 256 characters, ASCII by construction.) All nullable, no default, no table rewrite. No CPU column (OV-15).
+2. `chk_jobs_requirements`: `req_memory_mb` NULL or > 0; `req_os`/`req_arch` NULL or `~ '^[a-z0-9_]{1,32}$'`. `chk_jobs_unplaceable`: the three unplaceable columns are all NULL or all set, and `unplaceable_reason IN ('not_configured','no_node','os','arch','memory','not_admitted')`. Each `NOT VALID`, then `VALIDATE` (every existing row is NULL), the pattern of migrations 000003 to 000008.
 3. `fk_jobs_assigned_node` `REFERENCES nodes(id) ON DELETE RESTRICT NOT VALID`, then `VALIDATE`. `nodes.id` is `TEXT` (migration 000007), so the types match.
-4. `ALTER TABLE attempts ADD COLUMN node_id TEXT, ADD COLUMN demand_memory_mb INTEGER, ADD COLUMN decline_reason VARCHAR(16);` with `chk_attempts_demand` (NULL or > 0), `chk_attempts_decline_reason` (`decline_reason` NULL or `IN ('memory','probe_unknown')`, and set exactly when `state = 'DECLINED'`) and `fk_attempts_node` (`RESTRICT`), each `NOT VALID` then `VALIDATE`.
+4. `ALTER TABLE attempts ADD COLUMN node_id TEXT, ADD COLUMN demand_memory_mb INTEGER, ADD COLUMN decline_reason VARCHAR(16);` with `chk_attempts_demand` (NULL or > 0), `chk_attempts_decline_reason` (`decline_reason` NULL or `IN ('memory','probe_unknown')`, set exactly when `state = 'DECLINED'`, and `node_id` not NULL when it is `'memory'`) and `fk_attempts_node` (`RESTRICT`), each `NOT VALID` then `VALIDATE`.
 5. Replace `chk_attempts_state`: drop it and add it again with `'DECLINED'`, `NOT VALID`, then `VALIDATE`.
 6. `ALTER TABLE workers ADD COLUMN checks_resources BOOLEAN NOT NULL DEFAULT false;` (constant default: no rewrite on PostgreSQL 16; the 000006 pattern).
 7. Indexes (plain `CREATE INDEX` inside the migration transaction, as earlier migrations do):
@@ -485,7 +496,7 @@ Answered in Section 5.3 (coordinator) and Section 7.5 (worker).
 | `DECLINED` attempts show in `GET /v1/jobs/{id}/attempts`. | v1.2.0 reads the attempt state as a plain string (`domain.AttemptState(stateStr)` in `internal/storage/postgres/repository.go`). | A client that checks attempt states against a fixed list sees an unknown value. |
 | Inserts by v1.2.0 into `jobs`, `attempts`, `workers` succeed. | New columns are nullable or defaulted; new CHECKs accept NULL; `chk_attempts_state` is a superset. | None. |
 | A stale `assigned_node_id` may remain on jobs v1.2.0 touched. | v1.2.0 never clears it. | None: `reserved` ignores it without a live `assigned_worker_id`; the next reservation overwrites it. |
-| Unplaceable jobs are no longer marked or failed; v1.2.0 places them anywhere, ignoring requirements. Their `unplaceable_*` columns stay as they were. `QUEUED -> FAILED` is never taken. | v1.2.0 does not read the columns. | **After rolling forward again**, a job whose `unplaceable_since` is older than the limit is failed at the first sweeper tick if it is still not holdable, although the rollback, not the cluster, made it wait. **Operator step before rolling forward**, if the rollback lasted longer than a small part of the limit: `UPDATE jobs SET unplaceable_since = NULL, unplaceable_reason = NULL, unplaceable_detail = NULL WHERE unplaceable_since IS NOT NULL`; the next tick re-marks and restarts the timers. |
+| Unplaceable jobs are no longer marked or failed; v1.2.0 places them anywhere, ignoring requirements. Their `unplaceable_*` columns stay as they were. `QUEUED -> FAILED` is never taken. | v1.2.0 does not read the columns. | **After rolling forward again**, a job whose `unplaceable_since` is older than the limit is failed at the first sweeper tick if it is still not holdable, although the rollback, not the cluster, made it wait. **Operator step before rolling forward**, if the rollback lasted longer than a small part of the limit: `UPDATE jobs SET unplaceable_since = NULL, unplaceable_reason = NULL, unplaceable_detail = NULL, waiting_since = now() WHERE state IN ('QUEUED','RETRYING') AND (unplaceable_since IS NOT NULL OR waiting_since IS NOT NULL)`; the next tick re-marks and restarts the timers, and failed jobs keep their reason. |
 | **After rolling forward again**, attempts that v1.2.0 claimed for jobs with requirements have no node or demand snapshot, so `reserved(n)` treats them as zero while they still run. | Snapshots are written only by V2-3 claims. | New demand can be admitted on top of them (rule 5 still sees their real memory use). **Operator step before rolling forward:** wait until `SELECT count(*) FROM attempts a JOIN jobs j ON j.id = a.job_id WHERE a.state = 'RUNNING' AND a.node_id IS NULL AND j.req_memory_mb IS NOT NULL` is 0, or accept the window. |
 
 ## 10. Protocol changes (all additive to `/v1`)
@@ -537,7 +548,7 @@ All endpoints stay unauthenticated until V3-2. [Decided: SEC-004, SEC-070]
 | T-D5 | Decline flood. | Each call needs a live attempt and its token; a repeat is rejected with 409 and writes nothing. | [Proposed] |
 | T-D6 | **Head-of-type stall:** a client submits `B` jobs that fit no node, to block a type. | Static candidate filter (Section 3.5, option B'): such jobs never enter the batch. Planned test `TestProperty_BatchHeadSkipsNeverFits`. | [Proposed] |
 | T-D7 | A client floods the queue with jobs that no machine can hold, to load the sweeper's check. | Each is a normal submit (same body limits); the check is one set-based statement per tick (S-4); with the default limit each job leaves after 1 h. A submit rate limit is not part of V2-3. | [Proposed] |
-| L-1 | `B` blocked-now jobs fill a type's batch. | Bounded in time by load release, the cool-down and the cap. Measured by `s6`. | [Proposed] |
+| L-1 | `B` blocked-now jobs fill a type's batch. | Bounded in time by load release, the cool-down, the cap, and for jobs never admitted by the unplaceable limit (`not_admitted`, OV-14e); unbounded with limit `0`. Measured by `s6`. | [Proposed] |
 | L-2 | Large jobs overtaken indefinitely by smaller ones of the same type. | Known limit; option C' (node hold) if `s6` shows it. | [Proposed] |
 | L-3 | Node telemetry stops: up to 3 intervals of admission on an old sample, then no demand placement until the next report. | Worker check; `s6` script 5. | [Proposed] |
 | L-4 | Jobs no current machine can hold wait up to the limit, then fail; with limit `0` they wait until cancelled. Blocked-now jobs have no limit (OV-14d). A machine that flaps faster than the limit keeps a job waiting (OV-14a). | Section 6.1. | [Behaviour Decided: OV-14; details Proposed, OV-14a to OV-14d] |
@@ -558,7 +569,7 @@ Each is applied by the slice named, as an amendment section at the end of that A
 | ID | ADR | Amendment | Slice |
 |---|---|---|---|
 | AM-1 | 0017 Sections 2.2, 2.3, 2.6, INV-4b | Eligibility gains rules 0 to 6 per job; S1 and INV-4b are restated over `E(t, j)` with the same guarantee; INV-4b's generator varies eligibility per job; a pass-level S1 test is added. (Option A, Decided: OV-6.) | V2-3c |
-| AM-2 | 0017 Sections 2.1 (head-of-type), 2.5, INV-15 | Skip a job with no eligible worker; never-fits jobs are not candidates; early exit kept. | V2-3c |
+| AM-2 | 0017 Sections 2.1 (head-of-type), 2.5, INV-15 | Skip a job with no eligible worker; a job for which `holdable(j)` is false (Section 6.1.1) is not a candidate; early exit kept. | V2-3c |
 | AM-3 | 0022 Section 7.3 | Stale telemetry fails closed for demand; the telemetry rule subtracts recent demand (Section 5.3). | V2-3c |
 | AM-4 | 0022 Section 7.7 and Section 16 D-1 | The margin is the Section 7.7 reserve (Section 5.1, OV-3); only the memory settings are parsed in V2-3 (OV-15); the dimension-configured rule; D-1 answered by Section 7 here, with the node-scoped cool-down after `memory` (OV-8). | V2-3a |
 | AM-5 | 0015 Section 2 | Budget and backoff use used attempts (`attempt_no` minus `DECLINED`); `DECLINED` is not a failure class. | V2-3d1 |
@@ -576,14 +587,14 @@ Builder: Claude Code for every slice, as AGENTS.md section 7 assigns (each touch
 
 | Order | Slice | Owner values needed first | Scope |
 |---|---|---|---|
-| 1 | **V2-3a** domain and config | OV-4, OV-5 (accepted ADR) | Requirement type and validation (memory, `os`, `arch`); `DECLINED` and the decline reasons; `JOB_DECLINED`, `JOB_UNPLACEABLE`; edges `RUNNING -> QUEUED` and `QUEUED -> FAILED`; used-attempts function; the admission decision function (rules 1 to 6, recent demand, rounding); the `holdable` decision and reason function (Section 6.1); parsing of the memory, cool-down, cap and unplaceable-timeout settings; AM-4. No storage, no API. |
-| 2 | **V2-3b** migration and snapshots | OV-9 (accepted ADR) | Migration `000009`; both repositories store requirements, `checks_resources` and `decline_reason`, snapshot `attempts.node_id` and demand at claim (and in `DispatchJob`), `jobs.assigned_node_id` at reservation; `reserved` and `recent` derivation. Placement unchanged. |
-| 3 | **V2-3c** admission and unplaceable jobs | OV-7, OV-10 (accepted ADR); **OV-14a to OV-14d** | Rules 0 to 6 and the `holdable` candidate filter in the pass, own arm (node check), fallback arms and `fifo_pull` (bounded scan); node locks; node- and worker-scoped cool-down predicate; the unplaceable check at submit (storage half) and in the sweeper, the timer and the `QUEUED -> FAILED` path; claims clear the unplaceable columns; AM-1, AM-2, AM-3, AM-6, AM-7, AM-9, AM-10, AM-11. |
+| 1 | **V2-3a** domain and config | **OV-4**, OV-14c; OV-5 (accepted ADR) | Requirement type and validation (memory, `os`, `arch`); `DECLINED` and the decline reasons; `JOB_DECLINED`, `JOB_UNPLACEABLE`; edges `RUNNING -> QUEUED` and `QUEUED -> FAILED`; used-attempts function; the admission decision function (rules 1 to 6, recent demand, rounding); the `holdable` decision and reason function (Section 6.1); parsing of the memory, cool-down, cap and unplaceable-timeout settings; AM-4. No storage, no API. |
+| 2 | **V2-3b** migration and snapshots | OV-14a, OV-14b; OV-9 (accepted ADR) | Migration `000009`; both repositories store requirements, `checks_resources` and `decline_reason`, snapshot `attempts.node_id` and demand at claim (and in `DispatchJob`), `jobs.assigned_node_id` at reservation; `reserved` and `recent` derivation. Placement unchanged. |
+| 3 | **V2-3c** admission and unplaceable jobs | OV-7, OV-10 (accepted ADR); **OV-14a to OV-14e** | Rules 0 to 6 and the `holdable` candidate filter in the pass, own arm (node check), fallback arms and `fifo_pull` (bounded scan); node locks; node- and worker-scoped cool-down predicate; the unplaceable check at submit (storage half) and in the sweeper, the timer and the `QUEUED -> FAILED` path; claims clear the unplaceable columns; AM-1, AM-2, AM-3, AM-6, AM-7, AM-9, AM-10, AM-11. |
 | 4 | **V2-3d1** decline in storage | — | Repository `DeclineAttempt` (both backends) with the Section 7.1 writes; used attempts at the budget and backoff sites; cap; AM-5, AM-8. |
 | 5 | **V2-3d2** API, worker and docs | — | Submit and job-view `requirements` and `unplaceable`; register `checks_resources`; poll `requirements` and `resource_check`; decline endpoint; worker probe, check and decline call; `docs/protocol.md`, `docs/schema.md`, `docs/state-machine.md`, `docs/security/field-limits.md`, CHANGELOG (with the OV-12 edge, Section 4.2). |
 | 6 | **V2-3e** flip-flop benchmark | OV-13 (accepted ADR) | `mcbench s6` (Section 11); run it; real numbers to the owner, who decides on smoothing. |
 
-Every owner value except OV-14a to OV-14d is answered (Section 16). "Accepted ADR" means the value is Proposed here and becomes Decided when the owner merges the accepted ADR (row A15); V2-3a and V2-3b need only that.
+Every owner value except OV-4 and OV-14a to OV-14e is answered (Section 16). V2-3a needs OV-4; V2-3b's columns assume the proposed OV-14a and OV-14b; V2-3c needs all of OV-14a to OV-14e. "Accepted ADR" means the value is Proposed here and becomes Decided when the owner merges the accepted ADR (row A15); V2-3a and V2-3b need only that.
 
 ### 15.1 Tests (all planned)
 
@@ -608,7 +619,9 @@ Every owner value except OV-14a to OV-14d is answered (Section 16). "Accepted AD
 | `TestConformance_FallbackArm_SkipsInadmissibleHead` (planned) | INV-14 as amended. | c |
 | `TestConformance_OwnArm_NodeChangedRevokes` (planned) | Node mismatch: `JOB_ASSIGNMENT_REVOKED {reason: "node_changed"}`, lapses unchanged, falls through to fallback. | c |
 | `TestConformance_LegacyWorker_ZeroDemandUnchanged_ConstraintRefused` (planned) | Zero-demand jobs keep today's eligibility on legacy workers; `os`/`arch` jobs do not. | c |
-| `TestConformance_Unplaceable_*` (one per case) (planned) | Submit marks and writes one `JOB_UNPLACEABLE`; zero-requirement jobs never marked; a node joining clears the mark before the deadline and the job runs; the deadline fails with `JOB_FAILED {reason: "unplaceable"}` from `QUEUED` and from `RETRYING`; a node present at the deadline saves the job; leave-and-return starts a new episode with one new event; limit `0` never fails; a concurrent cancel wins; a claim clears the columns. | c |
+| `TestConformance_Holdable_SQLMatchesDomain` (planned) | The SQL boolean equals the Go `holdable` over random inputs, both backends, with exact-fit and 1 MiB-over rows. | c |
+| `TestConformance_Unplaceable_*` (one per case) (planned) | Also: holdable-but-never-admitted fails with `not_admitted`; the deadline clears a stale reservation; steps skipped under sweeper grace; a step error does not fail the tick. | c |
+| `TestConformance_Unplaceable_Core_*` (one per case) (planned) | Submit marks and writes one `JOB_UNPLACEABLE`; zero-requirement jobs never marked; a node joining clears the mark before the deadline and the job runs; the deadline fails with `JOB_FAILED {reason: "unplaceable"}` from `QUEUED` and from `RETRYING`; a node present at the deadline saves the job; leave-and-return starts a new episode with one new event; limit `0` never fails; a concurrent cancel wins; a claim clears the columns. | c |
 | `TestConformance_Decline_*` (one per case) (planned) | Demand and slot released in one transaction; no retry used; after `memory`, the cool-down blocks every worker of the node, and after `probe_unknown` only the declining worker, in the pass and every claim path; cap fails the job with `declined_cap` (and not one decline earlier); `CANCEL_REQUESTED` decline cancels; repeat decline gets 409 and writes nothing; decline is not a lapse. | d1 |
 | `TestAPI_SubmitRequirements_*`, `TestAbuse_SubmitRequirements_Hostile`, `TestAbuse_Decline_WrongTokenOrWorker` (planned) | Field validation, error codes, unknown keys inside `requirements` (including `cpu_cores`), case-insensitive names; 201 with `unplaceable` and its fields; endpoint authorisation and 409 order. | d2 |
 | `TestWorker_ResourceCheck_*` (fake probe) (planned) | Declines below margin; runs at exact fit; `probe_unknown`; own recent attempts subtracted; unrecognised 404 falls back to a `TRANSIENT` result; recognised 404 stops; `checks_resources` false without a node or with the fallback probe. | d2 |
@@ -634,6 +647,8 @@ Every owner value except OV-14a to OV-14d is answered (Section 16). "Accepted AD
 | V14 | `holdable` reads telemetry or reservations, or counts a node with no present worker | `TestHoldable_Table` (planned) |
 | V15 | Deadline step fails a job without re-checking `holdable` under the row lock | `TestConformance_Unplaceable_*` (node present at the deadline) (planned) |
 | V16 | Timer not reset when the job becomes holdable | `TestConformance_Unplaceable_*` (leave-and-return case) (planned) |
+| V17 | SQL holdable drops `checks_resources` or the reserve ceiling | `TestConformance_Holdable_SQLMatchesDomain` (planned) |
+| V18 | `not_admitted` deadline removed | `TestConformance_Unplaceable_*` (never-admitted case) (planned) |
 
 ## 16. Values and their decisions
 
@@ -644,7 +659,7 @@ Every owner value except OV-14a to OV-14d is answered (Section 16). "Accepted AD
 | OV-1 | Cool-down length | **Decided (owner), 2026-12-03** | Setting `MINICLOUD_PLACEMENT_DECLINE_COOLDOWN`, default 60 s, a starting default, not measured. Range (10 s to 1 h, at least 2 x telemetry interval) Proposed. | 7.2, 10 |
 | OV-2 | Refusal cap | **Decided (owner), 2026-12-03** | Setting `MINICLOUD_PLACEMENT_MAX_DECLINES`, default 5, a starting default, not measured. Range (1 to 20) Proposed. | 7.2, 10 |
 | OV-3 | Safety margin | **Decided (owner), 2026-12-03** | The ADR-0022 Section 7.7 reserve; does not adapt to telemetry; scales per machine. | 5.1 |
-| OV-4 | Field names and units | Proposed (not answered) | `requirements` with `memory_mb` (MiB), `os`, `arch`. | 4.1 |
+| OV-4 | Field names and units | **Open** (not answered; V2-3a needs it) | `requirements` with `memory_mb` (MiB), `os`, `arch`. | 4.1 |
 | OV-5 | State and event names | **Proposed, kept (orchestrator, 2026-12-03)** | Attempt state `DECLINED`; job back to `QUEUED`; event `JOB_DECLINED`; cap ends in `FAILED` with `declined_cap`. | 7.1, 7.3 |
 | OV-6 | Tension 4 | **Decided (owner), 2026-12-03: option A** | Capacity and requirements filter; plain round-robin among those that pass; no ranking. OD-21 amended. | 3.4, 6 |
 | OV-7 | Stale telemetry | **Proposed, kept (orchestrator, 2026-12-03)** | Fail closed for demand. | 3.3 |
@@ -658,7 +673,8 @@ Every owner value except OV-14a to OV-14d is answered (Section 16). "Accepted AD
 | OV-14a | Timer reset | **Open** | Proposed: reset when a fitting machine appears. | 6.1.3, 6.1.6 |
 | OV-14b | One event per job or per episode | **Open** | Proposed: per episode. | 6.1.4, 6.1.6 |
 | OV-14c | What counts as a current machine | **Open** | Proposed: hardware row plus a present worker; stale telemetry does not disqualify. | 6.1.1, 6.1.6 |
-| OV-14d | Time limit for blocked-now jobs | **Open** | Proposed: none. | 6.1.6 |
+| OV-14d | Time limit for blocked-now jobs that are sometimes admitted | **Open** | Proposed: none. | 6.1.6 |
+| OV-14e | Holdable but never admitted | **Open** | Proposed: same limit, reason `not_admitted`. | 6.1.1, 6.1.3, 6.1.6 |
 | OV-15 | CPU in the first version | **Decided (owner), 2026-12-03** | No CPU: memory, `os`, `arch` only. CPU later, additively, with a better signal. | 4.1, 5 |
 
 ## 17. Consequences
