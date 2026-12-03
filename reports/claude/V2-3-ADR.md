@@ -292,3 +292,87 @@ $ git diff --stat 2824f01..51a3b5a
 
 The diff touches only owned files. This report commit adds `reports/claude/V2-3-ADR.md`. No Go gates were run,
 because the change is docs only.
+
+## Fix round 2
+
+Date 2026-12-03. Commits `7bd449d` (ADR-0023 revision 4) and `02ef5b1` (review evidence), on top of `63f054b`.
+Design only; no code, no migration.
+
+### Owner answers, and where they landed
+
+| Answer | Decision | ADR-0023 sections changed |
+|---|---|---|
+| OV-4 | `requirements.memory_mb` (MiB), `os`, `arch` | 1.1 (A16), 4.1, 15, 16 |
+| OV-14a | Reset: each episode gets the full limit | 1.1 (A17), 6.1, 6.1.3, 6.1.6, 12 (L-4), 16 |
+| OV-14b | One `JOB_UNPLACEABLE` per episode; an episode starts after one `MINICLOUD_WORKER_TIMEOUT` of being unholdable; a reason change writes no event | 1.1 (A17), 2 (P10), 6.1.3, 6.1.4, 6.1.6, 9.1, 9.3, 10, 12 (L-4), 15, 15.1, 15.2 (V19), 16, 17 |
+| OV-14c, OV-14d, OV-14e | Recommendations accepted | 1.1 (A18), 6.1, 6.1.1, 6.1.3, 6.1.6, 12 (L-1, L-4), 16 |
+
+**Timer start (left to the ADR): the first unholdable observation, not the episode start** (Section 6.1.3).
+- The limit is how long a job may stay unplaceable. The delay only keeps heartbeat noise out of the event log, so it
+  should not add one `MINICLOUD_WORKER_TIMEOUT` to the wait.
+- `fails_at` is fixed at submit, so the 201 reply and every later `GET` show the same deadline.
+- The reset already protects against flaps: a holdable result clears `unplaceable_since`.
+
+**How the delay works.**
+- Submit, or the first sweeper tick that finds the job unholdable, sets `unplaceable_since`, the reason and the
+  detail. The job view shows the reason at once, as OV-14 asks. Submit no longer writes `JOB_UNPLACEABLE`.
+- A later sweeper tick starts the episode when `unplaceable_since <= now - MINICLOUD_WORKER_TIMEOUT` and the job is
+  still unholdable under its row lock. It sets the new column `jobs.unplaceable_episode_at` and writes the one event.
+- A holdable result, or a claim, clears all four columns. This ends the episode, or a pending one before its event.
+- The deadline fails only a job whose episode has started, so the event always comes first. If
+  `MINICLOUD_WORKER_TIMEOUT` is longer than the limit, the effective limit is the delay. This also answers zoom-out
+  N4 from fix round 1.
+
+**§9 changes.** New column `unplaceable_episode_at TIMESTAMPTZ`. `chk_jobs_unplaceable` keeps it NULL while the other
+three are NULL. No new index: the episode and deadline tests filter rows the sweeper already reads through
+`idx_jobs_waiting_requirements`. The roll-forward operator `UPDATE` also clears the new column.
+
+Every OV row is now Decided except OV-5, OV-7, OV-9, OV-10 and OV-13, which stay Proposed until the owner merges the
+ADR. Values still open (all Proposed, Section 16):
+- The timer start.
+- The setting name `MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT` and its range (1 min to 168 h).
+- The ranges of the cool-down and the cap.
+- The OV-13 thresholds, which are placeholders until `s6` runs.
+
+### Review evidence
+
+All twelve report files from the session scratchpad are now in `reports/claude/V2-3-ADR-egm/`, unchanged: the four
+fix-round-1 reports (reviewed `fa7a6bd`) and the eight round-0 reports (reviewed `ecc354e`). The `README.md` there
+gives the reviewer, the reviewed commit and the finding counts for each file. Each file is a summary that the
+orchestrating session wrote from the reviewer's reply, not the reply verbatim. No reviewer ran on revision 4.
+
+### Unfixed blockers and majors from fix round 1
+
+No blocker was left unfixed. These design-level majors are now fixed in the ADR:
+- **Design critic M5** (presence flaps make episodes churn): fixed by the OV-14b delay.
+- **Design critic M7** (`docs/state-machine.md` invariants 2, 4 and 5 become false): new AM-12 in Section 14 restates
+  them. Invariant 2 gains the two non-attempt `FAILED` causes. Invariant 4 says those causes write no `results` row.
+  Invariant 5 bounds used attempts, and a job can have up to `max_attempts + MAX_DECLINES` attempt rows. Assigned to
+  V2-3c and V2-3d1.
+- **Design critic M8** (lock sequence of the bounded claim scan): Section 5.4 now states it. The first job lock comes
+  first, then the node lock, once per claim. Later candidates use `SKIP LOCKED`, which never waits, so they cannot
+  deadlock against `jobs -> nodes`. Each candidate gets its own savepoint, and a node lock timeout means 204.
+- **Design critic M2** (the cost of the `holdable` filter grows with the unplaceable backlog): S-1 and S-3 now state
+  this cost. They also say why the `unplaceable_since IS NULL` pre-filter is rejected: placement must not depend on
+  the marking, which lags by a tick and is skipped under grace. `s6` measures the cost, and the time limit bounds the
+  backlog.
+- **Implementation readiness M1 and M2** (OV-4 and OV-14a to OV-14c unanswered): answered, and removed from the
+  prerequisites in Section 15.
+
+These stay listed for the implementation slices, because they are slice-level detail:
+- **Implementation readiness:** M3, M4, M5, M6, M8, M14 and M15, plus nits N1 to N7.
+- **Codebase details:** M3 (how `unplaceable` reaches the 201 reply), plus nits N2 to N6.
+- **Design critic:** nits N4 to N8.
+- **Zoom-out:** nits N1 and N5.
+
+The list in "EGM follow-up review" above gives the details.
+
+### Verify
+
+```
+$ make test-docs
+go test ./tests/docs
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.650s
+```
+
+No Go gates were run, because the change is docs only.
