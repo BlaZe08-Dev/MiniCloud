@@ -299,7 +299,10 @@ func TestHoldable_Table(t *testing.T) {
 	linux := worker(node("linux", "amd64", big), true)
 	// A node whose telemetry is stale, shows nothing available, and is fully reserved by busy attempts.
 	busy := node("linux", "amd64", big)
-	busy.Telemetry = &domain.TelemetrySample{SampledAt: now.Add(-time.Hour), ExpiresAt: now.Add(-time.Minute), MemoryAvailableBytes: i64(0)}
+	// Stale on any clock (mutation V14 compared with time.Now and survived a sample stale only
+	// relative to the test's fixed now).
+	epoch := time.Unix(0, 0)
+	busy.Telemetry = &domain.TelemetrySample{SampledAt: epoch, ExpiresAt: epoch.Add(time.Second), MemoryAvailableBytes: i64(0)}
 	busy.TelemetryInterval = 10 * time.Second
 	busy.Active = []domain.ActiveDemand{{MemoryMB: 16384, StartedAt: now}}
 	busy.ReservationsMB = 1 << 30
