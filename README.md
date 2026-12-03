@@ -374,7 +374,7 @@ The HTTP API is implemented in `internal/api` and fully specified in [docs/proto
 
 ## Roadmap
 
-MiniCloud development follows the version roadmap in [docs/roadmap.md](docs/roadmap.md). V1 is released; V2 is partly implemented (V2-0, V2-0b, V2-1, V2-2); V2-3+ to V4 are planned:
+MiniCloud development follows the version roadmap in [docs/roadmap.md](docs/roadmap.md). V1 is released through v1.2.0; V2 is partly implemented (V2-0, V2-0b, V2-1, V2-2, plus the C1/C3/C3b security and compatibility follow-ups); V2-3 ADR work is in progress, while V2-4 and V3–V4 remain planned:
 
 - **V1 (Phases 0–4, released as `v1.0.0`):** Core execution with allowlisted tasks, transactional dispatch (`round_robin` default since P4-17; `fifo_pull` selectable), PostgreSQL durability, lease management, bounded retries, cancellation reaching running workers, and post-Phase 4 assignment-based round-robin scheduling.
 - **V2 (Phase 6 & Transport Evaluation):** V2-0 through V2-2 provide worker concurrency, node/capability reporting and the benchmark harness. The V2 security/fault follow-ups C1, C3 and C3b are merged. V2-3 is the next design track: resource-aware scheduling with hard constraints, deterministic ranking and auditable placement decisions; its ADR is in progress after the owner decisions. V2-4 will evaluate Redis Streams against the PostgreSQL baseline (ADR-0006); PostgreSQL remains the durable source of truth.
