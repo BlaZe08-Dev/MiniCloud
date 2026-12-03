@@ -1,4 +1,4 @@
-.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security bench bench-db
+.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-compat bench bench-db
 
 BIN_DIR := bin
 
@@ -149,6 +149,16 @@ test-security: go-version
 		exit 1; \
 	fi; \
 	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -v -race -count=1 -p 1 -timeout 20m -run '$(SECURITY_TESTS)' $(SECURITY_PACKAGES)
+
+# Rollback compatibility (ADR-0023 Sections 9.2 and 15.1, V2-3b decision D1): the coordinator of
+# COMPAT_TAG (default: the latest release) must start and run one submit-claim-commit on this tree's
+# schema. Builds the tag in a throwaway worktree under ~/mc-mut-claude and uses a new schema of the
+# own test database, both removed afterwards. Not part of test-db; skips when
+# MINICLOUD_TEST_DATABASE_URL is unset (export it, as for test-db). Run once per slice that changes
+# the schema, for the latest release and for v1.2.0.
+COMPAT_TAG ?= v1.3.0
+test-compat: go-version
+	./scripts/test-compat.sh $(COMPAT_TAG)
 
 # DANGEROUS: runs the tests that stop and start the SHARED minicloud-postgres container.
 # Never part of test-db or any default target. Requires CONFIRM=minicloud-postgres.
