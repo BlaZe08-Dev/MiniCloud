@@ -56,10 +56,14 @@ This checklist documents the procedure for producing official MiniCloud releases
    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=${RELEASE_TAG}" -o "${DIST_DIR}/migrate" ./cmd/migrate
    cp README.md "${DIST_DIR}/"
    ```
-2. **Create release tarball outside the repository:**
+2. **Create a reproducible release tarball outside the repository:**
+   The binaries are byte-identical for the same commit and Go version (`-trimpath`, REL-5). The tarball is made deterministic too, so the same commit gives the same SHA-256 on any machine and an auditor can reproduce the published checksum: entries sorted by name, owner and group `0`, fixed modes, every mtime set to the release commit's time, and `gzip -n` (no name or time in the gzip header). Needs GNU tar 1.28 or later (`--sort`).
    ```bash
+   SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"    # run in the repository, before cd
    cd /tmp
-   tar -czvf "minicloud-${RELEASE_TAG}-linux-amd64.tar.gz" "minicloud-${RELEASE_TAG}-linux-amd64"
+   tar --sort=name --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
+       --mtime="@${SOURCE_DATE_EPOCH}" \
+       -cf - "minicloud-${RELEASE_TAG}-linux-amd64" | gzip -n > "minicloud-${RELEASE_TAG}-linux-amd64.tar.gz"
    ```
 3. **Generate checksum file:**
    ```bash
