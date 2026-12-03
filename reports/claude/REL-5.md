@@ -321,3 +321,150 @@ None. This task changes docs and one version string.
   - "`-X` sets the version": executed (the worker string).
 - **Attacks:** none new. The curl table exercises SEC-038, SEC-039, SEC-071 and the SEC-069 hash part on both versions; all are closed in v1.3.0 and open in v1.2.0, as the notes' rollback section says.
 - **Findings:** none. No secret or `.env` value is in any committed file; the scratch database URL was derived from `.env` inside the script and never printed. SEC-004, SEC-069 (output part) and SEC-070 are unchanged.
+
+## Fix round 1
+Date: 2026-12-03. Work tip before this section: `61ccf6b`. The inputs were the orchestrator's answers to my three open questions, plus an owner approval for three README corrections. Everything below is **executed** unless it carries another label. I did not tag or merge to `main`, and I did not run `make test-outage`.
+
+### Commits
+```
+45c7c53 Merge origin/main into agent/claude/REL-5 (REL-5 fix round 1)
+16265b5 docs(adr): ADR-0023 conditional lines read as history; ranges and timeout name decided at acceptance (REL-5 fix 1)
+a5d4a18 docs(tasks): FLAKY-4 entry (REL-5 fix 1)
+fbab87f docs(release): reproducible tarball step in the checklist (REL-5 fix 1)
+61ccf6b docs(readme): V2-3 ADR status and OV-6 placement wording, owner-approved (REL-5 fix 1)
+```
+
+### 1. Merge of `origin/main` (`1327190`)
+- **Merge commit:** `45c7c53` (`--no-ff`, no rebase). It brought in `1802926`, `19fc9a1`, `fc940b4`, `8cc741e`, `406a2a9` and `1327190`. Those commits change only `README.md`, `.github/workflows/cli-walkthrough.yml`, `assets/readme/minicloud-cli.gif` and `scripts/render_cli_walkthrough.py`. `docs/roadmap.md` and `docs/PROJECT_STATE.md` did not change on `main`, so my wording there stands. The roadmap clarification `19fc9a1` is in README's Roadmap section.
+- **One conflict, unlike the spec's `merge-tree` note.** The conflict was in `README.md`, in the Status "Release" bullet: the owner rewrote the same line that REL-5 item 6 had changed.
+- **Resolution:** I kept the owner's bullet verbatim and put one clause in front of it: "v1.3.0 prepared, not yet tagged (REL-5, 2026-12-03): the C1, C3 and C3b `/v1` security fixes, no migration; [notes]". My earlier "Next: V2-3 ..." sentence is dropped in favour of the owner's text.
+- My other README lines merged cleanly: the "Current release" table row and the `make bench-db` line.
+- The walkthrough GIF, its renderer and the workflow are untouched (they are not in `git diff --stat origin/main` above).
+
+### 2. Contradictions in the owner's text, and the owner's approval
+Before the approval I found three places where the owner's new README text contradicts the release facts. I changed nothing until the approval:
+1. In Status, "its ADR is in progress": ADR-0023 is accepted (merge `d6e7b7d`).
+2. In Roadmap (intro, `19fc9a1`), "V2-3 ADR work is in progress": the same fact. The V2 bullet's "its ADR is in progress after the owner decisions" also repeats it.
+3. In the Roadmap V2 bullet, "deterministic ranking": ADR-0023 OV-6 (option A) is a filter, then round-robin, with no ranking.
+
+**Owner approval (2026-12-03, in this session, verbatim):** "Owner approval: in README.md, correct only the three contradictions you listed: V2-3 ADR status → "ADR-0023 accepted (2026-12-03, merge d6e7b7d); V2-3 implementation not started" in Status and in Roadmap, and "deterministic ranking" → "a resource filter, then round-robin (ADR-0023 OV-6)". Keep all other owner text unchanged, and record this approval in the fix-round report."
+
+**Applied in `61ccf6b`:** three README lines changed. Every other word of the owner's text is unchanged.
+```
+Status (line 40)
+  before: owner inputs OD-21, OD-22 and OD-24 have been answered, and its ADR is in progress.
+  after:  owner inputs OD-21, OD-22 and OD-24 have been answered; ADR-0023 accepted (2026-12-03, merge `d6e7b7d`); V2-3 implementation not started.
+Roadmap intro (line 384)
+  before: V2-3 ADR work is in progress
+  after:  ADR-0023 accepted (2026-12-03, merge `d6e7b7d`); V2-3 implementation not started
+Roadmap V2 bullet (line 387)
+  before: hard constraints, deterministic ranking and auditable placement decisions; its ADR is in progress after the owner decisions.
+  after:  hard constraints, a resource filter, then round-robin (ADR-0023 OV-6) and auditable placement decisions; ADR-0023 accepted (2026-12-03, merge `d6e7b7d`); V2-3 implementation not started.
+`git diff --stat 45c7c53 61ccf6b -- README.md`: README.md | 6 +++---
+```
+
+**Not changed (not in the approval):** the README's other wording about C1/C3/C3b as "V2 security/fault follow-ups" or "security and compatibility follow-ups". It is a framing choice, not a contradiction of the release facts.
+
+### 3. The three answers
+- **FLAKY-4** (`a5d4a18`): the TASKS "Not started" entry now names the test and its location, `TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart` (`tests/integration/postgres_wiring_test.go:495`; name checked with `go test -list`, line checked with `grep -n`). It also gives the symptom (51 attempts for 50 jobs, 32.7 s instead of about 3 s, once, in C4 part 1 F-1), "passed on rerun", builder Claude Code, test first.
+- **ADR-0023** (`16265b5`): these lines now read as history, with "Decided at acceptance, merge `d6e7b7d`":
+  - line 15 (Labels);
+  - row A15 (line 48);
+  - line 622 (Section 15);
+  - the Section 16 intro clause;
+  - the Section 16 value cells of OV-1, OV-2 and OV-14, for the cool-down range, the cap range, and the timeout setting name and range;
+  - the old "Values still open" paragraph, now "Values decided at acceptance".
+
+  No design text changed. **Left as is, outside the allowed lines:** Section 7.2 (line 445, "ranges Proposed") and the Section 10 settings row (line 540) still carry the old labels inside design text. That is for a later ADR-owning task if wanted.
+- **Reproducible tarball** (`fbab87f`):
+  - Checklist step 3.2 now builds the tarball with `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"` (in the repository), then `tar --sort=name --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' --mtime="@${SOURCE_DATE_EPOCH}" -cf - <dir> | gzip -n > <tarball>`.
+  - A note says it needs GNU tar 1.28 or later.
+  - I added the fixed modes because the first REL-5 dry run showed that the builder's umask decides the file modes.
+
+### 4. Reproducibility (executed)
+- **Script:** checklist steps 3.1 to 3.3 at `fbab87f`, each run in a fresh `mktemp -d /tmp/rel5-repro-XXXXXX` with its own empty `GOCACHE` inside it, so the four binaries were rebuilt from source each time.
+- **Second run:** also under `umask 077`, to show that the fixed modes take effect.
+- **Tools:** `tar (GNU tar) 1.35`, `gzip 1.12`, go1.27.4.
+- The tree had the owner's untracked `Claude outputs/`, so the binaries are stamped `+dirty`, the same in both runs.
+- Both build directories were removed afterwards.
+```
+base: /tmp/rel5-repro-7UGm6E  umask: 0002  SOURCE_DATE_EPOCH: 1796288657  built at: 09:04:41
+minicloud-v1.3.0-linux-amd64.tar.gz: OK
+45251f531c495270da0fa40e6a515efb485ed6a1783f1cffec38a23d817e507c  minicloud-v1.3.0-linux-amd64.tar.gz
+drwxr-xr-x 0/0               0 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/
+-rw-r--r-- 0/0           34685 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/README.md
+-rwxr-xr-x 0/0        11747488 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/coordinator
+-rwxr-xr-x 0/0         6725792 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/mc
+-rwxr-xr-x 0/0        10084512 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/migrate
+-rwxr-xr-x 0/0         6979744 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/worker
+
+base: /tmp/rel5-repro-leRcKD  umask: 0077  SOURCE_DATE_EPOCH: 1796288657  built at: 09:04:51
+minicloud-v1.3.0-linux-amd64.tar.gz: OK
+45251f531c495270da0fa40e6a515efb485ed6a1783f1cffec38a23d817e507c  minicloud-v1.3.0-linux-amd64.tar.gz
+drwxr-xr-x 0/0               0 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/
+-rw-r--r-- 0/0           34685 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/README.md
+-rwxr-xr-x 0/0        11747488 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/coordinator
+-rwxr-xr-x 0/0         6725792 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/mc
+-rwxr-xr-x 0/0        10084512 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/migrate
+-rwxr-xr-x 0/0         6979744 2026-12-03 14:34 minicloud-v1.3.0-linux-amd64/worker
+```
+- **Both SHA-256 values are `45251f531c495270da0fa40e6a515efb485ed6a1783f1cffec38a23d817e507c`.** The two runs were built 10 s apart with umask `0002` and `0077`.
+- Every entry has owner `0/0`, mode 0755 or 0644, and mtime 14:34 local (the commit time `1796288657`).
+- This checksum belongs to `fbab87f` plus a dirty tree. The owner's clean `main` merge gives a different, but again reproducible, value, because `README.md` and the commit stamp differ. `README.md` changed after this run (`61ccf6b`).
+- **Inferred, not tested:** a different gzip version could compress differently. An auditor reproducing the owner's checksum should use GNU gzip (1.12 here) and go1.27.4.
+
+### 5. Gates (on the merged branch)
+`make gate`, `make test-db` and `make test-security` (subshell form, `~/MiniCloud-claude/.env`, `minicloud_claude_test`) ran at `fbab87f`, after the merge and the three fixes:
+```
+ok:     go version go1.27.4
+ok:     go version go1.27.4
+ok:     gofmt -l .
+ok:     go vet ./...
+ok:     go build ./...
+ok:     make test-docs
+ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+ok:     DB COVERAGE OK: 265 database skips, each in exactly one target
+PASS 601 SKIP 144 FAIL 0
+GATE PASSED (144 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+gate rc=0
+test-db rc=0
+test-db.log PASS 227 SKIP 0 FAIL 0 DATA_RACE 0
+test-security rc=0
+test-security.log PASS 84 SKIP 0 FAIL 0 DATA_RACE 0
+```
+Then, after the README commit, I re-ran `make gate` on the tip `61ccf6b`. README is not read by `test-db` or `test-security`.
+```
+ok:     go version go1.27.4
+ok:     go version go1.27.4
+ok:     gofmt -l .
+ok:     go vet ./...
+ok:     go build ./...
+ok:     make test-docs
+ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+ok:     DB COVERAGE OK: 265 database skips, each in exactly one target
+PASS 601 SKIP 144 FAIL 0
+GATE PASSED (144 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+rc=0
+```
+
+### 6. `git diff --stat origin/main` (`1327190`, before this section)
+```
+ CHANGELOG.md                              |  12 +-
+ README.md                                 |   9 +-
+ docs/PROJECT_STATE.md                     |  11 +-
+ docs/adr/0023-resource-aware-placement.md |  28 +-
+ docs/agents/TASKS.md                      |  30 +-
+ docs/release/NEXT-notes.md                |  90 ------
+ docs/release/RELEASE_CHECKLIST.md         |  32 +--
+ docs/release/v1.3.0-notes.md              |  91 ++++++
+ docs/roadmap.md                           |   6 +-
+ internal/version/version.go               |   2 +-
+ reports/claude/REL-5.md                   | 444 ++++++++++++++++++++++++++++++
+ 11 files changed, 609 insertions(+), 146 deletions(-)
+```
+All of these are REL-5 owned files, plus the report. The merge commit adds nothing beyond `main`'s own files.
+
+### Still open
+- ADR-0023 lines 445 and 540 (item 3).
+- `make test-outage` is the owner's step at release time.
+- **Security review:** no new attack surface; docs, checklist and a merge only. The tarball step runs no new code. SEC-004, SEC-069 (output part) and SEC-070 are unchanged. Findings: none.
