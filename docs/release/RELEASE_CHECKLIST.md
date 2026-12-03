@@ -2,7 +2,7 @@
 
 This checklist documents the procedure for producing official MiniCloud releases. These release steps are labelled **[Decided]** by the `v1.1.0` release (2026-11-20), formalizing the procedure, build flags, and packaging conventions from verified release facts.
 
-> **Ownership rule:** Only the repository owner executes tags and GitHub releases (Steps 5 and 6). Agents and the orchestrator never tag a commit or publish a release.
+> **Ownership rule:** Only the repository owner executes tags and GitHub releases (Steps 3 and 5). Agents and the orchestrator never tag a commit or publish a release.
 
 ---
 
@@ -40,12 +40,17 @@ This checklist documents the procedure for producing official MiniCloud releases
 
 ---
 
-### Step 3 [Decided]: Build release binaries and archive
+### Step 3 [Decided]: Tag locally, then build release binaries and archive
 
-1. **Build static binaries for `linux/amd64` in a folder outside the repository:**
-   Build with `-trimpath` and `-ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=${RELEASE_TAG}"` into a staging folder outside the repository. `-s -w` are the `v1.0.0` and `v1.1.0` build flags; the `-X` flag (new path since MOD-PATH; the old `.../Minicloud` path silently does nothing) pins the reported version to the tag even if `version.go` was not bumped. Binary sizes are not comparable with `v1.1.0`, which was built with go1.22.2.
+1. **Create the annotated tag locally on `main` (do not push yet):**
+   Go stamps the module version into each binary from git (`vX.Y.Z` when the tag exists on `HEAD`, or a pseudo-version when it does not). Tagging locally before `go build` ensures the binaries carry the release version and any normal clone reproduces the exact checksum, while nothing is published yet. If anything fails in Step 3 or Step 4, delete the local tag with `git tag -d "${RELEASE_TAG}"` before fixing.
    ```bash
    RELEASE_TAG="v1.3.0"
+   git tag -a "${RELEASE_TAG}" -m "MiniCloud ${RELEASE_TAG}: minor release"
+   ```
+2. **Build static binaries for `linux/amd64` in a folder outside the repository:**
+   Build with `-trimpath` and `-ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=${RELEASE_TAG}"` into a staging folder outside the repository. `-s -w` are the `v1.0.0` and `v1.1.0` build flags; the `-X` flag (new path since MOD-PATH; the old `.../Minicloud` path silently does nothing) pins the reported version to the tag even if `version.go` was not bumped. Binary sizes are not comparable with `v1.1.0`, which was built with go1.22.2.
+   ```bash
    DIST_DIR="/tmp/minicloud-${RELEASE_TAG}-linux-amd64"
    rm -rf "${DIST_DIR}"
    mkdir -p "${DIST_DIR}"
@@ -56,7 +61,7 @@ This checklist documents the procedure for producing official MiniCloud releases
    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=${RELEASE_TAG}" -o "${DIST_DIR}/migrate" ./cmd/migrate
    cp README.md "${DIST_DIR}/"
    ```
-2. **Create a reproducible release tarball outside the repository:**
+3. **Create a reproducible release tarball outside the repository:**
    The binaries are byte-identical for the same commit and Go version (`-trimpath`, REL-5). The tarball is made deterministic too, so the same commit gives the same SHA-256 on any machine and an auditor can reproduce the published checksum: entries sorted by name, owner and group `0`, fixed modes, every mtime set to the release commit's time, and `gzip -n` (no name or time in the gzip header). Needs GNU tar 1.28 or later (`--sort`).
    ```bash
    SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"    # run in the repository, before cd
@@ -65,7 +70,7 @@ This checklist documents the procedure for producing official MiniCloud releases
        --mtime="@${SOURCE_DATE_EPOCH}" \
        -cf - "minicloud-${RELEASE_TAG}-linux-amd64" | gzip -n > "minicloud-${RELEASE_TAG}-linux-amd64.tar.gz"
    ```
-3. **Generate checksum file:**
+4. **Generate checksum file:**
    ```bash
    sha256sum "minicloud-${RELEASE_TAG}-linux-amd64.tar.gz" > SHA256SUMS.txt
    ```
@@ -82,17 +87,17 @@ This checklist documents the procedure for producing official MiniCloud releases
 2. **Inspect archive contents:**
    - Ensure the tarball unpacks into `minicloud-${RELEASE_TAG}-linux-amd64/` holding `README.md` and the four binaries (`coordinator`, `worker`, `mc`, `migrate`).
 3. **Verify binary behavior:**
-   - Binaries under `cmd/` do not provide a `-version` or `--version` flag. `go version -m <binary>` prints the Go version (must be `go1.27.4`); with `-trimpath` it does not record `-ldflags`. Only `worker` links `internal/version`: `strings worker | grep -cx "${RELEASE_TAG}"` must print `1`. `coordinator`, `mc` and `migrate` carry no version string. The `mod` line shows a pseudo-version (for example `v1.2.1-0.<date>-<commit>` for v1.3.0) because the tag is created after the build (Step 5); it is not the reported version.
+   - Binaries under `cmd/` do not provide a `-version` or `--version` flag. `go version -m <binary>` prints the Go version (must be `go1.27.4`) and the release version on the `mod` line (for example `mod	github.com/BlaZe08-Dev/MiniCloud	v1.3.0`), because the annotated tag was created locally on `HEAD` in Step 3; with `-trimpath` it does not record `-ldflags`. Only `worker` links `internal/version`: `strings worker | grep -cx "${RELEASE_TAG}"` must print `1`. `coordinator`, `mc` and `migrate` carry no version string.
+   - If any check fails, delete the local tag before fixing (`git tag -d "${RELEASE_TAG}"`); nothing has been pushed yet.
    - `mc help` or `mc --help` prints usage.
    - To verify worker runtime version reporting, register a test worker and check the `version` attribute in `GET /v1/workers`.
 
 ---
 
-### Step 5 [Decided]: Tag and GitHub release
+### Step 5 [Decided]: Push tag and GitHub release
 
-1. **Create annotated tag on `main` merge commit:**
+1. **Push the verified annotated tag to `origin`:**
    ```bash
-   git tag -a "${RELEASE_TAG}" -m "MiniCloud ${RELEASE_TAG}: minor release"
    git push origin "${RELEASE_TAG}"
    ```
 2. **Prepare release notes outside the repository:**
