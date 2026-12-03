@@ -376,3 +376,33 @@ ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.650s
 ```
 
 No Go gates were run, because the change is docs only.
+
+## Fix round 3
+
+Date 2026-12-03. Commit `5a41db5` (ADR-0023), on top of `b391cf3`. It records the owner's clarifications of
+2026-12-03 10:24 and one orchestrator decision. As instructed, only Sections 6.1 and 16 changed, and no EGM review
+was run, because the Gemini audit comes next.
+
+| Item | Decision | Where in ADR-0023 |
+|---|---|---|
+| OV-14c clarification | The heartbeat establishes liveness, and telemetry establishes resource availability. A live machine with stale telemetry still counts as able to hold the job. It gets no demand reservation, because **rule 5 of Section 5.2** refuses demand without fresh telemetry, in every reserve and claim path. | 6.1.1 (new bullet), 16 (OV-14c row) |
+| OV-14d clarification | Placement and refusal limits are separate from execution-duration limits. No execution timeout is added, and the per-job `timeout_seconds` is unchanged. | 6.1.3 (new bullet), 16 (OV-14d row) |
+| OV-14e clarification | `not_admitted` means that admission never passed for a holdable job, so the job was never offered to any machine. It is timed by `waiting_since` and is distinct from `unplaceable` and `declined_cap`. | 6.1.3, new 6.1.7 (the table of the three terminal reasons: trigger, and the clock or counter that governs each), 16 (OV-14e row) |
+| Timer start (orchestrator) | The unplaceable timer starts at the first observation. This is now **Decided**. | 6.1 header, 6.1.3, 6.1.6, 16 (OV-14a row, the list of values still open) |
+
+The new table is Section 6.1.7, not 6.1.6. That way the existing references to Section 6.1.6 still point to the right
+place.
+
+**Labels left stale on purpose.** The task allowed changes to Sections 6.1 and 16 only, so three summary lines
+outside them still call the timer start "Proposed": P10 in Section 2, L-4 in Section 12 and the OV-14 bullet in
+Section 17. Section 16 is authoritative. The next edit of the ADR should align these lines.
+
+### Verify
+
+```
+$ make test-docs
+go test ./tests/docs
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.648s
+```
+
+No Go gates were run, because the change is docs only.
