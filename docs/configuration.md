@@ -1,0 +1,106 @@
+Moved from the README by README-1 (2026-12-03).
+
+# MiniCloud Configuration, CLI, and HTTP Routes
+
+## Configuration
+
+All configuration is loaded from environment variables:
+
+| Environment Variable | Default Value | Used By | Source File | Description |
+|---|---|---|---|---|
+| `MINICLOUD_HTTP_ADDR` | `127.0.0.1:8080` | Coordinator | `internal/config/config.go` | HTTP server listening address and port |
+| `MINICLOUD_STORAGE_DRIVER` | `memory` | Coordinator | `internal/config/config.go` | Storage engine (`memory` or `postgres`) |
+| `MINICLOUD_DATABASE_URL` | `""` | Coordinator, Migrator | `internal/config/config.go`, `cmd/migrate/main.go` | PostgreSQL database connection URL |
+| `MINICLOUD_HEARTBEAT_INTERVAL` | `2s` | Worker (coordinator validates it against `MINICLOUD_WORKER_TIMEOUT`) | `internal/config/config.go` | Frequency of worker heartbeat transmissions |
+| `MINICLOUD_WORKER_TIMEOUT` | `10s` | Coordinator | `internal/config/config.go` | Liveness window before an uncommunicative worker is declared dead (>= 3x heartbeat interval) |
+| `MINICLOUD_REAPER_INTERVAL` | `5s` (`workerTimeout / 2`) | Coordinator | `internal/config/config.go` | Interval for coordinator worker liveness sweep |
+| `MINICLOUD_DEFAULT_MAX_ATTEMPTS` | `3` | Coordinator | `internal/config/config.go` | Default maximum attempt count for jobs submitted without `max_attempts` (default 3, valid range 1..20) |
+| `MINICLOUD_MAX_JOB_RUNTIME` | `60s` | Coordinator | `internal/config/config.go` | Parsed and validated at startup, but not enforced by any component. The worker applies the per-job `timeout_seconds` (1..86400) to task execution and clamps it to `[1, 86400]` seconds via `ClampExecutionTimeout` (SEC-012 fixed in Slice P4-09) |
+| `MINICLOUD_LEASE_DURATION` | `30s` | Coordinator | `internal/config/config.go` | Attempt lease duration ([ADR-0014](adr/0014-lease-model-and-expiry.md)) |
+| `MINICLOUD_SWEEPER_INTERVAL` | `5s` | Coordinator | `internal/config/config.go` | Interval for coordinator attempt lease sweeper passes |
+| `MINICLOUD_STARTUP_GRACE_PERIOD` | `30s` | Coordinator | `internal/config/config.go` | Reaping suppression window after coordinator start (grace values must be at least the lease duration) |
+| `MINICLOUD_OUTAGE_GRACE_WINDOW` | `30s` | Coordinator | `internal/config/config.go` | Reaping suppression and cooldown window following a database outage (grace values must be at least the lease duration) |
+| `MINICLOUD_DISPATCH_POLICY` | `round_robin` | Coordinator | `internal/config/config.go` | Dispatch policy selection (`round_robin` default since P4-17; `fifo_pull` selectable) |
+| `MINICLOUD_ASSIGNMENT_ACCEPT_WINDOW` | `5s` | Coordinator | `internal/config/config.go` | Assignment accept window before reservation lapses (valid range 5s..30s) |
+| `MINICLOUD_ASSIGNMENT_INTERVAL` | `1s` | Coordinator | `internal/config/config.go` | Interval for assignment pass loop (valid range 100ms..10s, must not exceed accept window) |
+| `MINICLOUD_ASSIGNMENT_MAX_LAPSES` | `3` | Coordinator | `internal/config/config.go` | Maximum assignment lapses before job falls back to pull dispatch (valid range 1..10) |
+| `MINICLOUD_ASSIGNMENT_FALLBACK_AGE` | `30s` | Coordinator | `internal/config/config.go` | Job age threshold for age-ordered fallback claims (valid range: at least `MAX_LAPSES * (ACCEPT_WINDOW + INTERVAL)` up to 10m) |
+| `MINICLOUD_ASSIGNMENT_BATCH_LIMIT` | `50` | Coordinator | `internal/config/config.go` | Maximum jobs reserved per assignment pass (valid range 1..500) |
+| `MINICLOUD_ASSIGNMENT_MIN_YIELD` | `10ms` | Coordinator | `internal/config/config.go` | Minimum yield sleep when assignment pass makes progress (valid range 1ms..1s, must not exceed assignment interval) |
+| `MINICLOUD_LOG_LEVEL` | `info` | Coordinator, Worker | `internal/config/config.go` | Parsed, but not applied; logging is fixed at `info` |
+| `MINICLOUD_DB_MAX_CONNS` | `20` | Coordinator | `internal/config/config.go` | Maximum connections in the PostgreSQL pool |
+| `MINICLOUD_DB_MIN_CONNS` | `2` | Coordinator | `internal/config/config.go` | Minimum idle connections in the PostgreSQL pool |
+| `MINICLOUD_DB_QUERY_TIMEOUT` | `5s` | Coordinator | `internal/config/config.go` | Boot timeout, and `statement_timeout`/`lock_timeout` for pool connections |
+| `MINICLOUD_COORDINATOR_URL` | `http://127.0.0.1:8080` | Worker, CLI (`mc`) | `internal/config/config.go`, `cmd/mc/main.go` | Base URL of the coordinator service |
+| `MINICLOUD_WORKER_ID` | `""` (auto-generated) | Worker | `internal/config/config.go`, `cmd/worker/main.go` | Identifier for the worker (defaults to `worker_<hostname>_<pid>`) |
+| `MINICLOUD_WORKER_SLOTS` | `4` | Worker | `internal/config/config.go` | Maximum attempts the worker executes concurrently, 1 to 1024 (ADR-0019; before V2-0 the worker ran one at a time). Both policies use up to this many (under `round_robin` since V2-0b, ADR-0020). `1` reproduces the serial V1 behaviour and is the operator rollback for V2-0b |
+| `MINICLOUD_NODE_REPORTING_ENABLED` | `false` | Worker | `internal/config/config.go` | Opt-in node reporting (ADR-0022). Unset or empty means `false`; `true` or `false` in any case is accepted; anything else stops the worker at startup (`getStrictBoolEnv`) |
+| `MINICLOUD_NODE_STATE_DIR` | `""` (`~/.minicloud`) | Worker | `internal/config/config.go`, `internal/platform/nodeid.go` | Directory holding the node ID (`node_id`). Must be absolute and mode `0700` (worker refuses group or other access and stops); ignored with a warning when reporting is off |
+| `MINICLOUD_NODE_MAX_COUNT` | `10000` | Coordinator | `internal/config/config.go`, `internal/coordinator/nodes.go` | Soft ceiling on registered nodes (audit A-04; placeholder, not measured; must be a positive integer). New node IDs at the ceiling receive HTTP 429 `NODE_LIMIT_REACHED` without `Retry-After`; existing nodes still register and report telemetry (`TestAPI_RegisterNode_NodeLimitReached`) |
+| `MINICLOUD_NODE_TELEMETRY_INTERVAL` | `10s` | Coordinator (ignored by the worker, one info line) | `internal/config/config.go` | Telemetry interval assigned to every node, 1s..5m (ADR-0022 Section 18) |
+| `MINICLOUD_NODE_HARDWARE_MAX_CHANGES` | `3` | Coordinator | `internal/config/config.go` | Changed hardware versions per node per window, 1..9 (ADR-0022 Section 18) |
+| `MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW` | `60m` | Coordinator | `internal/config/config.go` | Rolling window for the hardware change limit, 1m..24h; `MINICLOUD_NODE_HARDWARE_MIN_INTERVAL` is removed and refuses startup |
+| `MINICLOUD_TEST_DATABASE_URL` | `""` | Test Suites | `internal/storage/postgres/testhelper_test.go` | Isolated database URL for PostgreSQL integration tests (DB name must end in `_test`) |
+
+Malformed or unparseable numeric or duration values stop service startup with an error naming the variable; unset or empty values take their defaults. Coordinator validation requires `MINICLOUD_DEFAULT_MAX_ATTEMPTS` to be between 1 and 20, and grace values (`MINICLOUD_STARTUP_GRACE_PERIOD` and `MINICLOUD_OUTAGE_GRACE_WINDOW`) to be at least the lease duration (`MINICLOUD_LEASE_DURATION`).
+
+Database container provisioning in `deployments/docker-compose.yml` also uses:
+- `POSTGRES_USER` (default: `postgres`)
+- `POSTGRES_PASSWORD` (required in `.env`)
+- `POSTGRES_DB` (default: `minicloud`)
+- `POSTGRES_PORT` (default: `5433`, mapped to container port `5432`)
+
+## CLI Usage
+
+Command options from `mc --help`:
+
+```text
+MiniCloud CLI (mc)
+
+Usage:
+  mc submit --task <type> --payload <json> [--timeout <sec>] [--max-attempts <num>]
+  mc get <job_id>
+  mc attempts <job_id>
+  mc workers
+
+Environment Variables:
+  MINICLOUD_COORDINATOR_URL   Coordinator HTTP API base URL (default: http://127.0.0.1:8080)
+```
+
+Subcommands:
+- `mc submit --task <type> --payload <json> [--timeout <sec>] [--max-attempts <num>]`: Submits a job to the coordinator (`--coordinator-url` overrides `MINICLOUD_COORDINATOR_URL`). Allowlisted task types are `echo`, `sleep`, and `sha256_loop`.
+- `mc get <job_id>`: Displays job status, current attempt ID, timestamps, and execution output.
+- `mc attempts <job_id>`: Lists all attempts recorded for a job, including assigned worker, attempt state, and exit code.
+- `mc workers`: Displays active registered workers, health status, capacity slots, and last heartbeat timestamps.
+
+## HTTP routes (summary)
+
+The HTTP API is implemented in `internal/api` and fully specified in [protocol.md](protocol.md):
+
+### System Health
+- `GET /healthz` - Basic coordinator service liveness check (returns HTTP 200 `{"status":"ok"}`).
+- `GET /readyz` - Readiness probe verifying database reachability via `repo.Ping` (returns HTTP 200 or HTTP 503 `SERVICE_UNAVAILABLE`).
+
+### Job Lifecycle
+- `POST /v1/jobs` - Submit a new job payload. Returns HTTP 201 `CREATED` with job metadata.
+- `GET /v1/jobs/{id}` - Fetch job details and execution result.
+- `GET /v1/jobs/{id}/attempts` - List execution attempts for a job.
+- `POST /v1/jobs/{id}/cancel` - Request cancellation. A queued job is cancelled immediately. For a running job the coordinator records `CANCEL_REQUESTED`; the worker learns of it through the lease renewal response ([ADR-0016](adr/0016-cancellation-semantics.md), [protocol.md](protocol.md)). Returns HTTP 200.
+
+### Worker Protocol
+- `POST /v1/workers/register` - Register a worker, its capacity slots, and supported task types.
+- `POST /v1/workers/{id}/heartbeat` - Send periodic liveness ping and report available capacity slots.
+- `POST /v1/workers/{id}/poll` - Poll for next available job assignment (claims assigned work under default `round_robin` or pulls work under selectable `fifo_pull`).
+- `POST /v1/jobs/{id}/attempts/{attempt_id}/result` - Report completion or failure of an assigned attempt.
+- `POST /v1/jobs/{id}/attempts/{attempt_id}/renew` - Renew an active attempt lease and receive cancellation notifications.
+- `GET /v1/workers` - Operator endpoint listing registered workers.
+
+### Node Routes (V2-1, local-only)
+- `POST /v1/nodes/register` - Register or update a node and its hardware/capability manifest.
+- `POST /v1/nodes/{node_id}/telemetry` - Report periodic node resource telemetry and receive the coordinator-assigned telemetry interval.
+- `GET /v1/nodes` - List registered nodes.
+- `GET /v1/nodes/{node_id}` - Fetch a single node's manifest and latest telemetry.
+
+## Security
+
+Security documentation and risk tracking are maintained in [security/findings.md](security/findings.md) and [security/threat-model.md](security/threat-model.md). In V1, coordinator and worker HTTP endpoints are unauthenticated (accepted risk SEC-004), mitigated by default binding to localhost (`127.0.0.1`). Field sizes, task parameters, and timeouts are bounded as specified in [security/field-limits.md](security/field-limits.md).
