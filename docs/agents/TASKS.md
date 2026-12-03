@@ -14,7 +14,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|
 | Next migration number | none | `000008_node_telemetry_interval.sql` merged with NODE-HARDEN (merge commit 35a1439). Next free migration number: 000009 |
 | `go.mod` / `go.sum` | none | Released by GO-127 (merge commit 0510405): `go 1.27.4`, no `toolchain` line |
-| `internal/domain` | none | |
+| `internal/domain` | V2-3a | Held by V2-3a (ADR-0023 slice 1, domain and config) until it merges |
 | `internal/storage/storagetest` | none | Shared conformance suite |
 | `docs/security/findings.md` | none | Released; numbers proposed in handoffs are provisional and `docs/security/findings.md` is the authority |
 
@@ -23,11 +23,18 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
+| V2-3a | ADR-0023 slice 1: domain and config | Claude Code | Gemini | agent/claude/V2-3a | in progress (owner-approved 2026-12-03) |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
 - Goal: verify `v1.3.0` tag (`459ff4f`) and published release assets, reproduce the tarball checksum, update `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, and two lines in `docs/adr/0023-resource-aware-placement.md`.
 - Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (release lines and badge only), `docs/roadmap.md` (release line), `docs/agents/TASKS.md`, `docs/adr/0023-resource-aware-placement.md` (two lines), `reports/gemini/REL-6.md`.
+
+### V2-3a — ADR-0023 slice 1: domain and config
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3a`, based on `origin/main` at `2411342`. Status: in progress (owner-approved 2026-12-03).
+- Goal: ADR-0023 Section 15 slice V2-3a: requirement type and validation; `DECLINED`, decline reasons, failure and unplaceable reasons, `JOB_DECLINED` and `JOB_UNPLACEABLE`; edges `RUNNING -> QUEUED` and `QUEUED -> FAILED`; the used-attempts function; the admission decision function (rules 0 to 6); `holdable` and its reason; parsing of the memory, cool-down, cap and unplaceable-timeout settings; AM-4.
+- Out of scope: migrations, storage, repositories, SQL, API, worker, sweeper, pass; user docs for the new settings (V2-3d2).
+- Owned files: `internal/domain/**`, `internal/config/**`, `docs/adr/0022-node-capability-model.md` (AM-4 section only), `docs/agents/TASKS.md`, `reports/claude/V2-3a.md`.
 
 ## Done
 
