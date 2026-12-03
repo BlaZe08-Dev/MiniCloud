@@ -1,0 +1,4 @@
+# Stage 9 implementation readiness: ADR-0023 rev 3 (saved by orchestrating session; reviewer read-only)
+Verdict: 0 Blocker, 15 Major, 7 Nit.
+M1 OV-4 unresolved prerequisite; M2 OV-14a-c prerequisites for a/b; M3 ADR-0022 14.4 rows in b need c; M4 cool-down guard in c tested in d1; M5 storage signatures unspecified; M6 no file list per slice; M7 reason SQL vs Go ambiguity, parity test; M8 reason values/detail templates underspecified; M9 marking lock wrong; M10 sweeper integration/grace; M11 FAILED must clear assignment cols; M12 cancel and unplaceable cols; M13 memory not configured; M14 Section 6.1 tests/mutants missing; M15 other missing slice tests.
+N1 V2-3a two builders; N2 state-machine doc slice; N3 V4 mutant timing; N4 rules 0 to 6; N5 VARCHAR chars vs bytes; N6 no_node detail when no worker supports type; N7 deadline batch bound/lock_timeout.
