@@ -204,6 +204,7 @@ func (r *InMemoryRepository) AssignQueuedJobs(ctx context.Context, p AssignParam
 			j.AssignedWorkerID = &holder
 			j.AssignedAt = &assignedAt
 			j.AssignmentExpiresAt = &expires
+			j.AssignedNodeID = r.placementNodeLocked(j, selected)
 
 			candidates := eligible
 			if len(candidates) > assignmentEventCandidateCap {
@@ -334,6 +335,8 @@ func (r *InMemoryRepository) claimLocked(j *domain.Job, workerID, policy, reason
 		State:          domain.AttemptRunning,
 		StartedAt:      now,
 		LeaseExpiresAt: r.newLeaseExpiryLocked(),
+		NodeID:         r.placementNodeLocked(j, workerID),
+		DemandMemoryMB: demandSnapshot(j),
 	}
 	r.attempts[attemptID] = stored
 	j.CurrentAttemptID = attemptID

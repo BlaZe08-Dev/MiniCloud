@@ -21,6 +21,13 @@ type Attempt struct {
 	ExitCode   int        `json:"exit_code"`
 	Output     string     `json:"output"`
 	Error      string     `json:"error,omitempty"`
+
+	// Node and demand snapshots (ADR-0022 Section 7.2, ADR-0023 Section 5.4), written once at claim
+	// and only for a job with requirements, and the decline reason of a DECLINED attempt. Not part of
+	// any response yet (V2-3d2), hence json:"-".
+	NodeID         *string        `json:"-"`
+	DemandMemoryMB *int64         `json:"-"`
+	DeclineReason  *DeclineReason `json:"-"`
 }
 
 // AttemptOutcome captures the structured result of an attempt execution.

@@ -82,6 +82,16 @@ func (r *Requirements) IsEmpty() bool {
 	return r == nil || (r.MemoryMB == nil && r.OS == nil && r.Arch == nil)
 }
 
+// NormalizeRequirements validates the requirements of a new job and drops an empty object, so an
+// empty object and an absent one are stored alike, as NULL columns (decision D3 of V2-3b).
+func (j *Job) NormalizeRequirements() error {
+	if j.Requirements.IsEmpty() {
+		j.Requirements = nil
+		return nil
+	}
+	return j.Requirements.Validate()
+}
+
 // DemandMB is the memory demand in MiB, 0 when there is none.
 func (r *Requirements) DemandMB() int64 {
 	if r == nil || r.MemoryMB == nil {
@@ -176,6 +186,25 @@ type NodeSnapshot struct {
 	TelemetryInterval time.Duration
 	Active            []ActiveDemand
 	ReservationsMB    int64
+}
+
+// Snapshot is the NodeSnapshot of v with the demand inputs read in the same snapshot: the active
+// attempts' demand on the node and the summed demand of its live reservations.
+func (v *NodeView) Snapshot(active []ActiveDemand, reservationsMB int64) *NodeSnapshot {
+	n := &NodeSnapshot{
+		NodeID:            v.ID,
+		TelemetryInterval: time.Duration(v.TelemetryIntervalMS) * time.Millisecond,
+		Active:            active,
+		ReservationsMB:    reservationsMB,
+	}
+	if v.Hardware != nil {
+		hw := v.Hardware.NodeHardware
+		n.Hardware = &hw
+	}
+	if t := v.Telemetry; t != nil {
+		n.Telemetry = &TelemetrySample{SampledAt: t.SampledAt, ExpiresAt: t.ExpiresAt, MemoryAvailableBytes: t.MemoryAvailableBytes}
+	}
+	return n
 }
 
 // ReservedMB is reserved_mem(n): every active attempt's demand plus live reservations (ADR-0022
