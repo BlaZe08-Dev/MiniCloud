@@ -27,6 +27,9 @@ const (
 	AttemptTimedOut  AttemptState = "TIMED_OUT"
 	AttemptCancelled AttemptState = "CANCELLED"
 	AttemptLost      AttemptState = "LOST"
+	// AttemptDeclined is a claimed attempt the worker handed back before executing it (ADR-0023
+	// Section 7.1). Terminal for the attempt, not active, and not a failure: it uses no retry.
+	AttemptDeclined AttemptState = "DECLINED"
 )
 
 // WorkerStatus represents the health and readiness of a worker.

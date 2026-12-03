@@ -254,8 +254,9 @@ func ValidateContractVersion(v int) error {
 	return nil
 }
 
-// validateOSArch checks ^[a-z0-9_]{1,32}$.
-func validateOSArch(name, s string) error {
+// ValidateOSArch checks ^[a-z0-9_]{1,32}$. name is the field name used in the error. Shared by node
+// hardware and job requirements (ADR-0023 Section 4.1).
+func ValidateOSArch(name, s string) error {
 	if len(s) < 1 || len(s) > MaxOSArchBytes {
 		return invalidNode("%s must be 1..%d bytes", name, MaxOSArchBytes)
 	}
@@ -297,10 +298,10 @@ func validateRange(name string, v *int64, min, max int64) error {
 
 // Validate checks every limit of ADR-0022 Section 9 for the hardware fields. nil passes.
 func (h NodeHardware) Validate() error {
-	if err := validateOSArch("os", h.OS); err != nil {
+	if err := ValidateOSArch("os", h.OS); err != nil {
 		return err
 	}
-	if err := validateOSArch("arch", h.Arch); err != nil {
+	if err := ValidateOSArch("arch", h.Arch); err != nil {
 		return err
 	}
 	if err := validateModel("cpu_model", h.CPUModel); err != nil {

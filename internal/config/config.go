@@ -67,6 +67,18 @@ type CoordinatorConfig struct {
 	NodeTelemetryInterval time.Duration
 	// NodeLocalOnly is decided once from HTTPAddr (IsLocalOnlyAddr) and never recomputed.
 	NodeLocalOnly bool
+
+	// ResourceMemory is the MINICLOUD_RESOURCE_MEMORY_* reserve (ADR-0023 Section 5.1, ADR-0022
+	// Section 7.7). No defaults: none set means not configured; some but not all set is a startup
+	// error. The MINICLOUD_RESOURCE_CPU_* settings are not parsed (OV-15).
+	ResourceMemory domain.MemoryHeadroom
+	// PlacementDeclineCooldown, PlacementMaxDeclines and PlacementUnplaceableTimeout are
+	// MINICLOUD_PLACEMENT_DECLINE_COOLDOWN, MINICLOUD_PLACEMENT_MAX_DECLINES and
+	// MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT (ADR-0023 Sections 7.2 and 10). Timeout 0 waits forever.
+	// An unset cool-down is max(60s, 2 x NodeTelemetryInterval).
+	PlacementDeclineCooldown    time.Duration
+	PlacementMaxDeclines        int
+	PlacementUnplaceableTimeout time.Duration
 }
 
 // DefaultNodeMaxCount is a placeholder, not measured.
@@ -209,7 +221,19 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 		NodeHardwareChangeWindow: plainDuration("MINICLOUD_NODE_HARDWARE_CHANGE_WINDOW", domain.DefaultHardwareChangeWindow),
 		NodeMaxCount:             posInt("MINICLOUD_NODE_MAX_COUNT", DefaultNodeMaxCount),
 		NodeTelemetryInterval:    plainDuration("MINICLOUD_NODE_TELEMETRY_INTERVAL", domain.DefaultTelemetryInterval),
+
+		PlacementDeclineCooldown:    plainDuration("MINICLOUD_PLACEMENT_DECLINE_COOLDOWN", domain.DefaultDeclineCooldown),
+		PlacementMaxDeclines:        plainInt("MINICLOUD_PLACEMENT_MAX_DECLINES", domain.DefaultMaxDeclines),
+		PlacementUnplaceableTimeout: plainDuration("MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT", domain.DefaultUnplaceableTimeout),
 	}
+	if os.Getenv("MINICLOUD_PLACEMENT_DECLINE_COOLDOWN") == "" {
+		// Owner decision 2026-12-03 (V2-3a): an unset cool-down scales with the telemetry interval, so a
+		// telemetry interval above 30 s, valid before V2-3a, still starts. An explicit value must meet the rule.
+		cfg.PlacementDeclineCooldown = max(domain.DefaultDeclineCooldown, domain.DeclineCooldownTelemetryFactor*cfg.NodeTelemetryInterval)
+	}
+	mem, memErr := loadResourceMemory()
+	keep(memErr)
+	cfg.ResourceMemory = mem
 	cfg.NodeLocalOnly = IsLocalOnlyAddr(cfg.HTTPAddr)
 
 	if parseErr != nil {
@@ -232,6 +256,9 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 	if d := cfg.NodeTelemetryInterval; d < domain.MinTelemetryInterval || d > domain.MaxTelemetryInterval {
 		return nil, fmt.Errorf("MINICLOUD_NODE_TELEMETRY_INTERVAL must be %v..%v (got %q)",
 			domain.MinTelemetryInterval, domain.MaxTelemetryInterval, os.Getenv("MINICLOUD_NODE_TELEMETRY_INTERVAL"))
+	}
+	if err := validatePlacement(cfg); err != nil {
+		return nil, err
 	}
 	if cfg.HeartbeatInterval <= 0 {
 		return nil, fmt.Errorf("MINICLOUD_HEARTBEAT_INTERVAL must be positive")
@@ -331,6 +358,75 @@ func validateAssignment(cfg *CoordinatorConfig) error {
 	}
 	if cfg.AssignmentFallbackAge <= 2*cfg.AssignmentInterval+cfg.AssignmentAcceptWindow {
 		return fmt.Errorf("MINICLOUD_ASSIGNMENT_FALLBACK_AGE (%v) must be greater than 2 x MINICLOUD_ASSIGNMENT_INTERVAL plus MINICLOUD_ASSIGNMENT_ACCEPT_WINDOW (%v)", cfg.AssignmentFallbackAge, 2*cfg.AssignmentInterval+cfg.AssignmentAcceptWindow)
+	}
+	return nil
+}
+
+// Memory reserve keys (ADR-0022 Section 7.7), in the order a missing key is reported.
+const (
+	memStrategyKey   = "MINICLOUD_RESOURCE_MEMORY_STRATEGY"
+	memMinReserveKey = "MINICLOUD_RESOURCE_MEMORY_MIN_FREE_RESERVE_MB"
+	memPercentKey    = "MINICLOUD_RESOURCE_MEMORY_RESERVE_PERCENT"
+)
+
+// loadResourceMemory reads the three memory reserve keys. An unset or empty key counts as not set
+// (SEC-062). None set: not configured. All set and valid: configured. Some set: an error naming the
+// first missing key.
+func loadResourceMemory() (domain.MemoryHeadroom, error) {
+	keys := []string{memStrategyKey, memMinReserveKey, memPercentKey}
+	var missing []string
+	for _, k := range keys {
+		if os.Getenv(k) == "" {
+			missing = append(missing, k)
+		}
+	}
+	switch len(missing) {
+	case len(keys):
+		return domain.MemoryHeadroom{}, nil
+	case 0:
+	default:
+		return domain.MemoryHeadroom{}, fmt.Errorf("%s must be set when any MINICLOUD_RESOURCE_MEMORY_* setting is set (missing: %s)",
+			missing[0], strings.Join(missing, ", "))
+	}
+	if v := os.Getenv(memStrategyKey); v != domain.MemoryStrategyDynamic {
+		return domain.MemoryHeadroom{}, fmt.Errorf("%s must be %q (got %q)", memStrategyKey, domain.MemoryStrategyDynamic, v)
+	}
+	minMB, err := parseInt64InRange(memMinReserveKey, 0, domain.MaxMemoryMinFreeReserveMB)
+	if err != nil {
+		return domain.MemoryHeadroom{}, err
+	}
+	pct, err := parseInt64InRange(memPercentKey, 0, domain.MaxMemoryReservePercent)
+	if err != nil {
+		return domain.MemoryHeadroom{}, err
+	}
+	return domain.MemoryHeadroom{Configured: true, MinFreeReserveMB: minMB, ReservePercent: pct}, nil
+}
+
+// parseInt64InRange parses a set key as a base-10 integer in lo..hi; the error names key and value.
+func parseInt64InRange(key string, lo, hi int64) (int64, error) {
+	v := os.Getenv(key)
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < lo || n > hi {
+		return 0, fmt.Errorf("%s must be an integer %d..%d (got %q)", key, lo, hi, v)
+	}
+	return n, nil
+}
+
+// validatePlacement checks the ADR-0023 Section 10 ranges. The cool-down must also cover two
+// telemetry intervals, so the coordinator sees a new sample before it offers the node the job again.
+func validatePlacement(cfg *CoordinatorConfig) error {
+	if d := cfg.PlacementDeclineCooldown; d < domain.MinDeclineCooldown || d > domain.MaxDeclineCooldown {
+		return fmt.Errorf("MINICLOUD_PLACEMENT_DECLINE_COOLDOWN must be %v..%v (got %v)", domain.MinDeclineCooldown, domain.MaxDeclineCooldown, d)
+	}
+	if minCool := domain.DeclineCooldownTelemetryFactor * cfg.NodeTelemetryInterval; cfg.PlacementDeclineCooldown < minCool {
+		return fmt.Errorf("MINICLOUD_PLACEMENT_DECLINE_COOLDOWN (%v) must be at least %d x MINICLOUD_NODE_TELEMETRY_INTERVAL (%v)",
+			cfg.PlacementDeclineCooldown, domain.DeclineCooldownTelemetryFactor, minCool)
+	}
+	if n := cfg.PlacementMaxDeclines; n < domain.MinMaxDeclines || n > domain.MaxMaxDeclines {
+		return fmt.Errorf("MINICLOUD_PLACEMENT_MAX_DECLINES must be %d..%d (got %d)", domain.MinMaxDeclines, domain.MaxMaxDeclines, n)
+	}
+	if d := cfg.PlacementUnplaceableTimeout; d != 0 && (d < domain.MinUnplaceableTimeout || d > domain.MaxUnplaceableTimeout) {
+		return fmt.Errorf("MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT must be 0 or %v..%v (got %v)", domain.MinUnplaceableTimeout, domain.MaxUnplaceableTimeout, d)
 	}
 	return nil
 }

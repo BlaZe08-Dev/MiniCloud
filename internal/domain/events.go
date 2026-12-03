@@ -25,6 +25,13 @@ const (
 	// JobEventAssignmentRevoked records a reservation cleared because its worker is no longer HEALTHY.
 	JobEventAssignmentRevoked JobEventType = "JOB_ASSIGNMENT_REVOKED"
 
+	// JobEventDeclined records a worker decline that requeued, capped or cancelled the job
+	// (ADR-0023 Section 7.3).
+	JobEventDeclined JobEventType = "JOB_DECLINED"
+	// JobEventUnplaceable records the start of an unplaceable episode, written once per episode by
+	// the sweeper (ADR-0023 Section 6.1.3).
+	JobEventUnplaceable JobEventType = "JOB_UNPLACEABLE"
+
 	// JobEventDiagnosticLateResult records a result rejected because its job was already
 	// terminal (state-machine.md event catalogue).
 	JobEventDiagnosticLateResult JobEventType = "DIAGNOSTIC_LATE_RESULT"

@@ -9,12 +9,16 @@ var allowedTransitions = map[JobState]map[JobState]bool{
 	StateQueued: {
 		StateRunning:   true,
 		StateCancelled: true,
+		// Unplaceable or not admitted after MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT (ADR-0023 Section 6.1.5).
+		StateFailed: true,
 	},
 	StateRunning: {
 		StateSucceeded:       true,
 		StateRetrying:        true,
 		StateFailed:          true,
 		StateCancelRequested: true,
+		// A worker decline requeues the job without using a retry (ADR-0023 Section 7.1).
+		StateQueued: true,
 	},
 	StateCancelRequested: {
 		StateCancelled: true,

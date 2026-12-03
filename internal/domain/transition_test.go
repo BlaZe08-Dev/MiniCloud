@@ -19,12 +19,14 @@ func TestJobTransitionMatrix_AllPairs(t *testing.T) {
 		domain.StateQueued: {
 			domain.StateRunning:   true,
 			domain.StateCancelled: true,
+			domain.StateFailed:    true, // ADR-0023 Section 6.1.5
 		},
 		domain.StateRunning: {
 			domain.StateSucceeded:       true,
 			domain.StateRetrying:        true,
 			domain.StateFailed:          true,
 			domain.StateCancelRequested: true,
+			domain.StateQueued:          true, // ADR-0023 Section 7.1 (decline)
 		},
 		domain.StateCancelRequested: {
 			domain.StateCancelled: true,
