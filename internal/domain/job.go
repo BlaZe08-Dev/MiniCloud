@@ -36,6 +36,19 @@ type Job struct {
 	AssignmentExpiresAt      *time.Time `json:"assignment_expires_at"`
 	AssignmentLapses         int        `json:"assignment_lapses"`
 	AssignmentFallbackReason *string    `json:"assignment_fallback_reason"`
+
+	// Placement (ADR-0023, slice V2-3b). Stored and read back, but not part of the job view until
+	// V2-3d2, hence json:"-". Requirements is immutable after submit; nil and an empty object are the
+	// same (stored as NULL columns). AssignedNodeID is the node a reservation was made against, set
+	// only for a job with requirements and cleared with AssignedWorkerID (ClearAssignment). The
+	// unplaceable fields are plain storage fields: nothing sets them before V2-3c.
+	Requirements         *Requirements      `json:"-"`
+	AssignedNodeID       *string            `json:"-"`
+	UnplaceableSince     *time.Time         `json:"-"`
+	UnplaceableReason    *UnplaceableReason `json:"-"`
+	UnplaceableDetail    *string            `json:"-"`
+	UnplaceableEpisodeAt *time.Time         `json:"-"`
+	WaitingSince         *time.Time         `json:"-"`
 }
 
 // TransitionTo validates and applies a state transition to the job.

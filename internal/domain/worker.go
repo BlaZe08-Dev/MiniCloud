@@ -26,6 +26,10 @@ type Worker struct {
 	// null is rendered through its own view. Every registration rewrites it.
 	NodeID *string `json:"node_id,omitempty"`
 
+	// ChecksResources is true when the worker makes the final resource check before it starts a job
+	// (ADR-0023 rule 3). Stored by V2-3b; the register field arrives in V2-3d2, hence json:"-".
+	ChecksResources bool `json:"-"`
+
 	// LastPollAt is the time of the last poll that reached this worker while it was HEALTHY
 	// (ADR-0017 Section 2.2). nil means the worker has never polled, so it is not assignable.
 	// It is internal: it is not part of any response.

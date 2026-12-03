@@ -56,9 +56,10 @@ func IsValidDispatchPolicy(name string) bool {
 // ClearAssignment removes a reservation from the job. It is called in the same step as every
 // transition that leaves QUEUED or RETRYING (ADR-0017 Section 1.1). AssignmentLapses and
 // AssignmentFallbackReason are not touched here: a claim resets lapses explicitly, and the
-// fallback reason is history.
+// fallback reason is history. AssignedNodeID goes with the reservation (ADR-0023 Section 5.4).
 func (j *Job) ClearAssignment() {
 	j.AssignedWorkerID = nil
+	j.AssignedNodeID = nil
 	j.AssignedAt = nil
 	j.AssignmentExpiresAt = nil
 }
