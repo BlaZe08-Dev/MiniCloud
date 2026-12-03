@@ -489,9 +489,11 @@ func TestPostgresWiring_DatabaseOutageAndRecovery(t *testing.T) {
 
 // TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart executes 50 concurrent jobs
 // across 3 worker processes while killing and restarting the coordinator mid-run. It verifies:
-// 1. All 50 jobs eventually reach SUCCEEDED.
-// 2. Exactly 50 attempt rows exist in the database (zero duplicate attempts).
-// 3. Exactly 50 result rows exist in the database.
+//  1. All 50 jobs eventually reach SUCCEEDED.
+//  2. Each job succeeded exactly once: one COMPLETED attempt, one JOB_COMPLETED event, one result
+//     row from that attempt.
+//  3. Any extra attempt was swept LOST with LEASE_EXPIRED, was dispatched once and did not overlap
+//     another attempt of its job (at-least-once, ADR-0015; see FLAKY-4).
 func TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart(t *testing.T) {
 	schemaURL, pool, schemaName := setupPostgresTestSchema(t)
 
@@ -626,7 +628,8 @@ func TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart(t *test
 	}
 	waitForServerReady()
 
-	// Poll until all 50 jobs reach SUCCEEDED
+	// Poll until all 50 jobs reach SUCCEEDED. 45 s covers one lost claim: the 30 s lease, up to
+	// one 5 s sweeper tick and the retry backoff (about 37 s measured under load).
 	deadline := time.Now().Add(45 * time.Second)
 	completed := make(map[string]bool)
 
@@ -664,45 +667,59 @@ func TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart(t *test
 		t.Fatalf("expected all %d jobs to succeed, only %d completed within deadline", totalJobs, len(completed))
 	}
 
-	// Verify invariants in PostgreSQL database:
+	// Verify what the design guarantees (ADR-0014, ADR-0015 at-least-once), per job. An extra
+	// attempt is allowed: SIGKILL can land after a poll's claim commits and before the worker
+	// reads the response, so that attempt never runs, its lease expires and the sweeper retries
+	// the job (FLAKY-4). What must never happen is a second success or an unexplained attempt.
 	ctx := context.Background()
-
-	// 1. Exactly 50 attempts in attempts table
-	var attemptCount int
-	queryAttempts := fmt.Sprintf("SELECT COUNT(*) FROM %s.attempts;", schemaName)
-	if err := pool.QueryRow(ctx, queryAttempts).Scan(&attemptCount); err != nil {
-		t.Fatalf("failed to query attempts: %v", err)
-	}
-	if attemptCount != totalJobs {
-		t.Fatalf("expected exactly %d attempts, got %d", totalJobs, attemptCount)
-	}
-
-	// 2. Zero duplicate attempts per job
-	queryDupAttempts := fmt.Sprintf(`
-		SELECT job_id, COUNT(*) 
-		FROM %s.attempts 
-		GROUP BY job_id 
-		HAVING COUNT(*) > 1;
-	`, schemaName)
-	rows, err := pool.Query(ctx, queryDupAttempts)
+	rows, err := pool.Query(ctx, fmt.Sprintf(`
+		SELECT j.id, j.state,
+			(SELECT COUNT(*) FROM %[1]s.attempts a WHERE a.job_id = j.id),
+			(SELECT COALESCE(MAX(a.attempt_no), 0) FROM %[1]s.attempts a WHERE a.job_id = j.id),
+			(SELECT COUNT(*) FROM %[1]s.attempts a WHERE a.job_id = j.id AND a.state = 'COMPLETED'),
+			(SELECT COUNT(*) FROM %[1]s.attempts a WHERE a.job_id = j.id AND a.state <> 'COMPLETED'
+				AND NOT (a.state = 'LOST' AND a.error_class = 'LEASE_EXPIRED')),
+			(SELECT COUNT(*) FROM %[1]s.attempts a1 JOIN %[1]s.attempts a2
+				ON a2.job_id = a1.job_id AND a2.attempt_no > a1.attempt_no
+				WHERE a1.job_id = j.id AND COALESCE(a1.finished_at, 'infinity') > a2.started_at),
+			(SELECT COUNT(*) FROM %[1]s.job_events e WHERE e.job_id = j.id AND e.event_type = 'JOB_DISPATCHED'),
+			(SELECT COUNT(*) FROM %[1]s.job_events e WHERE e.job_id = j.id AND e.event_type = 'JOB_COMPLETED'),
+			(SELECT COUNT(*) FROM %[1]s.results r JOIN %[1]s.attempts a ON a.id = r.attempt_id
+				WHERE r.job_id = j.id AND a.job_id = j.id AND a.state = 'COMPLETED')
+		FROM %[1]s.jobs j;`, schemaName))
 	if err != nil {
-		t.Fatalf("failed to query duplicate attempts: %v", err)
+		t.Fatalf("failed to query per-job invariants: %v", err)
 	}
 	defer rows.Close()
-	if rows.Next() {
-		var jID string
-		var count int
-		_ = rows.Scan(&jID, &count)
-		t.Fatalf("INVARIANT VIOLATION: job %s has %d duplicate attempts (>1)", jID, count)
+	jobs, totalAttempts := 0, 0
+	for rows.Next() {
+		var jID, state string
+		var attempts, maxNo, completedAttempts, badExtra, overlaps, dispatched, completedEvents, results int
+		if err := rows.Scan(&jID, &state, &attempts, &maxNo, &completedAttempts, &badExtra, &overlaps, &dispatched, &completedEvents, &results); err != nil {
+			t.Fatalf("failed to scan per-job invariants: %v", err)
+		}
+		jobs++
+		totalAttempts += attempts
+		if state != "SUCCEEDED" || completedEvents != 1 || results != 1 {
+			t.Errorf("job %s: state=%s JOB_COMPLETED events=%d results from its COMPLETED attempt=%d, want SUCCEEDED exactly once", jID, state, completedEvents, results)
+		}
+		if completedAttempts != 1 {
+			t.Errorf("INVARIANT VIOLATION: job %s has %d COMPLETED attempts, want exactly 1", jID, completedAttempts)
+		}
+		if badExtra != 0 {
+			t.Errorf("job %s: %d extra attempts not LOST with LEASE_EXPIRED", jID, badExtra)
+		}
+		if overlaps != 0 || dispatched != attempts || maxNo != attempts {
+			t.Errorf("job %s: attempts=%d max attempt_no=%d JOB_DISPATCHED=%d overlapping=%d, want one dispatch per attempt and no overlap", jID, attempts, maxNo, dispatched, overlaps)
+		}
 	}
-
-	// 3. Exactly 50 results in results table
-	var resultCount int
-	queryResults := fmt.Sprintf("SELECT COUNT(*) FROM %s.results;", schemaName)
-	if err := pool.QueryRow(ctx, queryResults).Scan(&resultCount); err != nil {
-		t.Fatalf("failed to query results: %v", err)
+	if err := rows.Err(); err != nil {
+		t.Fatalf("per-job invariants: %v", err)
 	}
-	if resultCount != totalJobs {
-		t.Fatalf("expected exactly %d results in database, got %d", totalJobs, resultCount)
+	if jobs != totalJobs {
+		t.Fatalf("expected %d jobs in database, got %d", totalJobs, jobs)
+	}
+	if totalAttempts > totalJobs {
+		t.Logf("%d attempts for %d jobs: each extra attempt was swept LOST/LEASE_EXPIRED and retried", totalAttempts, totalJobs)
 	}
 }
