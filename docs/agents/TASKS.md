@@ -22,20 +22,23 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| DOC-SYNC-8 | Deferred DOC-AUDIT-2 findings, C3/C3b records, and V2-3 owner answers (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-8 | in progress (owner-approved 2026-12-03) |
-| GATE-2 | Makefile, scripts, test lists, and `docs/testing-postgres.md` | Claude Code | Gemini | agent/claude/GATE-2 | in progress |
+| V2-3-ADR | V2-3 node capabilities and scheduling ADR | Claude Code | Gemini | agent/claude/V2-3-ADR | in progress (drafted; fix round 1 applies 2026-12-03 owner answers) |
+| DOC-SYNC-9 | Record GATE-2, DOC-SYNC-8 and V2-3-INPUTS, plus one release-notes correction (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-9 | in progress (owner-approved 2026-12-03) |
 
-### DOC-SYNC-8 — Deferred DOC-AUDIT-2 findings, C3/C3b records, and V2-3 owner answers (docs only)
-- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-8`. Status: in progress (owner-approved 2026-12-03).
-- Goal: resolve the 13 deferred DOC-AUDIT-2 findings (DA2-06..08, DA2-12..14, DA2-21, DA2-24, DA2-29, DA2-31, DA2-35..37), record C3 (`9d62e3e`) and C3b (`3434d1d`), and record the 2026-12-03 V2-3 owner answers (OD-21, OD-22, OD-24).
+### V2-3-ADR — V2-3 node capabilities and scheduling ADR
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3-ADR`. Status: in progress (drafted; fix round 1 applies the owner's answers of 2026-12-03).
 
-### GATE-2 — Makefile, scripts, test lists, and `docs/testing-postgres.md`
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/GATE-2`. Status: in progress.
+### DOC-SYNC-9 — Record GATE-2, DOC-SYNC-8 and V2-3-INPUTS, plus one release-notes correction (docs only)
+- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-9`. Status: in progress (owner-approved 2026-12-03).
+- Goal: record GATE-2 (`8b03e51`), DOC-SYNC-8 (`accb26b`) and V2-3-INPUTS (`2d3f2fd`), record V2-3-ADR as active, and append a dated correction to `docs/release/v1.2.0-notes.md`.
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| V2-3-INPUTS | V2-3 design inputs brief (docs only) | merge commit 2d3f2fd; builder: Gemini; auditor: orchestrator review |
+| GATE-2 | Makefile, scripts, test lists, and `docs/testing-postgres.md` (`scripts/check-db-coverage.sh` runs inside `make gate`, failing when any database test runs in zero or two database targets; `DB_INTEGRATION_TESTS` prefix rule removed) | merge commit 8b03e51; builder: Claude Code; auditor: orchestrator review (no audit) |
+| DOC-SYNC-8 | Deferred DOC-AUDIT-2 findings, C3/C3b records, and V2-3 owner answers (docs only) | merge commit accb26b; builder: Gemini; auditor: orchestrator review |
 | C3b | Reject invalid UTF-8 in `POST /v1/jobs` bodies (SEC-071 fixed for new jobs; includes owner-approved scope extension rewriting `TestAbuse_WorkerResult_InvalidUTF8ViaBuiltinEcho` under the same name to pin the closed submit route) | merge commit 3434d1d, audit merge commit 0d78974; builder: Claude Code; auditor: Gemini |
 | C3 | Request JSON decoding hardening (OD-27; SEC-038, SEC-039 fixed) | merge commit 9d62e3e, audit merge commit c844a4b; builder: Claude Code; auditor: Gemini |
 | DOC-SYNC-7 | Fix DOC-AUDIT-2 findings in non-C3 files (docs only) | merge commit f8d96c2; builder: Gemini; auditor: orchestrator review |
@@ -433,8 +436,6 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - Out of scope: any code under `internal/`, `cmd/`, `tests/` (except `tests/docs/citation_allowlist.txt`), any database migrations.
 
 ## Not started, not approved
-
-- V2-3 ADR (owner answers OD-21, OD-22, OD-24 and the D-1 package recorded 2026-12-03; draft next).
 
 - [Taken by NODE-HARDEN] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
 - [Fixed by FLAKY-3, merge commit `b97c07c`] `TestLocalCore_MultiProcessIntegration` (`tests/integration/local_core_test.go`, test-only) ran under `fifo_pull`, which does not promise spreading work; it now waits until both workers have polled and starts the queue with two 1 s sleep jobs (22/50 failures under CPU load before fix, 0/50 after).
