@@ -33,11 +33,11 @@ MiniCloud is designed to explore, implement, and measure real distributed-system
 | Reliability | Per-attempt leases, bounded retries, recovery and cancellation |
 | Persistence | In-memory or PostgreSQL 16 storage |
 | Interfaces | mc CLI and HTTP API |
-| Current release | v1.2.0 · pre-production |
+| Current release | v1.2.0 · pre-production (v1.3.0 prepared, not yet tagged) |
 
 ## Status
 
-- **Release:** v1.2.0 released (tag `v1.2.0`, 2026-12-01; commit `ab7c921`). Still a learning-oriented, pre-production system. It adds the node and capability model (V2-1, ADR-0022, opt-in node reporting), Go 1.27.4 and the module path `github.com/BlaZe08-Dev/MiniCloud`: [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.2.0-notes.md](docs/release/v1.2.0-notes.md). V2-0, V2-0b and V2-2 shipped in v1.1.0. Next: V2-3 (resource-aware policy) after its ADR. The post-V1 pack is the design and V2 is partly implemented: [docs/post-v1/README.md](docs/post-v1/README.md).
+- **Release:** v1.3.0 prepared, not yet tagged (REL-5, 2026-12-03): security fixes in the `/v1` API (C1, C3, C3b), no migration; [docs/release/v1.3.0-notes.md](docs/release/v1.3.0-notes.md). The current published release is v1.2.0 (tag `v1.2.0`, 2026-12-01; commit `ab7c921`). Still a learning-oriented, pre-production system. It adds the node and capability model (V2-1, ADR-0022, opt-in node reporting), Go 1.27.4 and the module path `github.com/BlaZe08-Dev/MiniCloud`: [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.2.0-notes.md](docs/release/v1.2.0-notes.md). V2-0, V2-0b and V2-2 shipped in v1.1.0. Next: V2-3 (resource-aware placement), designed in the accepted [ADR-0023](docs/adr/0023-resource-aware-placement.md), not yet implemented. The post-V1 pack is the design and V2 is partly implemented: [docs/post-v1/README.md](docs/post-v1/README.md).
 - **Security Posture:** The HTTP API and worker endpoints currently lack authentication, authorization, and TLS (documented as accepted risk SEC-004 in [docs/security/findings.md](docs/security/findings.md)); network security is deferred to V3. The coordinator defaults to binding strictly on localhost (`127.0.0.1:8080`) and must not be exposed to untrusted networks.
 - **Living Status:** The authoritative implementation progress, active milestones, and verified test passes are tracked in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md).
 
@@ -358,6 +358,7 @@ The HTTP API is implemented in `internal/api` and fully specified in [docs/proto
 - `make test-security`: Runs the 84-test security and adversarial test suite (`tests/faultinject` and `tests/abuse`) using `-p 1` against a dedicated per-agent test database; `-p 1` is required because the assignment pass lock is database-wide.
 - `make test-db`: Runs every PostgreSQL-backed test that is not in `make test-security` or `make test-outage`: `internal/storage/postgres`, `internal/coordinator`, the `tests/integration` tests listed in `tests/db-integration-tests.list`, and the `postgres` subtests of `tests/review`. The URL is the exported `MINICLOUD_TEST_DATABASE_URL`, else the make variable, else `.env`; the shared `minicloud_test` is refused unless `ALLOW_SHARED_DB=1` (see `docs/testing-postgres.md`).
 - `make bench`: Runs the benchmark harness (own database only, not part of any gate; see docs/benchmarks/README.md).
+- `make bench-db`: Runs the coordinator database path measurement harness (C4; build tag `benchdb`, own database only as for `make test-db`, not part of any gate; see docs/benchmarks/README.md).
 - `make fmt`: Automatically formats Go source code using `gofmt -s -w .`.
 - `make vet`: Executes Go static code analysis (`go vet ./...`).
 - `make demo`: Runs the automated multi-process local demo script (`scripts/demo.sh`).

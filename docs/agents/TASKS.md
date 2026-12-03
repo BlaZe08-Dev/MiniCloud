@@ -22,20 +22,21 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| V2-3-ADR | V2-3 node capabilities and scheduling ADR | Claude Code | Gemini | agent/claude/V2-3-ADR | in progress (drafted; fix round 1 applies 2026-12-03 owner answers) |
-| DOC-SYNC-9 | Record GATE-2, DOC-SYNC-8 and V2-3-INPUTS, plus one release-notes correction (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-9 | in progress (owner-approved 2026-12-03) |
+| REL-5 | Prepare release v1.3.0 (the owner tags and publishes) | Claude Code | Gemini | agent/claude/REL-5 | in progress (owner decision 2026-12-03; v1.3.0 prepared, not yet tagged) |
 
-### V2-3-ADR — V2-3 node capabilities and scheduling ADR
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3-ADR`. Status: in progress (drafted; fix round 1 applies the owner's answers of 2026-12-03).
-
-### DOC-SYNC-9 — Record GATE-2, DOC-SYNC-8 and V2-3-INPUTS, plus one release-notes correction (docs only)
-- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-9`. Status: in progress (owner-approved 2026-12-03).
-- Goal: record GATE-2 (`8b03e51`), DOC-SYNC-8 (`accb26b`) and V2-3-INPUTS (`2d3f2fd`), record V2-3-ADR as active, and append a dated correction to `docs/release/v1.2.0-notes.md`.
+### REL-5 — Prepare release v1.3.0
+- Builder: Claude Code. Auditor: Gemini (`agent/gemini/REL-5-audit`). Branch: `agent/claude/REL-5`, based on `origin/main` at `fc62bac`. Status: in progress; `v1.3.0` is prepared, not yet tagged (only the owner tags; REL-6 records the tag).
+- Goal: `internal/version` at `v1.3.0`; `CHANGELOG.md` `[1.3.0] - 2026-12-03`; `docs/release/v1.3.0-notes.md` from `NEXT-notes.md` (deleted), every behaviour change checked with a live `curl`, rollback to v1.2.0 executed; three stale checklist items from REL-5-PREP; ADR-0023 status Accepted; status docs say v1.3.0 is prepared, not yet tagged.
+- Owned files: `internal/version/version.go`, `CHANGELOG.md`, `docs/release/v1.3.0-notes.md` (new), the draft notes `NEXT-notes.md` (delete), `docs/release/RELEASE_CHECKLIST.md`, `docs/adr/0023-resource-aware-placement.md` (status lines and the OV table status only), `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/claude/REL-5.md`.
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| V2-3-ADR | ADR-0023 resource-aware placement (V2-3 design; accepted, design only) | merge commit d6e7b7d, audit merge commit fc62bac; builder: Claude Code; auditor: Gemini |
+| REL-5-PREP | v1.3.0 preparation: draft notes (`NEXT-notes.md`), CHANGELOG GATE-1/GATE-2 entries, checklist findings (docs only) | merge commit 108df8a; builder: Gemini; auditor: orchestrator review |
+| C4 part 1 | Coordinator DB path and `Service.mu` measurement harness (`make bench-db`, build tag `benchdb`; measurement only, no result recorded) | merge commit 36e0c84; builder: Claude Code; auditor: orchestrator review |
+| DOC-SYNC-9 | Record GATE-2, DOC-SYNC-8 and V2-3-INPUTS, plus one release-notes correction (docs only) | merge commit b08b238; builder: Gemini; auditor: orchestrator review |
 | V2-3-INPUTS | V2-3 design inputs brief (docs only) | merge commit 2d3f2fd; builder: Gemini; auditor: orchestrator review |
 | GATE-2 | Makefile, scripts, test lists, and `docs/testing-postgres.md` (`scripts/check-db-coverage.sh` runs inside `make gate`, failing when any database test runs in zero or two database targets; `DB_INTEGRATION_TESTS` prefix rule removed) | merge commit 8b03e51; builder: Claude Code; auditor: orchestrator review (no audit) |
 | DOC-SYNC-8 | Deferred DOC-AUDIT-2 findings, C3/C3b records, and V2-3 owner answers (docs only) | merge commit accb26b; builder: Gemini; auditor: orchestrator review |
@@ -129,7 +130,14 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line).
+
+### V2-3-ADR — V2-3 node capabilities and scheduling ADR
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3-ADR`. Status: done: merge commit d6e7b7d, audit merge commit fc62bac; ADR-0023 accepted 2026-12-03 (design only).
+
+### DOC-SYNC-9 — Record GATE-2, DOC-SYNC-8 and V2-3-INPUTS, plus one release-notes correction (docs only)
+- Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-9`. Status: done: merge commit b08b238.
+- Goal: record GATE-2 (`8b03e51`), DOC-SYNC-8 (`accb26b`) and V2-3-INPUTS (`2d3f2fd`), record V2-3-ADR as active, and append a dated correction to `docs/release/v1.2.0-notes.md`.
 
 ### DOC-SYNC-5 — Record today's merged work and small corrections (docs only)
 - Builder: Gemini. Auditor: orchestrator review. Branch: `agent/gemini/DOC-SYNC-5`. Status: done: merge commit fc92bdb.
@@ -437,6 +445,8 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 
 ## Not started, not approved
 
+- [Owner-approved 2026-12-03, queued, not started] FLAKY-4. The spec is private (AGENTS.md section 7); the orchestrator writes the task entry when it starts.
+- [Owner-approved 2026-12-03, queued, not started] C4 part 2 (V2-2b): run the `make bench-db` matrix on an idle machine and record the results in `docs/benchmarks/`; the hold-time option for part 2 ((a), (b) or (c), `reports/claude/C4-PART1.md`) is the owner's decision. Gemini audits the results.
 - [Taken by NODE-HARDEN] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
 - [Fixed by FLAKY-3, merge commit `b97c07c`] `TestLocalCore_MultiProcessIntegration` (`tests/integration/local_core_test.go`, test-only) ran under `fifo_pull`, which does not promise spreading work; it now waits until both workers have polled and starts the queue with two 1 s sleep jobs (22/50 failures under CPU load before fix, 0/50 after).
 - [Proposed] `TestCoordinator_AssignmentLoop_SubmitBurstAddsOneRound` (`internal/coordinator/assignment_fix1_test.go:157`) uses a 200 ms sleep as a negative check; replace it with a deterministic wait if it ever fails.
@@ -454,7 +464,7 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - [Proposed] Refuse a second coordinator on the same database: currently no leader lock or startup guard exists in `cmd/coordinator/main.go:120-194` (only `pool.Ping` at line 163 and schema version check at line 176) or `internal/storage/postgres` (advisory locks are used only for migrations in `internal/storage/postgres/migrator.go:153` and round-robin pass serialization in `internal/storage/postgres/assignment.go:134`). A second coordinator connecting to the same database runs conflicting background sweeper/reaper loops and diverges memory state (SEC-028). Candidate: take a PostgreSQL advisory lock at coordinator startup (e.g. `pg_try_advisory_lock` on a dedicated connection) so a second coordinator exits immediately. Source: ARCH-REVIEW-1 weakness 3, SEC-028 (HA/fencing deferred unless an explicit HA requirement is introduced, 2026-12-01).
 - [Proposed] At-least-once contract: author a short document for task authors clarifying that a job may run twice following a partition or crash, late results are rejected, but external side effects executed by workers are not undone (at-least-once execution semantics under retries). Source: ARCH-REVIEW-1 scenarios 3 and 9, ADR-0014.
 - [Proposed] V4 design line: design a validation step before an attempt is accepted as successful; currently success is decided solely by exit code and error field (`domain.IsFailedOutcome` in `internal/domain/failure.go:7`). Source: ARCH-REVIEW-1 scenario 10.
-- [Proposed, measurement approved in principle 2026-12-01] C4 (V2-2b): Measurement only, no production behaviour change: per operation (submit, empty poll, poll with work, commit, cancel, register) queries per operation, transaction duration, pool acquire wait, and for the coordinator service mutex (SEC-036) three separately labelled quantities: **measured wait time** (time from requesting the lock to acquiring it), **measured hold time** (time from acquiring to releasing it), and **derived estimates** (for example, latency at concurrency 1), never presented as measurements. Acquisition and release are instrumented separately if practical. If that needs a build-tagged hook inside a production package, the hook needs its own owner approval first. Every run checks the job and attempt invariants. Not started. C5: Narrow the service mutex only if C4 measures material contention and correctness-preserving concurrency tests exist for each invariant the mutex protects. [Conditional] Not started. (The V2-2 results in `docs/benchmarks/` are the first measurement; SEC-036 and SEC-037 are Informational. Source: ARCH-REVIEW-1, SEC-036, SEC-037.)
+- [Proposed, measurement approved in principle 2026-12-01] C4 (V2-2b): Measurement only, no production behaviour change: per operation (submit, empty poll, poll with work, commit, cancel, register) queries per operation, transaction duration, pool acquire wait, and for the coordinator service mutex (SEC-036) three separately labelled quantities: **measured wait time** (time from requesting the lock to acquiring it), **measured hold time** (time from acquiring to releasing it), and **derived estimates** (for example, latency at concurrency 1), never presented as measurements. Acquisition and release are instrumented separately if practical. If that needs a build-tagged hook inside a production package, the hook needs its own owner approval first. Every run checks the job and attempt invariants. Part 1 done (merge commit `36e0c84`, Done table); part 2 queued (Not started list above). C5: Narrow the service mutex only if C4 measures material contention and correctness-preserving concurrency tests exist for each invariant the mutex protects. [Conditional] Not started. (The V2-2 results in `docs/benchmarks/` are the first measurement; SEC-036 and SEC-037 are Informational. Source: ARCH-REVIEW-1, SEC-036, SEC-037.)
 
 ## Follow-ups
 
