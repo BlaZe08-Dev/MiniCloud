@@ -149,3 +149,146 @@ gates were run: the change is docs only.
   Section 15.1.
 - Findings: none against the current system. Node data is still unauthenticated (SEC-070, ADR-0022 T1);
   placement built on it inherits that (inferred).
+
+## Fix round 1
+
+Date 2026-12-03. Commits `fa7a6bd` (owner answers applied) and `51a3b5a` (EGM review fixes), on top of
+`2824f01`. Design only; no code, no migration.
+
+### Owner and orchestrator answers, and where they landed
+
+| Answer | Decision | ADR-0023 sections changed |
+|---|---|---|
+| OV-6 (tension 4) | Owner: option A. Filter, then plain round-robin; no ranking | 1.1 (A1 amended, A7), 2 (P5), 3.4, 6, 11, 14 (AM-1 only; AM-1b/c/d removed), 15, 16, 17; `OPEN_DECISIONS.md` OD-21 row; `NODE_CAPABILITIES.md` pointer |
+| OV-3 | Owner: the 7.7 reserve; not adaptive; scales per machine | 1.1 (A8), 2 (P2), 3.2, 5.1, 16 |
+| OV-14 | Owner: 201 plus reason, reason on GET, one `JOB_UNPLACEABLE`, `FAILED` `unplaceable` after a limit (1 h, `0` = never) | 1.0, 1.1 (A9), 2 (P10), 3.5, **new 6.1**, 7.2, 9.1, 9.3, 10, 12 (L-4, T-D7, S-4), 14 (AM-11), 15, 16, 17 |
+| OV-8 | Owner: node after `memory`, worker after `probe_unknown` | 1.1 (A10), 2 (P8), 5.2 rule 6, 7.1, 7.2, 7.3, 7.5, 9.1 (`decline_reason`, one index for both scopes), 12 (T-D1), 14 (AM-4), 15 |
+| OV-15 | Owner: no CPU | 1.0, 1.1 (A11), 2 (P1), 4.1, 5.1, 5.2, 7.1, 7.5, 9.1, 11, 15.1, 16 |
+| OV-1, OV-2 | Owner: 60 s and 5, as settings, starting defaults | 1.1 (A12), 2 (P8), 7.2, 10, 16 |
+| OV-11 | Owner: 400 | 1.1 (A13), 2 (P1), 4.1, 16 |
+| OV-12 | Orchestrator: additive under ADR-0004; the edge noted | 1.1 (A14), 4.2, 15 (V2-3d2 CHANGELOG), 16 |
+| OV-5, OV-7, OV-9, OV-10, OV-13 | Orchestrator: kept as Proposed | 1.1 (A15), 3.3, 3.5, 7.1, 7.5, 11, 16 |
+
+OV-14 is defined in Section 6.1:
+- **No current machine can hold the job.** `holdable(j)` is false. It uses hardware totals, `os` and `arch`, and needs a
+  present worker for the task type (HEALTHY with a fresh heartbeat; poll and room are not checked). Telemetry,
+  reservations and cool-downs play no part.
+- **Stale telemetry** does not stop a node from counting.
+- **Legacy workers and workers with `checks_resources = false`** never satisfy demand. A legacy-only cluster marks
+  every job with requirements `no_node`.
+- **Timer.** `unplaceable_since` uses database time. It resets when the job becomes holdable, and a claim clears it.
+- **Where the check runs.** At submit (jobs with requirements only), and in the lease sweeper under both policies.
+  It does not run in the assignment pass, which exits early exactly when jobs are unplaceable and does not run under
+  `fifo_pull`.
+- **Transition.** New edge `QUEUED -> FAILED`. It uses no retry budget and writes no `results` row (AM-11 to
+  ADR-0015 and `docs/state-machine.md`).
+
+The new setting is `MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT` (`0`, or 1 min to 168 h).
+
+The D-1 and tension coverage map above still resolves: section numbers 3.1 to 3.6, 5.1 to 5.4, 7.1 to 7.6, 9, 11,
+15 and 16 are unchanged; Section 6.1 is new.
+
+### EGM follow-up review
+
+The EGM skills are `disable-model-invocation` and could not be loaded through the Skill tool. I followed
+`egm-review/SKILL.md` (plugin 0.1.1) by hand. Four fresh-context reviewers ran in parallel through the plugin's
+agent types:
+- Stage 8, intermediate zoom-out on the full file, given the round-0 Stage 5 reports. This is the step skipped in
+  round 0.
+- Stage 7, design critic on Sections 1 to 14.
+- Stage 9, implementation readiness and codebase details on Section 15 onwards, plus the changed Sections 6.1, 7.2,
+  9 and 10.
+
+Stage 6 (comprehension) and the Stage 7 structural and style reviewers were not re-run. The reviewers are read-only,
+so I saved their reports myself in the session scratchpad (`egm/intermediate_zoom_out_report.md`,
+`critic_design_r3.md`, `implementation_readiness_r3.md`, `codebase_details_r3.md`). They are not in the repository.
+The codebase reviewer confirmed every code claim in the revision (transitions, sweeper and loop start-up by policy,
+setting defaults, the submit reply and event order, column types).
+
+| Reviewer | Blocker | Major | Nit |
+|---|---|---|---|
+| Stage 8 zoom-out | 0 | 3 | 5 |
+| Stage 7 design critic | 1 | 8 | 8 |
+| Stage 9 implementation readiness | 0 | 15 | 7 |
+| Stage 9 codebase details | 0 | 5 | 6 |
+
+**Blocker fixed (design critic B1).** Some jobs are holdable but are never admitted: their demand fits
+`memory_total - reserve` but never `memory_available - reserve`. Such a job was never marked, never declined and
+never capped, and it passed the batch filter, so `B` of them stalled their type for good (T-D6 reopened). The fix: a
+`waiting_since` column, reset on every reservation or claim, and the same time limit fails these jobs with reason
+`not_admitted`. This is new owner question OV-14e; L-1 is restated.
+
+**Majors also fixed, because they were factual errors or would break a slice:**
+- **Marking locks.** "Marking takes no lock" was false (three reviewers). Both sweeper steps now follow the existing
+  sweeper pattern: a bounded batch, one row at a time with `SKIP LOCKED`, a state re-check, and a write only when a
+  value changes. They run in their own transactions after the lease sweep. Their errors do not fail the tick, and
+  they are skipped under sweeper grace, which prevents spurious `no_node` marks after a restart.
+- **The `FAILED` write** now clears the assignment and backoff columns. Without that it could violate
+  `chk_jobs_assignment_shape` (000005).
+- **`holdable` in SQL and Go.** Go is the reference and computes the reason; SQL computes only the boolean. A parity
+  conformance test and mutant V17 cover the match.
+- **Memory not configured** gives the reason `not_configured`.
+- **OV-4 (field names)** was never answered but the ADR claimed it was. It is now listed as open, and V2-3a depends on
+  it.
+- **Assignment column clearing.** `assigned_node_id` is cleared wherever `assigned_worker_id` is.
+- **Declines.** A decline of a job without demand is rejected (409 `DECLINE_NOT_ALLOWED`), and a `memory` decline
+  must have a node (CHECK).
+- **Job view.** `unplaceable` shows only on waiting jobs and on jobs that failed for this reason. The roll-forward
+  operator statement is scoped to waiting jobs.
+
+**Listed, not fixed (Major unless marked):**
+- Implementation readiness:
+  - M3: three ADR-0022 §14.4 test rows are assigned to slice b but need slice c.
+  - M4: the cool-down guard ships in c, but its tests are in d1. c needs tests that seed `DECLINED` rows directly.
+  - M5, M6: no storage-interface signatures and no per-slice file lists. The slice task entries should carry them.
+  - M8: the normative `detail` templates and the rule for more than four values.
+  - M14, M15: missing per-path tests and mutants (claim-clears per path, `<=` deadline boundary, wire tests for
+    `checks_resources` and `resource_check`, transition-matrix test).
+  - Nits N1 to N7: V2-3a has two builders; the state-machine doc slice; V4 mutant timing; "rules 0 to 6" in row a;
+    `no_node` detail when no worker supports the type; deadline `lock_timeout`.
+- Design critic:
+  - M2: the cost of the static filter in every pass and poll grows with the unplaceable backlog. An
+    `unplaceable_since IS NULL` pre-filter would help. Not yet in S-1 or S-3.
+  - M5: presence flaps on heartbeat jitter. Noted in OV-14b; hysteresis is the follow-up.
+  - M7: `docs/state-machine.md` invariants 2, 4 and 5 need restating (attempt rows can reach
+    `max_attempts + MAX_DECLINES`).
+  - M8: the exact lock sequence of the bounded claim scan (node lock after the first job lock, one savepoint per
+    candidate).
+  - Nits N4 to N8: cap test `>=`; effective cool-down minimum of 20 s at the default interval; lowering the timeout at
+    restart; `requirements: {}`.
+- Zoom-out:
+  - N1: the reason refresh write path.
+  - N4: the 1 min timeout floor against `MINICLOUD_WORKER_TIMEOUT`.
+  - N5: test tables are slice-level detail.
+- Codebase details:
+  - M3: how `unplaceable` and `fails_at` reach the 201 reply (`domain.Job` fields, `RETURNING`).
+  - N2 to N6: migration precedent wording; `idx_jobs_waiting_requirements` does not serve the per-type pass read;
+    `idx_attempts_declined` may be redundant; `DispatchJob` uses `CURRENT_TIMESTAMP`; `JOB_FAILED` details shape.
+
+### Still open for the owner
+
+| ID | Question | Proposal |
+|---|---|---|
+| OV-4 | Field name `memory_mb` instead of the example `min_free_memory_mb` | `memory_mb` (reserved demand, MiB) |
+| OV-14a | Does the timer reset when a fitting machine appears and leaves? | Reset |
+| OV-14b | One `JOB_UNPLACEABLE` event per job or per episode? | Per episode (flaps on heartbeat jitter; hysteresis if needed) |
+| OV-14c | What counts as a current machine | Hardware row plus a present worker; stale telemetry still counts |
+| OV-14d | A limit for blocked-now jobs that are admitted from time to time | None |
+| OV-14e | Holdable but never admitted (the review blocker) | Same limit, reason `not_admitted` |
+
+### Verify
+
+```
+$ make test-docs
+go test ./tests/docs
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.657s
+
+$ git diff --stat 2824f01..51a3b5a
+ docs/adr/0023-resource-aware-placement.md | 320 +++++++++++++++++++++---------
+ docs/post-v1/NODE_CAPABILITIES.md         |   4 +-
+ docs/post-v1/OPEN_DECISIONS.md            |   2 +-
+ 3 files changed, 228 insertions(+), 98 deletions(-)
+```
+
+The diff touches only owned files. This report commit adds `reports/claude/V2-3-ADR.md`. No Go gates were run,
+because the change is docs only.
