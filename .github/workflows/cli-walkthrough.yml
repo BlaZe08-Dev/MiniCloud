@@ -3,15 +3,8 @@ name: Live CLI walkthrough
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths:
-      - "cmd/mc/**"
-      - "cmd/coordinator/**"
-      - "cmd/worker/**"
-      - "internal/**"
-      - "scripts/demo.sh"
-      - "scripts/render_cli_walkthrough.py"
-      - ".github/workflows/cli-walkthrough.yml"
+    tags:
+      - "v*"
 
 permissions:
   contents: write
@@ -24,7 +17,12 @@ jobs:
   render:
     runs-on: ubuntu-latest
     steps:
+      # Check out and push to main (never the tag) even on tag-triggered runs:
+      # the GIF documents the current README, and release tags must stay immutable.
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.4"
@@ -53,4 +51,5 @@ jobs:
           fi
           git commit --quiet --message "docs: refresh live CLI walkthrough"
           git pull --rebase origin main
-          git push --quiet
+          # Push explicitly to main so tag-triggered runs never move or touch the tag.
+          git push --quiet origin HEAD:main
