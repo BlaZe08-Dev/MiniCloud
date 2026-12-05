@@ -70,7 +70,9 @@ func configureService(svc *coordinator.Service, cfg *config.CoordinatorConfig) e
 	if err := svc.SetNodeTelemetryInterval(cfg.NodeTelemetryInterval); err != nil {
 		return fmt.Errorf("node settings: %w", err)
 	}
-	svc.SetPlacementSettings(cfg.ResourceMemory, cfg.PlacementDeclineCooldown, cfg.PlacementUnplaceableTimeout)
+	if err := applyPlacementConfig(svc, cfg); err != nil {
+		return fmt.Errorf("placement settings: %w", err)
+	}
 	slog.Info("dispatch policy configured",
 		"policy", svc.DispatchPolicy(),
 		"assignment_accept_window", settings.AcceptWindow.String(),
@@ -81,6 +83,13 @@ func configureService(svc *coordinator.Service, cfg *config.CoordinatorConfig) e
 		"assignment_min_yield", settings.MinYield.String(),
 	)
 	return nil
+}
+
+// applyPlacementConfig hands the placement settings of cfg to the service: memory reserve, decline
+// cool-down, unplaceable time limit and the decline cap. One function, so a test catches a missing line.
+func applyPlacementConfig(svc *coordinator.Service, cfg *config.CoordinatorConfig) error {
+	svc.SetPlacementSettings(cfg.ResourceMemory, cfg.PlacementDeclineCooldown, cfg.PlacementUnplaceableTimeout)
+	return svc.SetMaxDeclines(cfg.PlacementMaxDeclines)
 }
 
 // startBackground starts the worker reaper and the lease sweeper, each exactly once, and under the

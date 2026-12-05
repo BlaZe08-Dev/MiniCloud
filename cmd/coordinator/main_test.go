@@ -48,6 +48,11 @@ func testConfig() *config.CoordinatorConfig {
 		NodeHardwareChangeWindow: domain.DefaultHardwareChangeWindow,
 		NodeMaxCount:             config.DefaultNodeMaxCount,
 		NodeTelemetryInterval:    domain.DefaultTelemetryInterval,
+
+		// V2-3d2a: the placement settings, as LoadCoordinatorConfig fills them (applyPlacementConfig).
+		PlacementDeclineCooldown:    domain.DefaultDeclineCooldown,
+		PlacementMaxDeclines:        domain.DefaultMaxDeclines,
+		PlacementUnplaceableTimeout: domain.DefaultUnplaceableTimeout,
 	}
 }
 

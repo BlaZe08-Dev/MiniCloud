@@ -200,20 +200,7 @@ func (s *Service) pollRoundRobinLocked(ctx context.Context, workerID string) (*W
 		"policy", claim.Policy,
 		"fallback_reason", claim.FallbackReason,
 	)
-	return &WorkAssignment{
-		JobID:          claim.Job.ID,
-		AttemptID:      claim.Attempt.ID,
-		AttemptNo:      claim.Attempt.AttemptNo,
-		LeaseToken:     claim.Attempt.LeaseToken,
-		TaskType:       claim.Job.TaskType,
-		Payload:        claim.Job.Payload,
-		TimeoutSeconds: claim.Job.TimeoutSeconds,
-
-		LeaseExpiresAt:       claim.Attempt.LeaseExpiresAt,
-		LeaseDurationSeconds: int(s.leaseDuration / time.Second),
-		Policy:               claim.Policy,
-		FallbackReason:       claim.FallbackReason,
-	}, nil
+	return s.assignmentLocked(ctx, claim.Job, claim.Attempt, claim.Policy, claim.FallbackReason)
 }
 
 // refreshIfStaleLocked runs one assignment pass before a claim when the pass heartbeat is older

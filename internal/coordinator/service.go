@@ -56,6 +56,17 @@ type WorkAssignment struct {
 	// set only on a round_robin_fallback claim: lapses or age.
 	Policy         string `json:"policy,omitempty"`
 	FallbackReason string `json:"fallback_reason,omitempty"`
+	// Requirements and ResourceCheck are present only for a job with memory_mb (ADR-0023 Sections
+	// 7.5 and 10): a job with only os or arch is not checked by the worker.
+	Requirements  *domain.Requirements `json:"requirements,omitempty"`
+	ResourceCheck *ResourceCheck       `json:"resource_check,omitempty"`
+}
+
+// ResourceCheck is what the worker needs for its final memory check: the reserve the coordinator
+// admitted the job with and the node's assigned telemetry interval (ADR-0023 Section 7.5).
+type ResourceCheck struct {
+	MemoryReserveMB     int64 `json:"memory_reserve_mb"`
+	TelemetryIntervalMS int64 `json:"telemetry_interval_ms"`
 }
 
 // Service orchestrates jobs, worker coordination, scheduling, and attempt lifecycle.
@@ -112,6 +123,7 @@ type Service struct {
 	placementMemory    domain.MemoryHeadroom
 	placementCooldown  time.Duration
 	unplaceableTimeout time.Duration
+	maxDeclines        int
 }
 
 // NewService constructs a new Coordinator Service. Dispatch flows through repo.DispatchNextJob
@@ -140,6 +152,7 @@ func NewService(repo storage.Repository, sched scheduler.Scheduler, reg *executo
 		nodeTelemetryInterval: domain.DefaultTelemetryInterval,
 		placementCooldown:     domain.DefaultDeclineCooldown,
 		unplaceableTimeout:    domain.DefaultUnplaceableTimeout,
+		maxDeclines:           domain.DefaultMaxDeclines,
 	}
 	s.pushPlacementLocked()
 	return s
@@ -230,6 +243,13 @@ func isValidTaskName(name string) bool {
 
 // SubmitJob validates a new job submission, records it in SUBMITTED, and transitions to QUEUED.
 func (s *Service) SubmitJob(ctx context.Context, taskType string, payload []byte, timeoutSec, maxAttempts int) (*domain.Job, error) {
+	return s.SubmitJobWithRequirements(ctx, taskType, payload, timeoutSec, maxAttempts, nil)
+}
+
+// SubmitJobWithRequirements is SubmitJob with the optional requirements of ADR-0023 Section 4.1. A nil
+// or empty req is no requirement. memory_mb while the memory settings are not configured is refused
+// and nothing is written (Section 4.1 "Demand needs configuration"); os and arch need no setting.
+func (s *Service) SubmitJobWithRequirements(ctx context.Context, taskType string, payload []byte, timeoutSec, maxAttempts int, req *domain.Requirements) (*domain.Job, error) {
 	if len(payload) > executor.MaxPayloadSizeBytes {
 		return nil, domain.ErrPayloadTooLarge
 	}
@@ -255,6 +275,20 @@ func (s *Service) SubmitJob(ctx context.Context, taskType string, payload []byte
 		return nil, fmt.Errorf("%w: timeout_seconds must be between %d and %d (got %d)", domain.ErrInvalidRequest, MinTimeoutSeconds, MaxTimeoutSeconds, timeoutSec)
 	}
 
+	if req != nil {
+		if err := req.Validate(); err != nil {
+			return nil, err
+		}
+		if req.MemoryMB != nil {
+			s.mu.Lock()
+			configured := s.placementMemory.Configured
+			s.mu.Unlock()
+			if !configured {
+				return nil, fmt.Errorf("%w: requirements.memory_mb needs the coordinator memory settings (MINICLOUD_RESOURCE_MEMORY_*), which are not configured", domain.ErrInvalidRequest)
+			}
+		}
+	}
+
 	now := s.clock.Now()
 	job := &domain.Job{
 		ID:             generateID("job"),
@@ -265,6 +299,7 @@ func (s *Service) SubmitJob(ctx context.Context, taskType string, payload []byte
 		TimeoutSeconds: timeoutSec,
 		CreatedAt:      now,
 		UpdatedAt:      now,
+		Requirements:   req,
 	}
 
 	// Validate and apply transition SUBMITTED -> QUEUED
@@ -457,19 +492,7 @@ func (s *Service) PollWork(ctx context.Context, workerID string) (*WorkAssignmen
 		"reason", "claimed by polling worker with capacity",
 	)
 
-	return &WorkAssignment{
-		JobID:          job.ID,
-		AttemptID:      attempt.ID,
-		AttemptNo:      attempt.AttemptNo,
-		LeaseToken:     attempt.LeaseToken,
-		TaskType:       job.TaskType,
-		Payload:        job.Payload,
-		TimeoutSeconds: job.TimeoutSeconds,
-
-		LeaseExpiresAt:       attempt.LeaseExpiresAt,
-		LeaseDurationSeconds: int(s.leaseDuration / time.Second),
-		Policy:               domain.DispatchPolicyFifoPull,
-	}, nil
+	return s.assignmentLocked(ctx, job, attempt, domain.DispatchPolicyFifoPull, "")
 }
 
 // CommitResult commits an execution outcome reported by a worker atomically.
