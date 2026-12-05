@@ -1231,8 +1231,15 @@ func (r *Repository) CommitAttempt(ctx context.Context, jobID, attemptID, leaseT
 		return nil, err
 	}
 	var resolution domain.FailureResolution
+	used := attNo
 	if failed {
-		resolution = domain.ResolveFailure(job.State, class, attNo, job.MaxAttempts)
+		// ADR-0023 Section 7.2: the budget and the backoff count used attempts (attempt_no minus declines).
+		declined, err := declinedCountTx(ctx, tx, jobID)
+		if err != nil {
+			return nil, err
+		}
+		used = domain.UsedAttempts(attNo, declined)
+		resolution = domain.ResolveFailure(job.State, class, used, job.MaxAttempts)
 		if resolution.Retry && backoff == nil {
 			return nil, fmt.Errorf("%w: a retryable failure needs a backoff function", domain.ErrInvalidRequest)
 		}
@@ -1267,7 +1274,7 @@ func (r *Repository) CommitAttempt(ctx context.Context, jobID, attemptID, leaseT
 	}
 	var notBefore *time.Time
 	if resolution.Retry {
-		delay := max(backoff(attNo), 0)
+		delay := max(backoff(used), 0)
 		nb := now.Add(delay)
 		notBefore = &nb
 		details["not_before"] = nb.UTC().Format(time.RFC3339Nano)

@@ -351,6 +351,17 @@ func applySweep(ctx context.Context, tx pgx.Tx, jobState domain.JobState, maxAtt
 	finalJobState := jobState
 	var finalAttemptState domain.AttemptState
 
+	// ADR-0023 Section 7.2: the budget and the backoff count used attempts (attempt_no minus declines).
+	// Counted under the job row lock the caller holds; only the RUNNING cases below decide a budget.
+	used := attemptNo
+	if jobState == domain.StateRunning {
+		declined, err := declinedCountTx(ctx, tx, c.jobID)
+		if err != nil {
+			return nil, err
+		}
+		used = domain.UsedAttempts(attemptNo, declined)
+	}
+
 	switch {
 	case jobState.IsTerminal():
 		// The job is never mutated; only the attempt is closed.
@@ -382,8 +393,8 @@ func applySweep(ctx context.Context, tx pgx.Tx, jobState domain.JobState, maxAtt
 			return nil, err
 		}
 
-	case jobState == domain.StateRunning && attemptNo < maxAttempts:
-		delay := backoff(attemptNo)
+	case jobState == domain.StateRunning && used < maxAttempts:
+		delay := backoff(used)
 		if delay < 0 {
 			delay = 0
 		}

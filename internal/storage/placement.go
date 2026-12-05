@@ -44,6 +44,14 @@ func ClaimScanLimit(b int) int {
 	return b
 }
 
+// DeclineParams are the settings of one DeclineAttempt call (ADR-0023 Section 7.2; the caller fills
+// them from MINICLOUD_PLACEMENT_MAX_DECLINES and MINICLOUD_PLACEMENT_DECLINE_COOLDOWN). The cool-down
+// is only reported in the JOB_DECLINED event: rule 6 derives the live cool-down from the attempt row.
+type DeclineParams struct {
+	MaxDeclines int
+	Cooldown    time.Duration
+}
+
 // UnplaceableParams are the inputs of the two sweeper steps (ADR-0023 Sections 6.1.3 and 6.1.4).
 // Timeout is MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT (0: never fail). Limit bounds the candidates
 // per step (domain.DefaultSweepBatchSize in production).

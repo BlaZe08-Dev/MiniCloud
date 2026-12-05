@@ -38,6 +38,13 @@ type Repository interface {
 	// randomness is used) and is ignored otherwise. The error class is validated with
 	// domain.NormalizeWorkerErrorClass; LEASE_EXPIRED is never accepted here.
 	CommitAttempt(ctx context.Context, jobID, attemptID, leaseToken, workerID string, outcome domain.AttemptOutcome, backoff domain.BackoffFunc) (*domain.Job, error)
+	// DeclineAttempt hands a claimed, RUNNING attempt back before it executes (ADR-0023 Section 7.1):
+	// the attempt becomes DECLINED and the job is requeued, failed by the refusal cap
+	// (reason declined_cap) or, if cancel was requested, cancelled. Checks and errors are those of
+	// CommitAttempt (ErrJobAlreadyTerminal, ErrLeaseExpired, ErrStaleAttempt, ErrWorkerMismatch),
+	// including accept-until-swept. A job without memory_mb, or a memory decline by an attempt without
+	// a node, returns domain.ErrDeclineNotAllowed and writes nothing. The settings arrive per call.
+	DeclineAttempt(ctx context.Context, jobID, attemptID, leaseToken, workerID string, reason domain.DeclineReason, p DeclineParams) (*domain.Job, error)
 	CancelJob(ctx context.Context, jobID string) (*domain.Job, error)
 
 	// Lease operations (Phase 4, ADR-0014). Time is read from the repository clock: database
