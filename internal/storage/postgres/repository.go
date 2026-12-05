@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
@@ -38,6 +39,9 @@ type Repository struct {
 	sweepLockTimeout time.Duration
 	// placement holds the inputs of SubmitJob and DispatchNextJob (SetPlacementSettings, ADR-0023 V2-3c D5).
 	placement storage.PlacementSettings
+	// placementMu guards placement: SetPlacementSettings may run while requests read it (F-V2-3c-audit-2).
+	// leaseDuration and sweepLockTimeout have no setter (constructor options only), so they cannot race.
+	placementMu sync.RWMutex
 }
 
 // DefaultSweepLockTimeout bounds how long the sweeper waits for a workers or attempts row lock
@@ -903,7 +907,7 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 	// in created_at, id order, locked one at a time with SKIP LOCKED, admission (rules 0 to 6) for
 	// this worker, assignment columns ignored (INV-12). Jobs without requirements pass rule 0, so the
 	// oldest dispatchable job not locked elsewhere is claimed, as before.
-	ps := r.placement
+	ps := r.placementSettings()
 	c, err := r.claimScanTx(ctx, tx, workerID, supportedTasks, claimScanArgs{
 		fifo: true, memory: ps.Memory, cooldown: ps.Cooldown, workerTimeout: ps.WorkerTimeout, limit: ps.BatchLimit,
 	})

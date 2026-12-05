@@ -59,7 +59,8 @@ func (r *Repository) submitPlacementTx(ctx context.Context, tx pgx.Tx, job *doma
 	if job.Requirements.IsEmpty() {
 		return nil
 	}
-	h, err := holdableTx(ctx, tx, job.Requirements, job.TaskType, r.placement.WorkerTimeout, r.placement.Memory)
+	ps := r.placementSettings()
+	h, err := holdableTx(ctx, tx, job.Requirements, job.TaskType, ps.WorkerTimeout, ps.Memory)
 	if err != nil {
 		return err
 	}
