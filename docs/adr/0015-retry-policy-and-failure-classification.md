@@ -177,3 +177,9 @@ A "poison job" is a job whose payload causes worker crashes (e.g. fatal segfault
 - Invariant 1: Stable Job & Attempt IDs (monotonic attempt numbering)
 - Invariant 4: Bounded Execution (`max_attempts` budget)
 - Invariant 5: At-Least-Once Execution Semantics under retries
+
+## Amendment 2026-12-05 (V2-3c)
+
+Applied by task V2-3c ([ADR-0023](0023-resource-aware-placement.md), merge `efcfb7b`, audit `1d16453`). The text above is unchanged and is read with this point.
+
+- **AM-11 (Sections 1 and 2) [Decided: shipped in V2-3c, merge `efcfb7b`, audited]:** `FAILED` has a second cause that is not an attempt outcome: the placement deadline of ADR-0023 Section 6.1.5 (`unplaceable` or `not_admitted`), from `QUEUED` (new edge) or `RETRYING`. It uses no failure class and no retry budget, and writes no `results` row; the `JOB_FAILED` event carries `{reason, unplaceable_reason, detail, unplaceable_since, timeout_s}`.

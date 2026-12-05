@@ -289,3 +289,9 @@ Report for each: wall time, maximum concurrent attempts, attempts per job, lapse
 - **Q6.** Register the new abuse finding (Section 2.5) with the next SEC number in Stage B?
 - **Q7.** Should the pass revoke at once a reservation whose worker re-registered without that task type or with fewer slots, instead of letting it lapse (FS-28)?
 - **Q8.** The per-wave overhead (about half an interval plus one idle poll sleep after a full worker frees slots) stays. Is a later slice wanted to trigger a pass when a full worker frees a slot?
+
+## Amendment 2026-12-05 (V2-3c)
+
+Applied by task V2-3c ([ADR-0023](0023-resource-aware-placement.md), merge `efcfb7b`, audit `1d16453`). The text above is unchanged and is read with this point.
+
+- **AM-6 (Sections 2.3, 2.4) [Decided: shipped in V2-3c, merge `efcfb7b`, audited]:** The fallback arms read at most `B` claimable jobs (`MINICLOUD_ASSIGNMENT_BATCH_LIMIT`) without locks, statically filtered, and lock them one at a time with `SKIP LOCKED`; each is admitted for the polling worker (rules 0 to 6, including the cool-down) before it is claimed. A decline is not a lapse.

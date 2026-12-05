@@ -182,3 +182,9 @@ Phase 4 defines the complete audit event vocabulary stored in `job_events`:
 5. **Bounded Execution:** Maximum attempts are bounded by `max_attempts` (1..20, default 3). Exceeding `max_attempts` transitions the job permanently to `FAILED`.
 6. **Lease Expiry Semantics:** A lease expiration proves that the coordinator stopped trusting the worker; it does not prove the worker process halted. Hence, subsequent result reporting by that worker is safely blocked by lease token and attempt state mismatch.
 7. **Database Clock Authority:** All lease expiration evaluations, worker heartbeats, and retry `not_before` times evaluate strictly on database time (`clock_timestamp()`).
+
+## Amendment 2026-12-05 (V2-3c)
+
+Applied by task V2-3c ([ADR-0023](adr/0023-resource-aware-placement.md), merge `efcfb7b`, audit `1d16453`). The text above is unchanged and is read with this point.
+
+- **AM-12, unplaceable part (Section 6) [Decided: shipped in V2-3c, merge `efcfb7b`, audited]:** Invariant 2: besides the attempt holding the lease, the unplaceable deadline moves a `QUEUED` or `RETRYING` job to `FAILED` with no attempt involved. Invariant 4: that failure writes no `results` row; the outcome is the job state and the `JOB_FAILED` event.
