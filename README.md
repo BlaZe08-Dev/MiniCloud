@@ -66,7 +66,7 @@ Every change passes formatting, vet, build, docs checks, race-detector and per-a
 ## Status
 
 - **Release:** v1.3.0 released (tag `v1.3.0`, 2026-12-03; commit `459ff4f`): [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.3.0-notes.md](docs/release/v1.3.0-notes.md).
-- **Living status & roadmap:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/roadmap.md](docs/roadmap.md) (V1 released; V2-0/V2-0b/V2-1/V2-2 implemented; V2-3 in progress (slices a merged; b active); V2-4+ and V3–V4 planned).
+- **Living status & roadmap:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/roadmap.md](docs/roadmap.md) (V1 released; V2-0/V2-0b/V2-1/V2-2 implemented; V2-3 in progress (slices a, b merged); V2-4+ and V3–V4 planned).
 
 ## Documentation
 

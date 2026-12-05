@@ -12,11 +12,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | Resource | Held by | Notes |
 |---|---|---|
-| Next migration number | V2-3b | `000009_resource_placement.sql` reserved by V2-3b (ADR-0023 slice 2) until it merges. `000008_node_telemetry_interval.sql` merged with NODE-HARDEN (merge commit 35a1439) |
+| Next migration number | none | `000009_resource_placement.sql` merged with V2-3b (merge commit `2e5c21e`); next migration number is `000010` (`000008_node_telemetry_interval.sql` merged with NODE-HARDEN, merge commit `35a1439`) |
 | `go.mod` / `go.sum` | none | Released by GO-127 (merge commit 0510405): `go 1.27.4`, no `toolchain` line |
 | `internal/domain` | none | Released by V2-3a (merge commit 76083d2); V2-3b adds small fields only |
-| `internal/storage` | V2-3b | Held by V2-3b (ADR-0023 slice 2, migration 000009 and snapshots) until it merges |
-| `internal/storage/storagetest` | V2-3b | Shared conformance suite; held by V2-3b until it merges |
+| `internal/storage` | none | Released by V2-3b (merge commit `2e5c21e`) |
+| `internal/storage/storagetest` | none | Released by V2-3b (merge commit `2e5c21e`) |
 | `docs/security/findings.md` | none | Released; numbers proposed in handoffs are provisional and `docs/security/findings.md` is the authority |
 
 ## Active
@@ -24,23 +24,17 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
-| V2-3b | ADR-0023 slice 2: migration 000009 and snapshots | Claude Code | Gemini | agent/claude/V2-3b | in progress (owner-approved 2026-12-03) |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
 - Goal: verify `v1.3.0` tag (`459ff4f`) and published release assets, reproduce the tarball checksum, update `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, and two lines in `docs/adr/0023-resource-aware-placement.md`.
 - Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (release lines and badge only), `docs/roadmap.md` (release line), `docs/agents/TASKS.md`, `docs/adr/0023-resource-aware-placement.md` (two lines), `reports/gemini/REL-6.md`.
 
-### V2-3b — ADR-0023 slice 2: migration 000009 and snapshots
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3b`, based on `origin/main` at `76083d2`. Status: in progress (owner-approved 2026-12-03).
-- Goal: ADR-0023 Section 15 slice V2-3b: migration `000009_resource_placement.sql` (Section 9.1); both repositories store and read `jobs.req_*`, `workers.checks_resources`, `attempts.decline_reason` and the unplaceable columns (plain fields); snapshots of `attempts.node_id` and `attempts.demand_memory_mb` at every claim path and `DispatchJob`, `jobs.assigned_node_id` at reservation, cleared wherever `assigned_worker_id` is cleared; the `reserved` and `recent` inputs (`domain.NodeSnapshot`); `make test-compat COMPAT_TAG=<tag>`; `docs/schema.md` for 000009.
-- Out of scope: admission, `holdable`, node locks, new events, API and worker changes (V2-3c, V2-3d).
-- Owned files: `internal/storage/**`, `internal/domain/**` (small additions), `Makefile` (`test-compat` only), `scripts/` (one new script), `tests/db-integration-tests.list`, `tests/security-tests.list`, `docs/schema.md`, `docs/agents/TASKS.md`, `reports/claude/V2-3b.md`.
-
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| V2-3b | ADR-0023 slice 2: migration 000009 and snapshots | merge commit 2e5c21e, audit merge commit 07cecde (PASS with findings); builder: Claude Code; auditor: Gemini |
 | V2-3a | ADR-0023 slice 1: domain and config | merge commit 76083d2; builder: Claude Code; auditor: Gemini |
 | REL-5 | Prepare release v1.3.0 (the owner tags and publishes) | merge commit df991fe, audit merge commit 459ff4f; released as v1.3.0 (tag on 459ff4f, 2026-12-03); builder: Claude Code; auditor: Gemini |
 | V2-3-ADR | ADR-0023 resource-aware placement (V2-3 design; accepted, design only) | merge commit d6e7b7d, audit merge commit fc62bac; builder: Claude Code; auditor: Gemini |
@@ -140,7 +134,13 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line).
+
+### V2-3b — ADR-0023 slice 2: migration 000009 and snapshots
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3b`, based on `origin/main` at `76083d2`. Status: done: merge commit 2e5c21e, audit merge commit 07cecde (PASS with findings).
+- Goal: ADR-0023 Section 15 slice V2-3b: migration `000009_resource_placement.sql` (Section 9.1); both repositories store and read `jobs.req_*`, `workers.checks_resources`, `attempts.decline_reason` and the unplaceable columns (plain fields); snapshots of `attempts.node_id` and `attempts.demand_memory_mb` at every claim path and `DispatchJob`, `jobs.assigned_node_id` at reservation, cleared wherever `assigned_worker_id` is cleared; the `reserved` and `recent` inputs (`domain.NodeSnapshot`); `make test-compat COMPAT_TAG=<tag>`; `docs/schema.md` for 000009.
+- Out of scope: admission, `holdable`, node locks, new events, API and worker changes (V2-3c, V2-3d).
+- Owned files: `internal/storage/**`, `internal/domain/**` (small additions), `Makefile` (`test-compat` only), `scripts/` (one new script), `tests/db-integration-tests.list`, `tests/security-tests.list`, `docs/schema.md`, `docs/agents/TASKS.md`, `reports/claude/V2-3b.md`.
 
 ### V2-3a — ADR-0023 slice 1: domain and config
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3a`, based on `origin/main` at `2411342`. Status: done: merge commit 76083d2.
