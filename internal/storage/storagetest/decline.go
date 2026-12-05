@@ -298,6 +298,36 @@ var DeclineCases = []DeclineCase{
 			})
 		}
 	}},
+	{"RequeueClearsNotBefore", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
+		// F-V2-3d1-audit-3: a job that failed once is RETRYING with a not_before; after it is claimed
+		// and declined, the requeue clears it.
+		d := dSetup(t, nh)
+		d.submit(t, "job_1", 3)
+		att := placeDispatch(t, d.h, "job_1", "w_a1")
+		backoff := func(int) time.Duration { return 10 * time.Second }
+		if _, err := d.h.Repo.CommitAttempt(context.Background(), "job_1", att.ID, att.LeaseToken, "w_a1",
+			domain.AttemptOutcome{ExitCode: 1, Error: "boom", ErrorClassification: domain.ClassTransient}, backoff); err != nil {
+			t.Fatal(err)
+		}
+		if g := d.job(t, "job_1"); g.State != domain.StateRetrying || g.NotBefore == nil {
+			t.Fatalf("setup: state %s not_before %v, want RETRYING with a not_before", g.State, g.NotBefore)
+		}
+		d.h.Advance(t, time.Minute)
+		att2 := placeDispatch(t, d.h, "job_1", "w_a1")
+		if g := d.job(t, "job_1"); g.NotBefore == nil {
+			t.Fatal("setup: the claim cleared not_before; the case needs it set at the decline")
+		}
+		j, err := d.decline(att2, domain.DeclineMemory, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if j.State != domain.StateQueued || j.NotBefore != nil {
+			t.Fatalf("returned job: state %s not_before %v, want QUEUED and none", j.State, j.NotBefore)
+		}
+		if g := d.job(t, "job_1"); g.State != domain.StateQueued || g.NotBefore != nil {
+			t.Fatalf("stored job: state %s not_before %v, want QUEUED and none", g.State, g.NotBefore)
+		}
+	}},
 	{"CancelRequestedCancels", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
 		d := dSetup(t, nh)
 		d.submit(t, "job_1", 3)
