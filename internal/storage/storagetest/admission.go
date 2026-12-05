@@ -728,6 +728,21 @@ func RunHoldableSQLMatchesDomainConformance(t *testing.T, newHarness func(t *tes
 	totals := []int64{0, 2047, 2048, 2049, 4096, 3000, 65536}
 	mins := []int64{0, 512, 2048, 3000}
 	pcts := []int64{0, 10, 50}
+	// Fixed case first (V17): the only fitting worker has checks_resources = false, so a memory job is
+	// not holdable and an os-only job is.
+	t.Run("checks_resources_false_only", func(t *testing.T) {
+		h := newHarness(t)
+		s := admUse(t, h, admSettings()).s
+		n := admNode(t, h, 1, "linux", "amd64", 4096, -1)
+		admWorker(t, h, "w_nocheck", &n, false, 1, false)
+		placeSubmit(t, h, "job_mem", admReq(512, "", ""))
+		placeSubmit(t, h, "job_os", admReq(0, "linux", ""))
+		for name, got := range h.HoldableEval(t, s) {
+			if got["job_mem"] || !got["job_os"] {
+				t.Errorf("%s: job_mem holdable %v (want false), job_os %v (want true)", name, got["job_mem"], got["job_os"])
+			}
+		}
+	})
 	for it := 0; it < 25; it++ {
 		t.Run(fmt.Sprintf("scenario_%d", it), func(t *testing.T) {
 			h := newHarness(t)
