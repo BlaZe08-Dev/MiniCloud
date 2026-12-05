@@ -183,3 +183,9 @@ A "poison job" is a job whose payload causes worker crashes (e.g. fatal segfault
 Applied by task V2-3c ([ADR-0023](0023-resource-aware-placement.md), merge `efcfb7b`, audit `1d16453`). The text above is unchanged and is read with this point.
 
 - **AM-11 (Sections 1 and 2) [Decided: shipped in V2-3c, merge `efcfb7b`, audited]:** `FAILED` has a second cause that is not an attempt outcome: the placement deadline of ADR-0023 Section 6.1.5 (`unplaceable` or `not_admitted`), from `QUEUED` (new edge) or `RETRYING`. It uses no failure class and no retry budget, and writes no `results` row; the `JOB_FAILED` event carries `{reason, unplaceable_reason, detail, unplaceable_since, timeout_s}`.
+
+## Amendment 2026-12-06 (V2-3d1)
+
+Applied by task V2-3d1 ([ADR-0023](0023-resource-aware-placement.md), merge `8472e1e`, audit `522d8f2`). The text above is unchanged and is read with this point.
+
+- **AM-5 (Section 2) [Decided: shipped in V2-3d1, merge `8472e1e`, audited]:** The retry budget and the backoff count used attempts: `attempt_no` minus the job's `DECLINED` attempts. `attempt_no` keeps increasing (invariant 1). `ResolveFailure` and `ComputeBackoff` keep their signatures; the four call sites (`CommitAttempt` and the lease sweep, in both repositories) pass `domain.UsedAttempts(attempt_no, declined)`. `DECLINED` is not a failure class.

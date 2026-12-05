@@ -14,16 +14,15 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|
 | Next migration number | none | `000009_resource_placement.sql` merged with V2-3b (merge commit `2e5c21e`); next migration number is `000010` (`000008_node_telemetry_interval.sql` merged with NODE-HARDEN, merge commit `35a1439`) |
 | `go.mod` / `go.sum` | none | Released by GO-127 (merge commit 0510405): `go 1.27.4`, no `toolchain` line |
-| `internal/domain` | V2-3d1 | Small additions only (decline outcome, event details, `ErrDeclineNotAllowed`) |
-| `internal/storage` | V2-3d1 | `DeclineAttempt`, used attempts, `placement` guard; held until V2-3d1 merges |
-| `internal/storage/storagetest` | V2-3d1 | Decline and used-attempts cases; held until V2-3d1 merges |
+| `internal/domain` | none | Released by V2-3d1 (merge commit `8472e1e`) |
+| `internal/storage` | none | Released by V2-3d1 (merge commit `8472e1e`) |
+| `internal/storage/storagetest` | none | Released by V2-3d1 (merge commit `8472e1e`) |
 | `docs/security/findings.md` | none | Released; numbers proposed in handoffs are provisional and `docs/security/findings.md` is the authority |
 
 ## Active
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| V2-3d1 | ADR-0023 slice 4: decline in storage | Claude Code | Gemini | agent/claude/V2-3d1 | in progress (owner-approved 2026-12-05) |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
@@ -31,16 +30,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: verify `v1.3.0` tag (`459ff4f`) and published release assets, reproduce the tarball checksum, update `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, and two lines in `docs/adr/0023-resource-aware-placement.md`.
 - Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (release lines and badge only), `docs/roadmap.md` (release line), `docs/agents/TASKS.md`, `docs/adr/0023-resource-aware-placement.md` (two lines), `reports/gemini/REL-6.md`.
 
-### V2-3d1 — ADR-0023 slice 4: decline in storage
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3d1`, based on `origin/main` at `884c6b0` (DOC-SYNC-12). Status: in progress (owner-approved 2026-12-05).
-- Goal: Part 0 (F-V2-3c-audit-1 tag check in `scripts/test-compat.sh`, F-V2-3c-audit-2 guard of `postgres.Repository.placement`); `domain` decline decisions; `DeclineAttempt` in both repositories with the ADR-0023 Section 7.1 writes; used attempts (`attempt_no` minus declines) at the four budget and backoff sites (AM-5); tests and mutants.
-- Out of scope: the HTTP endpoint, `Service` method, worker probe and decline call, `resource_check`, `checks_resources` wiring, docs and ADR edits, the flip-flop benchmark (V2-3d2, V2-3e).
-- Owned files: `internal/storage/**`, `internal/domain/**` (small additions), `internal/coordinator/**` (only for a fake that must implement the new method; none needed), `Makefile` and `scripts/test-compat.sh` (Part 0 only), `tests/*.list` (only if needed; not touched), `docs/agents/TASKS.md`, `reports/claude/V2-3d1.md`.
-
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| V2-3d1 | ADR-0023 slice 4: decline in storage | PR #90, merge commit 8472e1e, audit PR #91, merge commit 522d8f2 (PASS with findings); builder: Claude Code; auditor: Gemini |
 | V2-3c | ADR-0023 slice 3: admission and unplaceable jobs | PR #87, merge commit efcfb7b, audit PR #88, merge commit 1d16453 (PASS with findings); builder: Claude Code; auditor: Gemini |
 | V2-3b | ADR-0023 slice 2: migration 000009 and snapshots | merge commit 2e5c21e, audit merge commit 07cecde (PASS with findings); builder: Claude Code; auditor: Gemini |
 | V2-3a | ADR-0023 slice 1: domain and config | merge commit 76083d2; builder: Claude Code; auditor: Gemini |
@@ -142,7 +136,13 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line).
+
+### V2-3d1 — ADR-0023 slice 4: decline in storage
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3d1`, based on `origin/main` at `884c6b0` (DOC-SYNC-12). Status: done: PR #90, merge commit 8472e1e, audit PR #91, merge commit 522d8f2 (PASS with findings).
+- Goal: Part 0 (F-V2-3c-audit-1 tag check in `scripts/test-compat.sh`, F-V2-3c-audit-2 guard of `postgres.Repository.placement`); `domain` decline decisions; `DeclineAttempt` in both repositories with the ADR-0023 Section 7.1 writes; used attempts (`attempt_no` minus declines) at the four budget and backoff sites (AM-5); tests and mutants.
+- Out of scope: the HTTP endpoint, `Service` method, worker probe and decline call, `resource_check`, `checks_resources` wiring, docs and ADR edits, the flip-flop benchmark (V2-3d2, V2-3e).
+- Owned files: `internal/storage/**`, `internal/domain/**` (small additions), `internal/coordinator/**` (only for a fake that must implement the new method; none needed), `Makefile` and `scripts/test-compat.sh` (Part 0 only), `tests/*.list` (only if needed; not touched), `docs/agents/TASKS.md`, `reports/claude/V2-3d1.md`.
 
 ### V2-3b — ADR-0023 slice 2: migration 000009 and snapshots
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3b`, based on `origin/main` at `76083d2`. Status: done: merge commit 2e5c21e, audit merge commit 07cecde (PASS with findings).

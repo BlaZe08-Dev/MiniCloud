@@ -269,3 +269,9 @@ Status: Accepted (C1 merged in `6dd1cc8`, audit `f2a3251`). The sections above a
 - **How:** `internal/api` maps `domain.Attempt` to its own response type that has no lease fields. `domain.Attempt` and storage are unchanged.
 - **Compatibility:** the removal is allowed by the narrow exception in the ADR-0004 amendment of the same date.
 - **Security:** closes the `lease_token_hash` part of SEC-069. Exposing the hash never allowed forging a lease (256-bit token, SHA-256 digest); the change removes internal material from public output. Attempt `output` stays open with V3-2 (C2).
+
+## Amendment 2026-12-06 (V2-3d1)
+
+Applied by task V2-3d1 ([ADR-0023](0023-resource-aware-placement.md), merge `8472e1e`, audit `522d8f2`). The text above is unchanged and is read with this point.
+
+- **AM-8 (Section 5) [Decided: shipped in V2-3d1, merge `8472e1e`, audited]:** The decline endpoint follows accept-until-swept: a decline of a `RUNNING` attempt is accepted past `lease_expires_at` until the sweeper marks it `LOST`. After the sweep it is `LEASE_EXPIRED`. A decline records no event for a rejection, except that on an already terminal job a still-`RUNNING` current attempt is closed as on `/result` with `DIAGNOSTIC_LATE_RESULT`.

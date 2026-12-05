@@ -188,3 +188,9 @@ Phase 4 defines the complete audit event vocabulary stored in `job_events`:
 Applied by task V2-3c ([ADR-0023](adr/0023-resource-aware-placement.md), merge `efcfb7b`, audit `1d16453`). The text above is unchanged and is read with this point.
 
 - **AM-12, unplaceable part (Section 6) [Decided: shipped in V2-3c, merge `efcfb7b`, audited]:** Invariant 2: besides the attempt holding the lease, the unplaceable deadline moves a `QUEUED` or `RETRYING` job to `FAILED` with no attempt involved. Invariant 4: that failure writes no `results` row; the outcome is the job state and the `JOB_FAILED` event.
+
+## Amendment 2026-12-06 (V2-3d1)
+
+Applied by task V2-3d1 ([ADR-0023](adr/0023-resource-aware-placement.md), merge `8472e1e`, audit `522d8f2`). The text above is unchanged and is read with this point.
+
+- **AM-12, cap part (Section 6) [Decided: shipped in V2-3d1, merge `8472e1e`, audited]:** Invariant 2: the refusal cap moves a `RUNNING` job to `FAILED` inside the decline of the active attempt, which becomes `DECLINED`, not failed. Invariant 4: that failure writes no `results` row; the outcome is the job state plus `JOB_FAILED {reason: declined_cap, declines, last_reason}`. Invariant 5: `max_attempts` bounds **used** attempts; a job can have up to `max_attempts + MINICLOUD_PLACEMENT_MAX_DECLINES` attempt rows.
