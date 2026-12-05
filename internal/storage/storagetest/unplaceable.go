@@ -466,6 +466,12 @@ func RunWaitingSinceSitesConformance(t *testing.T, newHarness func(t *testing.T)
 		{"RetryCommit", func(t *testing.T, u uCase, id string) {
 			att := placeDispatch(t, u.h, id, "w_1")
 			u.advance(t, time.Second, "w_1")
+			claimed := *u.job(t, id).WaitingSince // the claim moved it; the retry must move it again
+			defer func() {
+				if after := u.job(t, id).WaitingSince; after == nil || !after.After(claimed) {
+					t.Errorf("the retry did not move waiting_since past the claim's value: %v -> %v", claimed, after)
+				}
+			}()
 			if _, err := u.h.Repo.CommitAttempt(ctx, id, att.ID, att.LeaseToken, "w_1",
 				domain.AttemptOutcome{ExitCode: 1, Error: "transient", ErrorClassification: domain.ClassTransient},
 				func(int) time.Duration { return 0 }); err != nil {
