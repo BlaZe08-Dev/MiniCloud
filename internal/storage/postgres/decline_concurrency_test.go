@@ -82,7 +82,14 @@ func TestPostgresRepository_DeclineAttempt_RacesCancelAndSweep_OneWinner(t *test
 			}
 			return n
 		}
-		declined, expired, late := count(domain.JobEventDeclined), count(domain.JobEventLeaseExpired), count(domain.JobEventDiagnosticLateResult)
+		// The sweeper's mark: LEASE_EXPIRED, or, on a CANCEL_REQUESTED job, JOB_CANCELLED {resolved_by: lease_sweeper}.
+		bySweeper := 0
+		for _, e := range events {
+			if e.EventType == domain.JobEventCancelled && e.Details["resolved_by"] == "lease_sweeper" {
+				bySweeper++
+			}
+		}
+		declined, expired, late := count(domain.JobEventDeclined), count(domain.JobEventLeaseExpired)+bySweeper, count(domain.JobEventDiagnosticLateResult)
 		switch a.State {
 		case domain.AttemptDeclined:
 			if declineErr != nil || declined != 1 || expired != 0 || late != 0 {
@@ -90,7 +97,7 @@ func TestPostgresRepository_DeclineAttempt_RacesCancelAndSweep_OneWinner(t *test
 			}
 		case domain.AttemptLost, domain.AttemptCancelled:
 			// Closed by the sweeper (LEASE_EXPIRED) or by the decline's own terminal-job cleanup
-			// (DIAGNOSTIC_LATE_RESULT, the cancel having made the job terminal first): exactly one of them.
+			// (DIAGNOSTIC_LATE_RESULT, the cancel having made the job terminal first); the sweeper counts as LEASE_EXPIRED or its JOB_CANCELLED: exactly one of them.
 			if declineErr == nil || declined != 0 || expired+late != 1 {
 				t.Fatalf("round %d: attempt %s but decline err %v, %d JOB_DECLINED, %d LEASE_EXPIRED, %d late", round, a.State, declineErr, declined, expired, late)
 			}
