@@ -15,12 +15,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 TAG=${1-}
-# F-V2-3b-audit-1: a tag is a plain name; anything else is refused before any worktree, schema or
-# process exists (exit 2).
-if ! printf '%s' "$TAG" | grep -Eqx '[A-Za-z0-9._-]+' || [ "${TAG#-}" != "$TAG" ]; then
-  echo "test-compat: refused tag '$TAG': must match ^[A-Za-z0-9._-]+\$ and not start with '-'" >&2
-  exit 2
-fi
+# F-V2-3b-audit-1, F-V2-3c-audit-1: a tag is a plain name; anything else is refused before any
+# worktree, schema or process exists (exit 2). A whole-string glob, not grep -x, which checks per line
+# and let a tag with an embedded newline through. LC_ALL=C keeps the ranges to ASCII.
+LC_ALL=C
+case "$TAG" in
+  ''|-*|*[!A-Za-z0-9._-]*)
+    echo "test-compat: refused tag (length ${#TAG}): must match ^[A-Za-z0-9._-]+\$ and not start with '-'" >&2
+    exit 2 ;;
+esac
 
 if [ -z "${MINICLOUD_TEST_DATABASE_URL:-}" ]; then
   echo "SKIP: test-compat $TAG: MINICLOUD_TEST_DATABASE_URL is unset"

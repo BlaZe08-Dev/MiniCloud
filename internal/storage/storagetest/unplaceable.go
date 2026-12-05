@@ -478,6 +478,20 @@ func RunWaitingSinceSitesConformance(t *testing.T, newHarness func(t *testing.T)
 				t.Fatalf("CommitAttempt: %v", err)
 			}
 		}},
+		{"DeclineRequeue", func(t *testing.T, u uCase, id string) {
+			att := placeDispatch(t, u.h, id, "w_1")
+			u.advance(t, time.Second, "w_1")
+			claimed := *u.job(t, id).WaitingSince // the claim moved it; the requeue must move it again
+			defer func() {
+				if after := u.job(t, id).WaitingSince; after == nil || !after.After(claimed) {
+					t.Errorf("the decline requeue did not move waiting_since past the claim's value: %v -> %v", claimed, after)
+				}
+			}()
+			if _, err := u.h.Repo.DeclineAttempt(ctx, id, att.ID, att.LeaseToken, "w_1", domain.DeclineMemory,
+				storage.DeclineParams{MaxDeclines: 5, Cooldown: declCooldown}); err != nil {
+				t.Fatalf("DeclineAttempt: %v", err)
+			}
+		}},
 		{"SweeperRetry", func(t *testing.T, u uCase, id string) {
 			placeDispatch(t, u.h, id, "w_1")
 			u.advance(t, 24*time.Hour, "w_1")

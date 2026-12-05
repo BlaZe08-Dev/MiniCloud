@@ -26,8 +26,19 @@ import (
 var _ storage.PlacementConfigurable = (*Repository)(nil)
 
 // SetPlacementSettings sets the placement inputs of SubmitJob and DispatchNextJob (storage
-// PlacementSettings). Called once at startup, before the repository is shared.
-func (r *Repository) SetPlacementSettings(s storage.PlacementSettings) { r.placement = s }
+// PlacementSettings). Safe to call while requests run.
+func (r *Repository) SetPlacementSettings(s storage.PlacementSettings) {
+	r.placementMu.Lock()
+	defer r.placementMu.Unlock()
+	r.placement = s
+}
+
+// placementSettings returns a copy of the settings under the read lock.
+func (r *Repository) placementSettings() storage.PlacementSettings {
+	r.placementMu.RLock()
+	defer r.placementMu.RUnlock()
+	return r.placement
+}
 
 // readRequirementsTx reads the requirement columns of a job. nil means none (rule 0).
 func readRequirementsTx(ctx context.Context, tx pgx.Tx, jobID string) (*domain.Requirements, error) {

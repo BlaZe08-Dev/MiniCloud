@@ -730,8 +730,11 @@ func (r *InMemoryRepository) CommitAttempt(ctx context.Context, jobID, attemptID
 		return nil, err
 	}
 	var resolution domain.FailureResolution
+	used := att.AttemptNo
 	if failed {
-		resolution = domain.ResolveFailure(job.State, class, att.AttemptNo, job.MaxAttempts)
+		// ADR-0023 Section 7.2: budget and backoff count used attempts (attempt_no minus declines).
+		used = domain.UsedAttempts(att.AttemptNo, r.declinedCountLocked(job.ID))
+		resolution = domain.ResolveFailure(job.State, class, used, job.MaxAttempts)
 		if resolution.Retry && backoff == nil {
 			return nil, fmt.Errorf("%w: a retryable failure needs a backoff function", domain.ErrInvalidRequest)
 		}
@@ -775,7 +778,7 @@ func (r *InMemoryRepository) CommitAttempt(ctx context.Context, jobID, attemptID
 		details["attempt_no"] = att.AttemptNo
 	}
 	if resolution.Retry {
-		delay := max(backoff(att.AttemptNo), 0)
+		delay := max(backoff(used), 0)
 		notBefore := now.Add(delay)
 		job.NotBefore = &notBefore
 		details["not_before"] = notBefore.UTC().Format(time.RFC3339Nano)
@@ -1082,6 +1085,11 @@ func (r *InMemoryRepository) sweepAttemptLocked(job *domain.Job, att *domain.Att
 		})
 	}
 
+	used := att.AttemptNo
+	if job.State == domain.StateRunning {
+		// ADR-0023 Section 7.2: budget and backoff count used attempts (attempt_no minus declines).
+		used = domain.UsedAttempts(att.AttemptNo, r.declinedCountLocked(job.ID))
+	}
 	switch {
 	case job.State.IsTerminal():
 		if job.State == domain.StateCancelled {
@@ -1106,8 +1114,8 @@ func (r *InMemoryRepository) sweepAttemptLocked(job *domain.Job, att *domain.Att
 			"reason":      "worker unresponsive",
 		})
 
-	case job.State == domain.StateRunning && att.AttemptNo < job.MaxAttempts:
-		delay := backoff(att.AttemptNo)
+	case job.State == domain.StateRunning && used < job.MaxAttempts:
+		delay := backoff(used)
 		if delay < 0 {
 			delay = 0
 		}
