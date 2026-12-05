@@ -748,39 +748,60 @@ func RunHoldableSQLMatchesDomainConformance(t *testing.T, newHarness func(t *tes
 				nodes = append(nodes, hn)
 				ids = append(ids, admNode(t, h, n+1, hn.os, hn.arch, hn.memMB, -1))
 			}
-			var present []domain.PlacementWorker
+			// Absent workers (heartbeat older than the worker timeout) are registered first and aged by
+			// moving the clock: PostgreSQL stamps last_heartbeat_at itself.
+			type spec struct {
+				id       string
+				node     *string
+				k        int
+				checks   bool
+				supports bool
+				status   domain.WorkerStatus
+				stale    bool
+			}
+			var specs []spec
 			for w := 0; w < rng.Intn(5); w++ {
-				id := fmt.Sprintf("w_%d", w)
-				checks := rng.Intn(3) > 0
-				var node *string
-				k := rng.Intn(len(ids) + 1)
-				if k < len(ids) {
-					node = &ids[k]
+				sp := spec{id: fmt.Sprintf("w_%d", w), checks: rng.Intn(3) > 0, supports: rng.Intn(4) > 0, status: domain.WorkerStatusHealthy, k: rng.Intn(len(ids) + 1)}
+				if sp.k < len(ids) {
+					sp.node = &ids[sp.k]
 				}
-				supports := rng.Intn(4) > 0
-				status, beat := domain.WorkerStatusHealthy, h.Now(t)
 				switch rng.Intn(6) {
 				case 0:
-					beat = beat.Add(-2 * AssignTestWorkerTimeout) // heartbeat too old: absent
+					sp.stale = true
 				case 1:
-					status = domain.WorkerStatusUnhealthy
+					sp.status = domain.WorkerStatusUnhealthy
 				}
-				err := h.Repo.UpsertWorker(context.Background(), &domain.Worker{ID: id, Version: "v", TotalSlots: 1, Status: status,
-					SupportedTasks: map[bool][]string{true: {placeTask}, false: {"other"}}[supports], LastHeartbeatAt: beat, NodeID: node, ChecksResources: checks})
+				specs = append(specs, sp)
+			}
+			upsert := func(sp spec) {
+				err := h.Repo.UpsertWorker(context.Background(), &domain.Worker{ID: sp.id, Version: "v", TotalSlots: 1, Status: sp.status,
+					SupportedTasks: map[bool][]string{true: {placeTask}, false: {"other"}}[sp.supports], LastHeartbeatAt: h.Now(t), NodeID: sp.node, ChecksResources: sp.checks})
 				if err != nil {
 					t.Fatalf("UpsertWorker: %v", err)
 				}
-				if !supports || status != domain.WorkerStatusHealthy || beat.Before(h.Now(t).Add(-AssignTestWorkerTimeout)) {
+			}
+			for _, sp := range specs {
+				if sp.stale {
+					upsert(sp)
+				}
+			}
+			h.Advance(t, 2*AssignTestWorkerTimeout)
+			var present []domain.PlacementWorker
+			for _, sp := range specs {
+				if !sp.stale {
+					upsert(sp)
+				}
+				if sp.stale || !sp.supports || sp.status != domain.WorkerStatusHealthy {
 					continue // not present for the type
 				}
-				pw := domain.PlacementWorker{WorkerID: id, ChecksResources: checks}
-				if node != nil {
-					hn := nodes[k]
+				pw := domain.PlacementWorker{WorkerID: sp.id, ChecksResources: sp.checks}
+				if sp.node != nil {
+					hn := nodes[sp.k]
 					hw := &domain.NodeHardware{OS: hn.os, Arch: hn.arch}
 					if hn.memMB > 0 {
 						hw.MemoryTotalBytes = i64(hn.memMB * domain.MiB)
 					}
-					pw.Node = &domain.NodeSnapshot{NodeID: *node, Hardware: hw}
+					pw.Node = &domain.NodeSnapshot{NodeID: *sp.node, Hardware: hw}
 				}
 				present = append(present, pw)
 			}
