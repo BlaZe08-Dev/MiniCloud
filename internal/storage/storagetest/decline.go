@@ -271,6 +271,7 @@ var DeclineCases = []DeclineCase{
 					}
 				}
 				att := placeDispatch(t, d.h, "job_1", "w_a1")
+				d.h.Advance(t, time.Second) // time must pass, or a wrong write of waiting_since would store the same instant
 				ws := d.job(t, "job_1").WaitingSince
 				j, err := d.decline(att, domain.DeclineProbeUnknown, max)
 				if err != nil {
@@ -338,6 +339,7 @@ var DeclineCases = []DeclineCase{
 		if _, err := d.h.Repo.CancelJob(context.Background(), "job_1"); err != nil {
 			t.Fatal(err)
 		}
+		d.h.Advance(t, time.Second) // time must pass, or a wrong write of waiting_since would store the same instant
 		ws := d.job(t, "job_1").WaitingSince
 		j, err := d.decline(att, domain.DeclineMemory, 5)
 		if err != nil || j.State != domain.StateCancelled {
@@ -365,6 +367,7 @@ var DeclineCases = []DeclineCase{
 		if _, err := d.h.Repo.CancelJob(context.Background(), "job_1"); err != nil {
 			t.Fatal(err)
 		}
+		d.h.Advance(t, time.Second) // time must pass, or a wrong write of waiting_since would store the same instant
 		ws := d.job(t, "job_1").WaitingSince
 		j, err := d.decline(att, domain.DeclineMemory, 1) // this decline reaches the cap
 		if err != nil || j.State != domain.StateCancelled {
