@@ -29,6 +29,10 @@ var (
 	// sweeper already marked LOST (ADR-0014).
 	ErrLeaseExpired = errors.New("attempt lease expired and was marked lost")
 
+	// ErrDeclineNotAllowed is returned for a decline of a job without memory_mb, or a memory decline by
+	// an attempt with no node_id (ADR-0023 Section 7.1); the API maps it to 409 DECLINE_NOT_ALLOWED.
+	ErrDeclineNotAllowed = errors.New("decline not allowed: the job has no memory demand or the attempt has no node")
+
 	// ErrNodeNotFound is returned when a node ID names no registered node: for telemetry, and for
 	// a worker registration whose node_id is unknown (ADR-0022 Sections 3.3 and 4.3).
 	ErrNodeNotFound = errors.New("node not found")
