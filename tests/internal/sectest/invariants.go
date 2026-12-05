@@ -37,8 +37,8 @@ func CheckInvariants(t testing.TB, r *Rig, jobIDs []string) {
 				running[a.WorkerID]++
 			}
 		}
-		if len(atts) > j.MaxAttempts {
-			t.Errorf("invariant: job %s has %d attempts, max_attempts %d", id, len(atts), j.MaxAttempts)
+		if used := usedAttempts(atts); used > j.MaxAttempts {
+			t.Errorf("invariant: job %s has %d used attempts, max_attempts %d", id, used, j.MaxAttempts)
 		}
 		if active > 1 {
 			t.Errorf("invariant: job %s has %d active attempts", id, active)
@@ -75,4 +75,15 @@ func CheckInvariants(t testing.TB, r *Rig, jobIDs []string) {
 			t.Errorf("invariant (database): %d jobs with more than one result row", n)
 		}
 	}
+}
+
+// usedAttempts is the attempts minus the DECLINED ones (ADR-0023 Section 7.2).
+func usedAttempts(atts []*domain.Attempt) int {
+	declined := 0
+	for _, a := range atts {
+		if a.State == domain.AttemptDeclined {
+			declined++
+		}
+	}
+	return domain.UsedAttempts(len(atts), declined)
 }
