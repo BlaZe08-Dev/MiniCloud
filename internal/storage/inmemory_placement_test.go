@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
@@ -21,6 +22,15 @@ func newInMemoryPlacementHarness(t *testing.T) storagetest.PlacementHarness {
 			t.Helper()
 			job := mustJob(t, repo, jobID)
 			job.State = state
+			if err := repo.UpdateJob(ctx, job); err != nil {
+				t.Fatalf("UpdateJob(%s): %v", jobID, err)
+			}
+		},
+		SetNotBefore: func(t *testing.T, jobID string, in time.Duration) {
+			t.Helper()
+			job := mustJob(t, repo, jobID)
+			nb := ah.Now(t).Add(in)
+			job.NotBefore = &nb
 			if err := repo.UpdateJob(ctx, job); err != nil {
 				t.Fatalf("UpdateJob(%s): %v", jobID, err)
 			}

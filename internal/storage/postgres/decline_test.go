@@ -76,3 +76,7 @@ func TestConformance_Decline_NotAllowedWritesNothing(t *testing.T) {
 }
 
 func TestConformance_Decline_EventDetailShapes(t *testing.T) { runDeclineCase(t, "EventDetailShapes") }
+
+func TestConformance_Decline_RequeueClearsNotBefore(t *testing.T) {
+	runDeclineCase(t, "RequeueClearsNotBefore")
+}

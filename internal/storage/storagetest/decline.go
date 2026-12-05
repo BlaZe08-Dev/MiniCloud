@@ -314,8 +314,11 @@ var DeclineCases = []DeclineCase{
 		}
 		d.h.Advance(t, time.Minute)
 		att2 := placeDispatch(t, d.h, "job_1", "w_a1")
+		// A claim clears not_before, so the column is forced: the requirement is that the requeue write
+		// clears whatever is there.
+		d.h.SetNotBefore(t, "job_1", time.Hour)
 		if g := d.job(t, "job_1"); g.NotBefore == nil {
-			t.Fatal("setup: the claim cleared not_before; the case needs it set at the decline")
+			t.Fatal("setup: not_before is not set")
 		}
 		j, err := d.decline(att2, domain.DeclineMemory, 5)
 		if err != nil {
