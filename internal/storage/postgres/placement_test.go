@@ -98,13 +98,21 @@ func TestPostgresWiring_NodeReserve_SurvivesCoordinatorRestart(t *testing.T) {
 	h := newPostgresPlacementHarness(t)
 	ctx := context.Background()
 	node := storagetest.NodeTestID(1)
+	total := int64(4096) * domain.MiB
 	if _, err := h.Repo.RegisterNode(ctx, domain.NodeRegistration{NodeID: node, DisplayName: "n", ContractVersion: domain.ContractVersion, AgentVersion: "v",
-		Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64"}}, storagetest.NodeTestPolicy, storagetest.NodeTestInterval); err != nil {
+		Hardware: domain.NodeHardware{OS: "linux", Arch: "amd64", MemoryTotalBytes: &total}}, storagetest.NodeTestPolicy, storagetest.NodeTestInterval); err != nil {
 		t.Fatalf("RegisterNode: %v", err)
+	}
+	// From V2-3c the pass admits (ADR-0023 Section 5.2): a memory total, fresh telemetry and
+	// checks_resources make the node admissible for the reservation below.
+	h.Advance(t, time.Second)
+	if err := h.Repo.RecordNodeTelemetry(ctx, node, domain.NodeTelemetryReport{ContractVersion: domain.ContractVersion, SessionID: storagetest.NodeTestID(98), Seq: 1,
+		NodeTelemetry: domain.NodeTelemetry{MemoryAvailableBytes: &total}}, storagetest.NodeTestInterval); err != nil {
+		t.Fatalf("RecordNodeTelemetry: %v", err)
 	}
 	mem := int64(512)
 	for _, id := range []string{"w_1", "w_2"} {
-		if err := h.Repo.UpsertWorker(ctx, &domain.Worker{ID: id, Version: "v", TotalSlots: 1, Status: domain.WorkerStatusHealthy, SupportedTasks: []string{"echo"}, NodeID: &node}); err != nil {
+		if err := h.Repo.UpsertWorker(ctx, &domain.Worker{ID: id, Version: "v", TotalSlots: 1, Status: domain.WorkerStatusHealthy, SupportedTasks: []string{"echo"}, NodeID: &node, ChecksResources: true}); err != nil {
 			t.Fatalf("UpsertWorker(%s): %v", id, err)
 		}
 	}
@@ -119,7 +127,9 @@ func TestPostgresWiring_NodeReserve_SurvivesCoordinatorRestart(t *testing.T) {
 		t.Fatalf("DispatchJob: %v", err)
 	}
 	storagetest.AssignPoll(t, h.AssignmentHarness, "w_2")
-	storagetest.AssignRunPass(t, h.AssignmentHarness)
+	if _, err := h.Repo.(*postgres.Repository).AssignQueuedJobs(ctx, storagetest.PlaceParams()); err != nil {
+		t.Fatalf("AssignQueuedJobs: %v", err)
+	}
 	before, err := h.Repo.NodeSnapshot(ctx, node)
 	if err != nil || before.ReservedMB() != 2*mem || before.ReservationsMB != mem {
 		t.Fatalf("before restart: snapshot %+v err %v, want 1024 reserved with 512 of reservations", before, err)

@@ -46,14 +46,84 @@ func placeReq(mb int64) *domain.Requirements {
 	return r
 }
 
-// placeNode registers node n (NodeTestID) with placeNodeMem and returns its ID.
+// placeNode registers node n (NodeTestID) with placeNodeMem and a fresh telemetry sample showing all
+// of it available, sets the repository's placement settings (placeSettings), and returns its ID. From
+// V2-3c every placement path admits (ADR-0023 Section 5.2), so the node must pass rules 1 to 5.
 func placeNode(t *testing.T, h PlacementHarness, n int) string {
 	t.Helper()
 	id := NodeTestID(n)
 	if _, err := h.Repo.RegisterNode(context.Background(), nodeRegistration(id, "n", placeNodeMem), NodeTestPolicy, NodeTestInterval); err != nil {
 		t.Fatalf("RegisterNode(%s): %v", id, err)
 	}
+	placeConfigure(t, h)
+	placeTelemetry(t, h, id, placeNodeMem)
 	return id
+}
+
+// placeSettings are the repository placement settings of these cases (SubmitJob, DispatchNextJob).
+var placeSettings = storage.PlacementSettings{Memory: placeHeadroom, Cooldown: time.Minute, WorkerTimeout: AssignTestWorkerTimeout, BatchLimit: AssignTestBatchLimit}
+
+func placeConfigure(t *testing.T, h PlacementHarness) {
+	t.Helper()
+	pc, ok := h.Repo.(storage.PlacementConfigurable)
+	if !ok {
+		t.Fatalf("%T does not implement storage.PlacementConfigurable", h.Repo)
+	}
+	pc.SetPlacementSettings(placeSettings)
+}
+
+// placeTelemetry records a fresh telemetry sample of node with avail bytes available, one second
+// after the clock (a sample must not be older than its node).
+func placeTelemetry(t *testing.T, h PlacementHarness, node string, avail int64) {
+	t.Helper()
+	h.Advance(t, time.Second)
+	if err := h.Repo.RecordNodeTelemetry(context.Background(), node, domain.NodeTelemetryReport{
+		ContractVersion: domain.ContractVersion, SessionID: NodeTestID(98), Seq: time.Now().UnixMicro(),
+		NodeTelemetry: domain.NodeTelemetry{MemoryAvailableBytes: i64(avail)},
+	}, NodeTestInterval); err != nil {
+		t.Fatalf("RecordNodeTelemetry(%s): %v", node, err)
+	}
+}
+
+// placeRefresh makes worker w present and admissible again after the clock moved: a heartbeat, a
+// poll and a fresh telemetry sample of its node (ADR-0023 rule 5 fails closed on stale telemetry).
+func placeRefresh(t *testing.T, h PlacementHarness, w string) {
+	t.Helper()
+	wk, err := h.Repo.GetWorker(context.Background(), w)
+	if err != nil {
+		t.Fatalf("GetWorker(%s): %v", w, err)
+	}
+	if wk.NodeID != nil {
+		placeTelemetry(t, h, *wk.NodeID, placeNodeMem)
+	}
+	if err := h.Repo.RecordHeartbeat(context.Background(), w, 1); err != nil {
+		t.Fatalf("RecordHeartbeat(%s): %v", w, err)
+	}
+	AssignPoll(t, h.AssignmentHarness, w)
+}
+
+// PlaceParams are AssignTestParams with the placement settings of these cases.
+func PlaceParams() storage.AssignParams {
+	p := AssignTestParams()
+	p.Memory, p.Cooldown = placeSettings.Memory, placeSettings.Cooldown
+	return p
+}
+
+// placeClaimOpts are AssignTestClaimOpts with the placement settings of these cases.
+func placeClaimOpts(ageArm bool) storage.ClaimOptions {
+	o := AssignTestClaimOpts(ageArm)
+	o.Memory, o.Cooldown, o.WorkerTimeout, o.BatchLimit = placeSettings.Memory, placeSettings.Cooldown, placeSettings.WorkerTimeout, placeSettings.BatchLimit
+	return o
+}
+
+// placePass runs one assignment pass with placeParams.
+func placePass(t *testing.T, h PlacementHarness) storage.AssignResult {
+	t.Helper()
+	res, err := h.assignRepo(t).AssignQueuedJobs(context.Background(), PlaceParams())
+	if err != nil {
+		t.Fatalf("AssignQueuedJobs: %v", err)
+	}
+	return res
 }
 
 // placeWorker registers (or re-registers) a HEALTHY one-slot worker on node (nil: legacy) and records
@@ -120,7 +190,7 @@ func placeDispatch(t *testing.T, h PlacementHarness, jobID, workerID string) *do
 
 func placeClaim(t *testing.T, h PlacementHarness, workerID string, ageArm bool) *storage.AssignedClaim {
 	t.Helper()
-	c, err := h.assignRepo(t).ClaimForPoll(context.Background(), workerID, AssignTestClaimOpts(ageArm))
+	c, err := h.assignRepo(t).ClaimForPoll(context.Background(), workerID, placeClaimOpts(ageArm))
 	if err != nil {
 		t.Fatalf("ClaimForPoll(%s): %v", workerID, err)
 	}
@@ -131,7 +201,7 @@ func placeClaim(t *testing.T, h PlacementHarness, workerID string, ageArm bool) 
 // wantNode (nil: none).
 func placeReserve(t *testing.T, h PlacementHarness, jobID, workerID string, wantNode *string) {
 	t.Helper()
-	AssignRunPass(t, h.AssignmentHarness)
+	placePass(t, h)
 	j := AssignJob(t, h.AssignmentHarness, jobID)
 	if j.AssignedWorkerID == nil || *j.AssignedWorkerID != workerID {
 		t.Fatalf("setup: %s reserved to %s, want %s", jobID, strOrNil(j.AssignedWorkerID), workerID)
@@ -172,8 +242,10 @@ func RunPlacementColumnsRoundTripConformance(t *testing.T, newHarness func(t *te
 		UnplaceableSince: &at, UnplaceableReason: &reason, UnplaceableDetail: strp("needs 2147483647 MiB"),
 		UnplaceableEpisodeAt: &at, WaitingSince: &at,
 	}
-	if err := h.Repo.SubmitJob(ctx, full); err != nil {
-		t.Fatalf("SubmitJob(j_full): %v", err)
+	// CreateJob, not SubmitJob: from V2-3c submit computes the unplaceable columns and waiting_since
+	// itself (ADR-0023 Section 6.1.4), so only CreateJob stores given values as they are.
+	if err := h.Repo.CreateJob(ctx, full); err != nil {
+		t.Fatalf("CreateJob(j_full): %v", err)
 	}
 	got := AssignJob(t, h.AssignmentHarness, "j_full")
 	r := got.Requirements
@@ -266,7 +338,7 @@ var placeClaimPaths = []placeClaimPath{
 		return a
 	}},
 	{"OwnArm", func(t *testing.T, h PlacementHarness, jobID, w string) *domain.Attempt {
-		AssignRunPass(t, h.AssignmentHarness)
+		placePass(t, h)
 		c := placeClaim(t, h, w, false)
 		if c.Policy != domain.DispatchPolicyRoundRobin || c.Job.ID != jobID {
 			t.Fatalf("own-arm claim: policy %q job %s", c.Policy, c.Job.ID)
@@ -283,7 +355,7 @@ var placeClaimPaths = []placeClaimPath{
 	}},
 	{"AgeArm", func(t *testing.T, h PlacementHarness, jobID, w string) *domain.Attempt {
 		h.Advance(t, AssignTestFallbackAge+time.Minute)
-		AssignPoll(t, h.AssignmentHarness, w)
+		placeRefresh(t, h, w)
 		c := placeClaim(t, h, w, true)
 		if c.FallbackReason != domain.FallbackReasonAge {
 			t.Fatalf("age-arm claim: reason %q", c.FallbackReason)
@@ -361,7 +433,7 @@ func RunPlacementAssignedNodeClearedEverySiteConformance(t *testing.T, newHarnes
 	}{
 		{"Lapse", func(t *testing.T, h PlacementHarness, _ string) {
 			h.Advance(t, AssignTestAcceptWindow+time.Second)
-			if res := AssignRunPass(t, h.AssignmentHarness); res.Lapsed != 1 {
+			if res := placePass(t, h); res.Lapsed != 1 {
 				t.Fatalf("pass lapsed %d reservations, want 1", res.Lapsed)
 			}
 		}},
@@ -371,7 +443,7 @@ func RunPlacementAssignedNodeClearedEverySiteConformance(t *testing.T, newHarnes
 					t.Fatalf("UpsertWorker(%s): %v", w, err)
 				}
 			}
-			if res := AssignRunPass(t, h.AssignmentHarness); res.Revoked != 1 {
+			if res := placePass(t, h); res.Revoked != 1 {
 				t.Fatalf("pass revoked %d reservations, want 1", res.Revoked)
 			}
 		}},
@@ -520,7 +592,7 @@ func RunNodeReserveLeaseExpiryConformance(t *testing.T, newHarness func(t *testi
 		placeReserve(t, h, "job_1", "w_1", &node)
 		h.Advance(t, AssignTestAcceptWindow)
 		expectReserved(t, h, "reservation expired, not yet revoked", node, 0, 0)
-		AssignRunPass(t, h.AssignmentHarness)
+		placePass(t, h)
 		expectReserved(t, h, "after the pass", node, 0, 0)
 	})
 	t.Run("unhealthy_keeps", func(t *testing.T) {
@@ -563,7 +635,7 @@ func RunNodeReserveLiveReservationBlocksPlacementConformance(t *testing.T, newHa
 	placeWorker(t, h, "w_1", &node)
 	placeWorker(t, h, "w_2", &node)
 	placeSubmit(t, h, "job_1", placeReq(2048))
-	AssignRunPass(t, h.AssignmentHarness)
+	placePass(t, h)
 	seq := int64(0)
 	admit := func(step string, wantOK bool, wantRefusal domain.AdmissionRefusal) {
 		t.Helper()
@@ -585,7 +657,7 @@ func RunNodeReserveLiveReservationBlocksPlacementConformance(t *testing.T, newHa
 	}
 	admit("live reservation", false, domain.RefusalStatic)
 	h.Advance(t, AssignTestAcceptWindow)
-	AssignRunPass(t, h.AssignmentHarness) // the polls are older than the accept window: nothing is reserved again
+	placePass(t, h) // the polls are older than the accept window: nothing is reserved again
 	if j := AssignJob(t, h.AssignmentHarness, "job_1"); j.AssignedWorkerID != nil {
 		t.Fatalf("setup: job_1 reserved again to %s", *j.AssignedWorkerID)
 	}
@@ -643,7 +715,7 @@ func RunNodeSnapshotRecentWindowConformance(t *testing.T, newHarness func(t *tes
 	placeClaim(t, h, "w_old", false)
 	h.Advance(t, 3*NodeTestInterval)
 	h.SetLapses(t, "job_new", AssignTestMaxLapses)
-	AssignPoll(t, h.AssignmentHarness, "w_new")
+	placeRefresh(t, h, "w_new")
 	placeClaim(t, h, "w_new", false)
 	h.Advance(t, NodeTestInterval/2)
 	if err := h.Repo.RecordNodeTelemetry(ctx, node, domain.NodeTelemetryReport{
