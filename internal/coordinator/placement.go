@@ -132,6 +132,10 @@ func (s *Service) assignmentLocked(ctx context.Context, job *domain.Job, attempt
 		return nil, errors.New("claimed attempt of a memory job has no node")
 	}
 	node, err := s.repo.GetNode(ctx, *attempt.NodeID)
+	if errors.Is(err, domain.ErrNodeNotFound) {
+		// Not wrapped: a worker polling must not see 404 NODE_NOT_FOUND for a node it never named.
+		return nil, errors.New("node of claimed attempt no longer exists")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read node of claimed attempt: %w", err)
 	}
