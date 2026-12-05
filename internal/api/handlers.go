@@ -145,6 +145,8 @@ func mapDomainErrorToHTTP(err error) (status int, code string, msg string) {
 		return http.StatusConflict, "STALE_ATTEMPT_REJECTED", err.Error()
 	case errors.Is(err, domain.ErrJobAlreadyTerminal):
 		return http.StatusConflict, "JOB_ALREADY_TERMINAL", err.Error()
+	case errors.Is(err, domain.ErrDeclineNotAllowed):
+		return http.StatusConflict, "DECLINE_NOT_ALLOWED", domain.ErrDeclineNotAllowed.Error()
 	case errors.Is(err, domain.ErrUnknownTaskType):
 		return http.StatusBadRequest, "UNKNOWN_TASK_TYPE", err.Error()
 	case errors.Is(err, domain.ErrPayloadTooLarge):
@@ -207,6 +209,30 @@ type SubmitJobRequest struct {
 	Payload        json.RawMessage `json:"payload"`
 	TimeoutSeconds *int            `json:"timeout_seconds"`
 	MaxAttempts    *int            `json:"max_attempts"`
+	// Requirements is decoded again by decodeRequirements (ADR-0023 Section 4.1, OV-11): unknown members
+	// are rejected inside it, while the top level keeps ignoring them (OD-27).
+	Requirements json.RawMessage `json:"requirements"`
+}
+
+// decodeRequirements decodes the raw requirements member in two passes. The first is tolerant of
+// unknown members and fails on a wrong type, a duplicate name or invalid UTF-8 (MALFORMED_JSON); the
+// second rejects an unknown member, the only error left (INVALID_REQUEST, so a typo such as
+// "memroy_mb" is not silently dropped). Absent, null and {} mean no requirement. Range and os/arch
+// checks are Requirements.Validate, run by the service.
+func decodeRequirements(raw json.RawMessage) (req *domain.Requirements, malformed bool, unknown bool) {
+	if t := strings.TrimSpace(string(raw)); t == "" || t == "null" {
+		return nil, false, false
+	}
+	opts := []jsonv2.Options{json.DefaultOptionsV1(), jsontext.AllowDuplicateNames(false), jsontext.AllowInvalidUTF8(false)}
+	var r domain.Requirements
+	if err := jsonv2.Unmarshal(raw, &r, opts...); err != nil {
+		return nil, true, false
+	}
+	var strict domain.Requirements
+	if err := jsonv2.Unmarshal(raw, &strict, append(opts, jsonv2.RejectUnknownMembers(true))...); err != nil {
+		return nil, false, true
+	}
+	return &r, false, false
 }
 
 func (h *Handler) HandleSubmitJob(w http.ResponseWriter, r *http.Request) {
@@ -241,14 +267,24 @@ func (h *Handler) HandleSubmitJob(w http.ResponseWriter, r *http.Request) {
 		timeoutSec = *req.TimeoutSeconds
 	}
 
-	job, err := h.coord.SubmitJob(r.Context(), req.TaskType, req.Payload, timeoutSec, maxAttempts)
+	requirements, malformed, unknown := decodeRequirements(req.Requirements)
+	if malformed {
+		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
+		return
+	}
+	if unknown {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "requirements has an unknown member; known members are memory_mb, os and arch")
+		return
+	}
+
+	job, err := h.coord.SubmitJobWithRequirements(r.Context(), req.TaskType, req.Payload, timeoutSec, maxAttempts, requirements)
 	if err != nil {
 		status, code, msg := mapDomainErrorToHTTP(err)
 		writeError(w, status, code, msg)
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, job)
+	writeJSON(w, http.StatusCreated, h.jobView(job))
 }
 
 func (h *Handler) HandleGetJob(w http.ResponseWriter, r *http.Request) {
@@ -265,7 +301,7 @@ func (h *Handler) HandleGetJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, job)
+	writeJSON(w, http.StatusOK, h.jobView(job))
 }
 
 func (h *Handler) HandleListAttempts(w http.ResponseWriter, r *http.Request) {
@@ -601,6 +637,59 @@ func (h *Handler) HandleRenewLease(w http.ResponseWriter, r *http.Request) {
 		"lease_expires_at": renewal.LeaseExpiresAt.UTC(),
 		"cancel_requested": renewal.CancelRequested,
 	})
+}
+
+// DeclineRequest defines the JSON schema for POST /v1/jobs/{id}/attempts/{attempt_id}/decline
+// (ADR-0023 Section 7.1).
+type DeclineRequest struct {
+	LeaseToken string `json:"lease_token"`
+	WorkerID   string `json:"worker_id"`
+	Reason     string `json:"reason"`
+}
+
+// HandleDecline hands a claimed attempt back before the worker runs it. Identifier checks, the strict
+// body decode and the body limit match the result endpoint; the reason is checked here, before the
+// repository. All other rejections (409 order JOB_ALREADY_TERMINAL, LEASE_EXPIRED,
+// STALE_ATTEMPT_REJECTED, DECLINE_NOT_ALLOWED; 403 WORKER_MISMATCH) come from the repository through
+// mapDomainErrorToHTTP. 200 returns the job view after the decline.
+func (h *Handler) HandleDecline(w http.ResponseWriter, r *http.Request) {
+	jobID := r.PathValue("id")
+	attemptID := r.PathValue("attempt_id")
+	if !isValidIdentifier(jobID) {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid job id")
+		return
+	}
+	if !isValidIdentifier(attemptID) {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid attempt id")
+		return
+	}
+
+	var req DeclineRequest
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
+		return
+	}
+	if !isValidIdentifier(req.WorkerID) {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid worker id")
+		return
+	}
+	if strings.ContainsRune(req.Reason, 0) || strings.ContainsRune(req.LeaseToken, 0) {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "reason and lease_token must not contain NUL bytes")
+		return
+	}
+	reason := domain.DeclineReason(req.Reason)
+	if !reason.Valid() {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "reason must be memory or probe_unknown")
+		return
+	}
+
+	job, err := h.coord.DeclineAttempt(r.Context(), jobID, attemptID, req.LeaseToken, req.WorkerID, reason)
+	if err != nil {
+		status, code, msg := mapDomainErrorToHTTP(err)
+		writeError(w, status, code, msg)
+		return
+	}
+	writeJSON(w, http.StatusOK, h.jobView(job))
 }
 
 func (h *Handler) HandleHealthz(w http.ResponseWriter, r *http.Request) {

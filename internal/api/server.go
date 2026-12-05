@@ -93,6 +93,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /v1/workers/{id}/poll", s.handler.HandlePollWork)
 	s.mux.HandleFunc("POST /v1/jobs/{id}/attempts/{attempt_id}/result", s.handler.HandleReportResult)
 	s.mux.HandleFunc("POST /v1/jobs/{id}/attempts/{attempt_id}/renew", s.handler.HandleRenewLease)
+	s.mux.HandleFunc("POST /v1/jobs/{id}/attempts/{attempt_id}/decline", s.handler.HandleDecline)
 
 	// Node routes (ADR-0022 Section 4.4): registered only when local-only; otherwise the router's
 	// normal 404 for an unknown route applies.
