@@ -122,6 +122,16 @@ func (d dCase) expectWritesNothing(t *testing.T, step, jobID string, attemptIDs 
 	_ = ctx
 }
 
+// sameWaiting fails when the job's waiting_since differs from before: only a requeue sets it
+// (F-V2-3d1-audit-2).
+func (d dCase) sameWaiting(t *testing.T, step, id string, before *time.Time) {
+	t.Helper()
+	got := d.job(t, id).WaitingSince
+	if (before == nil) != (got == nil) || (before != nil && !before.Equal(*got)) {
+		t.Fatalf("%s: waiting_since changed from %v to %v; only a requeue sets it", step, before, got)
+	}
+}
+
 func expectErr(t *testing.T, step string, got, want error) {
 	t.Helper()
 	if !errors.Is(got, want) {
@@ -260,7 +270,13 @@ var DeclineCases = []DeclineCase{
 						t.Fatalf("decline %d of cap %d: state %s, want QUEUED", i, max, j.State)
 					}
 				}
-				att, j := d.mustDecline(t, "job_1", "w_a1", domain.DeclineProbeUnknown, max)
+				att := placeDispatch(t, d.h, "job_1", "w_a1")
+				ws := d.job(t, "job_1").WaitingSince
+				j, err := d.decline(att, domain.DeclineProbeUnknown, max)
+				if err != nil {
+					t.Fatal(err)
+				}
+				d.sameWaiting(t, "cap decline", "job_1", ws)
 				if j.State != domain.StateFailed {
 					t.Fatalf("decline %d of cap %d: state %s, want FAILED", max, max, j.State)
 				}
@@ -289,10 +305,12 @@ var DeclineCases = []DeclineCase{
 		if _, err := d.h.Repo.CancelJob(context.Background(), "job_1"); err != nil {
 			t.Fatal(err)
 		}
+		ws := d.job(t, "job_1").WaitingSince
 		j, err := d.decline(att, domain.DeclineMemory, 5)
 		if err != nil || j.State != domain.StateCancelled {
 			t.Fatalf("decline of a CANCEL_REQUESTED job: %v, %v", j, err)
 		}
+		d.sameWaiting(t, "cancel decline", "job_1", ws)
 		ev := d.lastEvents(t, "job_1", 2)
 		if ev[0].EventType != domain.JobEventDeclined || ev[1].EventType != domain.JobEventCancelled {
 			t.Fatalf("events %s, %s", ev[0].EventType, ev[1].EventType)
@@ -314,10 +332,12 @@ var DeclineCases = []DeclineCase{
 		if _, err := d.h.Repo.CancelJob(context.Background(), "job_1"); err != nil {
 			t.Fatal(err)
 		}
+		ws := d.job(t, "job_1").WaitingSince
 		j, err := d.decline(att, domain.DeclineMemory, 1) // this decline reaches the cap
 		if err != nil || j.State != domain.StateCancelled {
 			t.Fatalf("cap reached on a CANCEL_REQUESTED job: %v, %v; want CANCELLED", j, err)
 		}
+		d.sameWaiting(t, "cancel decline at the cap", "job_1", ws)
 		for _, e := range d.events(t, "job_1") {
 			if e == domain.JobEventFailed {
 				t.Fatal("the cap wrote JOB_FAILED on a job whose cancel was requested")
