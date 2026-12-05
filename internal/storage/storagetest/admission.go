@@ -758,12 +758,19 @@ func RunHoldableSQLMatchesDomainConformance(t *testing.T, newHarness func(t *tes
 					node = &ids[k]
 				}
 				supports := rng.Intn(4) > 0
-				err := h.Repo.UpsertWorker(context.Background(), &domain.Worker{ID: id, Version: "v", TotalSlots: 1, Status: domain.WorkerStatusHealthy,
-					SupportedTasks: map[bool][]string{true: {placeTask}, false: {"other"}}[supports], LastHeartbeatAt: h.Now(t), NodeID: node, ChecksResources: checks})
+				status, beat := domain.WorkerStatusHealthy, h.Now(t)
+				switch rng.Intn(6) {
+				case 0:
+					beat = beat.Add(-2 * AssignTestWorkerTimeout) // heartbeat too old: absent
+				case 1:
+					status = domain.WorkerStatusUnhealthy
+				}
+				err := h.Repo.UpsertWorker(context.Background(), &domain.Worker{ID: id, Version: "v", TotalSlots: 1, Status: status,
+					SupportedTasks: map[bool][]string{true: {placeTask}, false: {"other"}}[supports], LastHeartbeatAt: beat, NodeID: node, ChecksResources: checks})
 				if err != nil {
 					t.Fatalf("UpsertWorker: %v", err)
 				}
-				if !supports {
+				if !supports || status != domain.WorkerStatusHealthy || beat.Before(h.Now(t).Add(-AssignTestWorkerTimeout)) {
 					continue // not present for the type
 				}
 				pw := domain.PlacementWorker{WorkerID: id, ChecksResources: checks}
@@ -841,6 +848,12 @@ func AdmissionSubmit(t *testing.T, h PlacementHarness, id string, mb int64) {
 		req = admReq(mb, "", "")
 	}
 	placeSubmit(t, h, id, req)
+}
+
+// AdmissionSubmitOS submits a job of the test task type that requires os.
+func AdmissionSubmitOS(t *testing.T, h PlacementHarness, id, os string) {
+	t.Helper()
+	placeSubmit(t, h, id, admReq(0, os, ""))
 }
 
 // AdmissionParams are the pass parameters for s.

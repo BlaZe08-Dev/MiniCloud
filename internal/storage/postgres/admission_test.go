@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/storagetest"
 )
@@ -175,10 +177,30 @@ func TestPostgresRepository_Pass_NodeLockTimeoutSkipsNodeWorkers(t *testing.T) {
 	storagetest.AdmissionSubmit(t, h, "job_1", 512)
 	ctx := context.Background()
 
+	_ = repo
+	tr := &postgres.StatementTracer{}
+	cfg := pool.Config().Copy()
+	cfg.ConnConfig.Tracer = tr
+	traced, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer traced.Close()
+	tracedRepo := postgres.NewRepository(traced, postgres.WithSweepLockTimeout(50*time.Millisecond))
+
 	holder := holdNode(t, pool, a)
 	defer func() { _ = holder.Rollback(ctx) }()
-	if _, err := repo.AssignQueuedJobs(ctx, storagetest.AdmissionParams(s)); err != nil {
+	if _, err := tracedRepo.AssignQueuedJobs(ctx, storagetest.AdmissionParams(s)); err != nil {
 		t.Fatalf("AssignQueuedJobs: %v", err)
+	}
+	nodeLocks := 0
+	for _, q := range tr.SQL() {
+		if strings.Contains(q, "FROM nodes WHERE id = $1 FOR NO KEY UPDATE") {
+			nodeLocks++
+		}
+	}
+	if nodeLocks != 2 { // node A once (times out), node B once
+		t.Fatalf("%d node lock statements, want 2: the timed-out node's other worker must not be tried", nodeLocks)
 	}
 	j, err := repo.GetJob(ctx, "job_1")
 	if err != nil {
@@ -250,5 +272,39 @@ func runNodeLockStress(t *testing.T, passes bool) {
 	close(errs)
 	for err := range errs {
 		t.Errorf("concurrent placement: %v", err)
+	}
+}
+
+// TestPostgresRepository_Unplaceable_LockedJobSkippedCancelWins (ADR-0023 Section 6.1.5 "Cancel
+// wins"): a job row held by a concurrent cancel is skipped by both steps (SKIP LOCKED, no wait), and
+// the cancel commits.
+func TestPostgresRepository_Unplaceable_LockedJobSkippedCancelWins(t *testing.T) {
+	h, pool, repo := newPostgresPlacementHarnessWith(t)
+	s := storagetest.AdmissionUse(t, h)
+	storagetest.AdmissionSubmitOS(t, h, "job_1", "windows") // no windows node: unplaceable
+	ctx := context.Background()
+	p := storage.UnplaceableParams{Memory: s.Memory, WorkerTimeout: time.Second, Timeout: time.Second, Limit: 10}
+	h.Advance(t, time.Minute)
+	if _, err := repo.MarkUnplaceable(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+
+	cancel, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cancel.Exec(ctx, `UPDATE jobs SET state = 'CANCELLED', updated_at = clock_timestamp() WHERE id = 'job_1'`); err != nil {
+		t.Fatal(err)
+	}
+	res, err := repo.FailUnplaceable(ctx, p)
+	if err != nil || res.Skipped != 1 || res.Failed != 0 {
+		t.Fatalf("deadline step with the row held: %+v %v, want Skipped 1", res, err)
+	}
+	if err := cancel.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	j, err := repo.GetJob(ctx, "job_1")
+	if err != nil || j.State != domain.StateCancelled {
+		t.Fatalf("job %v %v, want CANCELLED", j, err)
 	}
 }
