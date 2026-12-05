@@ -121,3 +121,66 @@ None. [Decided]
 - **Attacks tried:** Citation checker (`make test-docs`), full quality gate (`make gate`), and diff scope check (`git diff --stat origin/main`). [Decided: executed]
 - **Not tested:** `make test-db`, `make test-security`, and `make test-outage` (not re-run; no code, SQL, or test files were modified). [Decided]
 - **Findings:** None. [Decided]
+
+---
+
+## Fix round 1
+
+Date: 2026-12-05. Work tip before this report update: `67307ea`. [Decided]
+
+Note: the `[Decided: owner decision D1, reports/claude/V2-3b.md]` label shown in the earlier ADR-0023 diff above is the superseded one; `67307ea` replaces it as shown below. [Decided]
+
+### Changes (diffs from `aaf0238` to `67307ea`)
+
+1. **ADR-0023 Section 19 D1 decision labels (`docs/adr/0023-resource-aware-placement.md` lines 730–731):**
+
+```diff
+diff --git a/docs/adr/0023-resource-aware-placement.md b/docs/adr/0023-resource-aware-placement.md
+index 2cd0fd8..4b0b23e 100644
+--- a/docs/adr/0023-resource-aware-placement.md
++++ b/docs/adr/0023-resource-aware-placement.md
+@@ -727,7 +727,7 @@ Every owner value is answered (Section 16; OV-4 and OV-14a to OV-14e on 2026-12-
+ 
+ ## 19. Amendment 2026-12-05: rollback target and the own-arm node (V2-3b decisions D1 and 1)
+ 
+-- **Rollback target (D1) [Decided: owner decision D1, `reports/claude/V2-3b.md`]:** The rollback target is the latest release, not a fixed tag. The check is `make test-compat COMPAT_TAG=<tag>` (default: the latest release, `v1.3.0` on 2026-12-03). It builds `cmd/coordinator` and `cmd/migrate` at the tag in a throwaway worktree under `~/mc-mut-claude`. In a new schema of the builder's own test database, the old `migrate` brings the schema to the tag's version and this tree's `migrate` to 9. The old `migrate` is then run again and must apply nothing. The old coordinator must answer `GET /readyz` 200 and complete one submit-claim-commit. Skipped without `MINICLOUD_TEST_DATABASE_URL`; not part of `make test-db`. Executed in V2-3b for `v1.3.0` and `v1.2.0`: both pass.
+-- **Section 15.1 [Decided: owner decision D1, `reports/claude/V2-3b.md`]:** The row `make test-compat-v120` (planned target) is replaced by `make test-compat COMPAT_TAG=<tag>` (default the latest release), run for the latest release and for `v1.2.0` once per slice that changes the schema. Implemented in V2-3b.
++- **Rollback target (D1) [Decided: orchestrator decision D1 of the V2-3b task spec, not the owner's PV-01 decision D1; reports/claude/V2-3b.md]:** The rollback target is the latest release, not a fixed tag. The check is `make test-compat COMPAT_TAG=<tag>` (default: the latest release, `v1.3.0` on 2026-12-03). It builds `cmd/coordinator` and `cmd/migrate` at the tag in a throwaway worktree under `~/mc-mut-claude`. In a new schema of the builder's own test database, the old `migrate` brings the schema to the tag's version and this tree's `migrate` to 9. The old `migrate` is then run again and must apply nothing. The old coordinator must answer `GET /readyz` 200 and complete one submit-claim-commit. Skipped without `MINICLOUD_TEST_DATABASE_URL`; not part of `make test-db`. Executed in V2-3b for `v1.3.0` and `v1.2.0`: both pass.
++- **Section 15.1 [Decided: orchestrator decision D1 of the V2-3b task spec, not the owner's PV-01 decision D1; reports/claude/V2-3b.md]:** The row `make test-compat-v120` (planned target) is replaced by `make test-compat COMPAT_TAG=<tag>` (default the latest release), run for the latest release and for `v1.2.0` once per slice that changes the schema. Implemented in V2-3b.
+ - **Section 9.2 [Decided: V2-3b compat runs, `reports/claude/V2-3b.md`]:** The sentence "Starting the old binary on schema 9 is designed, not executed" is superseded by the result above. Section 9.2's text is unchanged.
+ - **The own-arm node [Decided: orchestrator decision, 2026-12-05]:** Until V2-3c, a claim snapshots the worker's current node. From V2-3c, an own-arm claim snapshots the reservation's node (Section 5.4), with the node-changed revoke. Section 5.4's text is unchanged.
+```
+
+2. **Removed stale V2-3c start clause (`docs/PROJECT_STATE.md` lines 9–10):**
+
+```diff
+diff --git a/docs/PROJECT_STATE.md b/docs/PROJECT_STATE.md
+index 67bd904..5f0c430 100644
+--- a/docs/PROJECT_STATE.md
++++ b/docs/PROJECT_STATE.md
+@@ -9,2 +9,2 @@
+-... and V2-3c (admission and unplaceable jobs) is owner-approved and not started (starts after DOC-SYNC-11 is merged).
+-- **Current implementation task:** none active; V2-3c (Claude, admission and unplaceable jobs) is owner-approved and not started (starts after DOC-SYNC-11 is merged). ...
++... and V2-3c (admission and unplaceable jobs) is owner-approved and not started.
++- **Current implementation task:** none active; V2-3c (Claude, admission and unplaceable jobs) is owner-approved and not started. ...
+```
+
+### Verification (fix round 1)
+
+- **`make test-docs`** (executed after fix1 edits):
+  ```
+  go test ./tests/docs
+  ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.796s
+  ```
+- **`make gate`** (executed after fix1 edits):
+  ```
+  ok:     go version go1.27.4
+  ok:     gofmt -l .
+  ok:     go vet ./...
+  ok:     go build ./...
+  ok:     make test-docs
+  ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+  ok:     DB COVERAGE OK: 307 database skips, each in exactly one target
+  PASS 639 SKIP 155 FAIL 0
+  GATE PASSED (155 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+  ```
