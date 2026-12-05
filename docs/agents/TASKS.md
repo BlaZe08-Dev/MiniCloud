@@ -15,8 +15,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | Next migration number | none | `000009_resource_placement.sql` merged with V2-3b (merge commit `2e5c21e`); next migration number is `000010` (`000008_node_telemetry_interval.sql` merged with NODE-HARDEN, merge commit `35a1439`) |
 | `go.mod` / `go.sum` | none | Released by GO-127 (merge commit 0510405): `go 1.27.4`, no `toolchain` line |
 | `internal/domain` | none | Released by V2-3a (merge commit 76083d2); V2-3b adds small fields only |
-| `internal/storage` | none | Released by V2-3b (merge commit `2e5c21e`) |
-| `internal/storage/storagetest` | none | Released by V2-3b (merge commit `2e5c21e`) |
+| `internal/storage` | V2-3c (Claude Code) | Held for ADR-0023 slice V2-3c (admission and unplaceable jobs); released by V2-3b (merge commit `2e5c21e`) |
+| `internal/storage/storagetest` | V2-3c (Claude Code) | Held for ADR-0023 slice V2-3c; released by V2-3b (merge commit `2e5c21e`) |
 | `docs/security/findings.md` | none | Released; numbers proposed in handoffs are provisional and `docs/security/findings.md` is the authority |
 
 ## Active
@@ -24,11 +24,18 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
+| V2-3c | ADR-0023 slice 3: admission and unplaceable jobs | Claude Code | Gemini | agent/claude/V2-3c | in review |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
 - Goal: verify `v1.3.0` tag (`459ff4f`) and published release assets, reproduce the tarball checksum, update `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, and two lines in `docs/adr/0023-resource-aware-placement.md`.
 - Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (release lines and badge only), `docs/roadmap.md` (release line), `docs/agents/TASKS.md`, `docs/adr/0023-resource-aware-placement.md` (two lines), `reports/gemini/REL-6.md`.
+
+### V2-3c — ADR-0023 slice 3: admission and unplaceable jobs
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3c`, based on `origin/main` at `07cecde`, rebased onto `5d2fda2`. Status: in review.
+- Goal: ADR-0023 Section 15 slice V2-3c: fix F-V2-3b-audit-1 (`test-compat` tag quoting); admission rules 0 to 6 in the pass, the own arm (node-changed revoke), the fallback arms and `fifo_pull` (bounded scan, node lock once per claim), the static `holdable` filter, the cool-down and AM-9; the unplaceable timer (submit marking, sweeper marking and deadline steps, `unplaceable` and `not_admitted` failures), `waiting_since` at every site, claims clearing the unplaceable columns; both repositories.
+- Out of scope: the decline endpoint and used-attempt budget (V2-3d1), the API and worker changes (V2-3d2), ADR and docs edits (amendment texts are in the report).
+- Owned files: `internal/storage/**`, `internal/domain/**` (small additions), `internal/coordinator/**`, `cmd/coordinator/**` (settings wiring), `tests/db-integration-tests.list`, `tests/security-tests.list`, `Makefile` (`test-compat` only), `scripts/test-compat.sh`, `docs/agents/TASKS.md`, `reports/claude/V2-3c.md`.
 
 ## Done
 
