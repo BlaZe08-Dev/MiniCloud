@@ -292,27 +292,11 @@ func (r *InMemoryRepository) NodeSnapshot(ctx context.Context, nodeID string) (*
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	n, ok := r.nodes[nodeID]
-	if !ok {
+	snap := r.nodeSnapshotLocked(nodeID, r.clock.Now())
+	if snap == nil {
 		return nil, domain.ErrNodeNotFound
 	}
-	now := r.clock.Now()
-	var active []domain.ActiveDemand
-	for _, a := range r.attempts {
-		if a.NodeID != nil && *a.NodeID == nodeID && a.DemandMemoryMB != nil &&
-			(a.State == domain.AttemptPending || a.State == domain.AttemptRunning) {
-			active = append(active, domain.ActiveDemand{MemoryMB: *a.DemandMemoryMB, StartedAt: a.StartedAt})
-		}
-	}
-	sort.Slice(active, func(i, j int) bool { return active[i].StartedAt.Before(active[j].StartedAt) })
-	var reservations int64
-	for _, j := range r.jobs {
-		if j.AssignedNodeID != nil && *j.AssignedNodeID == nodeID && j.AssignedWorkerID != nil &&
-			j.AssignmentExpiresAt != nil && j.AssignmentExpiresAt.After(now) {
-			reservations += j.Requirements.DemandMB()
-		}
-	}
-	return r.nodeViewLocked(n, nil, now).Snapshot(active, reservations), nil
+	return snap, nil
 }
 
 // placementNodeLocked is the node a reservation or claim of j by workerID records: the worker's

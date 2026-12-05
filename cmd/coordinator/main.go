@@ -70,6 +70,7 @@ func configureService(svc *coordinator.Service, cfg *config.CoordinatorConfig) e
 	if err := svc.SetNodeTelemetryInterval(cfg.NodeTelemetryInterval); err != nil {
 		return fmt.Errorf("node settings: %w", err)
 	}
+	svc.SetPlacementSettings(cfg.ResourceMemory, cfg.PlacementDeclineCooldown, cfg.PlacementUnplaceableTimeout)
 	slog.Info("dispatch policy configured",
 		"policy", svc.DispatchPolicy(),
 		"assignment_accept_window", settings.AcceptWindow.String(),

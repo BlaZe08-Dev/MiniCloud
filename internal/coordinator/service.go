@@ -107,6 +107,11 @@ type Service struct {
 	nodeHardwareLimit     domain.HardwareChangePolicy
 	nodeMaxCount          int
 	nodeTelemetryInterval time.Duration
+
+	// Placement settings (placement.go, ADR-0023 V2-3c). Guarded by s.mu.
+	placementMemory    domain.MemoryHeadroom
+	placementCooldown  time.Duration
+	unplaceableTimeout time.Duration
 }
 
 // NewService constructs a new Coordinator Service. Dispatch flows through repo.DispatchNextJob
@@ -117,7 +122,7 @@ func NewService(repo storage.Repository, sched scheduler.Scheduler, reg *executo
 	if workerTimeout <= 0 {
 		workerTimeout = 10 * time.Second
 	}
-	return &Service{
+	s := &Service{
 		repo:                  repo,
 		scheduler:             sched,
 		executorReg:           reg,
@@ -133,7 +138,11 @@ func NewService(repo storage.Repository, sched scheduler.Scheduler, reg *executo
 		nodeHardwareLimit:     domain.HardwareChangePolicy{MaxChanges: domain.DefaultHardwareMaxChanges, Window: domain.DefaultHardwareChangeWindow},
 		nodeMaxCount:          DefaultNodeMaxCount,
 		nodeTelemetryInterval: domain.DefaultTelemetryInterval,
+		placementCooldown:     domain.DefaultDeclineCooldown,
+		unplaceableTimeout:    domain.DefaultUnplaceableTimeout,
 	}
+	s.pushPlacementLocked()
+	return s
 }
 
 // NewPostgresService constructs a Coordinator Service for the PostgreSQL repository.

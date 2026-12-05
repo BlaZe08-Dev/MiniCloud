@@ -135,6 +135,7 @@ func (s *Service) SetAssignmentSettings(a AssignmentSettings) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.assignment = a
+	s.pushPlacementLocked() // the fifo_pull scan bound is the batch limit
 	return nil
 }
 
@@ -152,6 +153,8 @@ func (s *Service) assignParamsLocked(ctx context.Context) storage.AssignParams {
 		Grace:             grace,
 		GracePending:      pending,
 		GracePendingUntil: until,
+		Memory:            s.placementMemory,
+		Cooldown:          s.placementCooldown,
 	}
 }
 
@@ -176,6 +179,11 @@ func (s *Service) pollRoundRobinLocked(ctx context.Context, workerID string) (*W
 		MaxLapses:   s.assignment.MaxLapses,
 		FallbackAge: s.assignment.FallbackAge,
 		AgeArmOpen:  ageArm,
+		// ADR-0023 Section 3.6: admission, the holdable filter and the bounded scan B.
+		Memory:        s.placementMemory,
+		Cooldown:      s.placementCooldown,
+		WorkerTimeout: s.workerTimeout,
+		BatchLimit:    s.assignment.BatchLimit,
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrWorkerNoCapacity) {

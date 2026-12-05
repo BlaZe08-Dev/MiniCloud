@@ -296,24 +296,44 @@ func assignReserve(ctx context.Context, tx pgx.Tx, p storage.AssignParams, res *
 		}
 
 		// The per-type candidate read: at most BatchLimit, FIFO, SKIP LOCKED (D14). A job at the
-		// lapse limit has left round-robin (implementation note 1).
+		// lapse limit has left round-robin (implementation note 1). A job with requirements is a
+		// candidate only if holdable(j) (ADR-0023 Section 3.5, option B'; the static filter, Section
+		// 6.1.1): some present worker of the type has a node whose current hardware row could hold it
+		// with nothing reserved.
 		candRows, err := tx.Query(ctx, `
-			SELECT id FROM jobs
-			WHERE task_type = $1 AND assigned_worker_id IS NULL AND assignment_lapses < $2 AND (state = 'QUEUED' OR (state = 'RETRYING' AND (not_before IS NULL OR not_before <= clock_timestamp())))
-			ORDER BY created_at ASC, id ASC
+			SELECT j.id, j.req_memory_mb::bigint, j.req_os, j.req_arch FROM jobs j
+			WHERE j.task_type = $1 AND j.assigned_worker_id IS NULL AND j.assignment_lapses < $2 AND (j.state = 'QUEUED' OR (j.state = 'RETRYING' AND (j.not_before IS NULL OR j.not_before <= clock_timestamp())))
+			  AND ((j.req_memory_mb IS NULL AND j.req_os IS NULL AND j.req_arch IS NULL) OR EXISTS (
+				SELECT 1 FROM workers hw
+				CROSS JOIN LATERAL (SELECT nh.os, nh.arch, nh.memory_total_bytes FROM node_hardware nh
+				                    WHERE nh.node_id = hw.node_id ORDER BY nh.version DESC LIMIT 1) hh
+				WHERE hw.status = 'HEALTHY'
+				  AND hw.last_heartbeat_at > clock_timestamp() - make_interval(secs => $4::double precision)
+				  AND j.task_type = ANY(hw.supported_tasks)
+				  AND (j.req_os IS NULL OR hh.os = j.req_os)
+				  AND (j.req_arch IS NULL OR hh.arch = j.req_arch)
+				  AND (j.req_memory_mb IS NULL OR ($5::boolean AND hw.checks_resources AND hh.memory_total_bytes IS NOT NULL
+				       AND j.req_memory_mb::bigint <= hh.memory_total_bytes / 1048576
+				           - ceil(GREATEST($6::bigint * 1048576, ceil(hh.memory_total_bytes * $7::bigint / 100.0)) / 1048576.0)::bigint))))
+			ORDER BY j.created_at ASC, j.id ASC
 			LIMIT $3
-			FOR UPDATE SKIP LOCKED;`, ty, p.MaxLapses, p.BatchLimit)
+			FOR UPDATE OF j SKIP LOCKED;`, ty, p.MaxLapses, p.BatchLimit,
+			p.WorkerTimeout.Seconds(), p.Memory.Configured, p.Memory.MinFreeReserveMB, p.Memory.ReservePercent)
 		if err != nil {
 			return nil, mapPgError(err)
 		}
-		var candidates []string
+		var candidates []passCandidate
 		for candRows.Next() {
-			var id string
-			if err := candRows.Scan(&id); err != nil {
+			var c passCandidate
+			var place jobPlacementScan
+			if err := candRows.Scan(&c.id, &place.memoryMB, &place.os, &place.arch); err != nil {
 				candRows.Close()
 				return nil, mapPgError(err)
 			}
-			candidates = append(candidates, id)
+			var j domain.Job
+			place.apply(&j)
+			c.req = j.Requirements
+			candidates = append(candidates, c)
 		}
 		candRows.Close()
 		if err := candRows.Err(); err != nil {
@@ -321,21 +341,28 @@ func assignReserve(ctx context.Context, tx pgx.Tx, p storage.AssignParams, res *
 		}
 		res.CandidatesRead[ty] = len(candidates)
 
-		for _, jobID := range candidates {
-			selected, eligible, ok, err := assignChooseWorker(ctx, tx, ty, cursor, p, skipped)
+		for _, cand := range candidates {
+			jobID := cand.id
+			selected, eligible, outcome, err := assignChooseWorker(ctx, tx, ty, cursor, p, skipped, cand)
 			if err != nil {
 				return nil, err
 			}
-			if !ok {
-				// E(t) is empty: the rest of this type's batch waits for the next pass (Section 2.5).
+			if outcome == chooseNoWorkerForType {
+				// E(t) is empty: the rest of this type's batch waits for the next pass (Section 2.5;
+				// ADR-0023 Section 3.5 keeps the early exit).
 				break
+			}
+			if outcome == chooseNoWorkerForJob {
+				// E(t, j) is empty: this job is skipped, the next one may pass (ADR-0023 AM-2).
+				continue
 			}
 			var expires time.Time
 			if err := tx.QueryRow(ctx, `
 				UPDATE jobs j
 				SET assigned_worker_id = $2, assigned_at = c.n,
 				    assignment_expires_at = c.n + make_interval(secs => $3::double precision),
-				    assigned_node_id = CASE WHEN (j.req_memory_mb IS NOT NULL OR j.req_os IS NOT NULL OR j.req_arch IS NOT NULL) THEN (SELECT w.node_id FROM workers w WHERE w.id = $2) END
+				    assigned_node_id = CASE WHEN (j.req_memory_mb IS NOT NULL OR j.req_os IS NOT NULL OR j.req_arch IS NOT NULL) THEN (SELECT w.node_id FROM workers w WHERE w.id = $2) END,
+				    waiting_since = CASE WHEN (j.req_memory_mb IS NOT NULL OR j.req_os IS NOT NULL OR j.req_arch IS NOT NULL) THEN c.n ELSE j.waiting_since END
 				FROM (SELECT clock_timestamp() AS n) c
 				WHERE j.id = $1
 				RETURNING j.assignment_expires_at;`, jobID, selected, p.AcceptWindow.Seconds()).Scan(&expires); err != nil {
@@ -366,13 +393,29 @@ func assignReserve(ctx context.Context, tx pgx.Tx, p storage.AssignParams, res *
 	return changed, nil
 }
 
+// passCandidate is one job of the pass's candidate read, with its requirements (nil: none).
+type passCandidate struct {
+	id  string
+	req *domain.Requirements
+}
+
+type chooseOutcome int
+
+const (
+	chooseSelected        chooseOutcome = iota
+	chooseNoWorkerForType               // E(t) is empty: stop reading the type (early exit)
+	chooseNoWorkerForJob                // E(t) is not, but E(t, j) is: skip the job
+)
+
 // assignChooseWorker makes one round-robin decision for task type ty (ADR-0017 Sections 2.3 and
-// 2.4). It reads the eligible set (a snapshot), selects the successor of the cursor, then takes
-// that worker's row FOR UPDATE under lock_timeout and re-runs the eligibility check under the
-// lock. A worker whose lock times out is skipped for the rest of the pass; a worker that fails
-// the re-check is dropped from this decision. Either way the decision moves to the next
-// successor. It returns the eligible set of the successful decision, sorted by ID in byte order,
-// for the event payload.
+// 2.4). It reads the eligible set E(t) (a snapshot); for a job with requirements it filters it to
+// E(t, j) with the admission rules (ADR-0023 Sections 5.2 and 6, AM-1); it selects the successor of
+// the cursor, then locks (the node for a demand job, then the worker) and re-runs eligibility and
+// admission under the locks. A worker whose lock times out is skipped for the rest of the pass (on a
+// node lock timeout, every worker of that node); a worker that fails a re-check or admission is
+// dropped from this decision only. Either way the decision moves to the next successor. It returns
+// the eligible set of the successful decision, sorted by ID in byte order, for the event payload.
+// A job without requirements sees E(t, j) = E(t) and the decision of ADR-0017 unchanged (rule 0).
 //
 // Eligibility (Section 2.2), with $1 the task type, $2 the worker timeout and $3 the accept window
 // in seconds and $4 domain.MaxReservationsPerWorker: HEALTHY, supports the type, fresh heartbeat,
@@ -384,9 +427,9 @@ func assignReserve(ctx context.Context, tx pgx.Tx, p storage.AssignParams, res *
 // Inside the pass transaction the reservation count also sees this pass's own reservations, so
 // each reservation made earlier in the pass counts against the worker's slots. The snapshot read
 // and the re-check under the lock use the same predicate.
-func assignChooseWorker(ctx context.Context, tx pgx.Tx, ty, cursor string, p storage.AssignParams, skipped map[string]bool) (string, []string, bool, error) {
+func assignChooseWorker(ctx context.Context, tx pgx.Tx, ty, cursor string, p storage.AssignParams, skipped map[string]bool, cand passCandidate) (string, []string, chooseOutcome, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT w.id FROM workers w
+		SELECT w.id, w.node_id, w.checks_resources FROM workers w
 		WHERE
 			w.status = 'HEALTHY'
 			AND $1::text = ANY(w.supported_tasks)
@@ -400,24 +443,51 @@ func assignChooseWorker(ctx context.Context, tx pgx.Tx, ty, cursor string, p sto
 			AND (SELECT COUNT(*) FROM jobs rj WHERE rj.assigned_worker_id = w.id AND rj.assignment_expires_at > clock_timestamp()) < $4;`,
 		ty, p.WorkerTimeout.Seconds(), p.AcceptWindow.Seconds(), domain.MaxReservationsPerWorker)
 	if err != nil {
-		return "", nil, false, mapPgError(err)
+		return "", nil, 0, mapPgError(err)
+	}
+	type placement struct {
+		node   *string
+		checks bool
 	}
 	var eligible []string
+	workers := map[string]placement{}
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var pl placement
+		if err := rows.Scan(&id, &pl.node, &pl.checks); err != nil {
 			rows.Close()
-			return "", nil, false, mapPgError(err)
+			return "", nil, 0, mapPgError(err)
 		}
 		if !skipped[id] {
 			eligible = append(eligible, id)
+			workers[id] = pl
 		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return "", nil, false, mapPgError(err)
+		return "", nil, 0, mapPgError(err)
 	}
 	sort.Strings(eligible)
+	if len(eligible) == 0 {
+		return "", nil, chooseNoWorkerForType, nil
+	}
+	notFound := chooseNoWorkerForType // zero requirements: a decision with no worker left stops the type, as before
+	if !cand.req.IsEmpty() {
+		notFound = chooseNoWorkerForJob
+		// E(t, j): the admission rules on the snapshot. A refusal drops the worker from this job only.
+		var admitted []string
+		for _, id := range eligible {
+			pl := workers[id]
+			ok, err := admitTx(ctx, tx, cand.id, cand.req, id, pl.node, pl.checks, p.Memory, p.Cooldown)
+			if err != nil {
+				return "", nil, 0, err
+			}
+			if ok {
+				admitted = append(admitted, id)
+			}
+		}
+		eligible = admitted
+	}
 
 	remaining := append([]string(nil), eligible...)
 	for len(remaining) > 0 {
@@ -425,20 +495,52 @@ func assignChooseWorker(ctx context.Context, tx pgx.Tx, ty, cursor string, p sto
 		if !ok {
 			break
 		}
-		lockedOK, err := assignLockAndRecheck(ctx, tx, next, ty, p)
+		outcome, err := assignLockAndRecheck(ctx, tx, next, ty, p, cand, workers[next].node)
 		if err != nil {
-			return "", nil, false, err
+			return "", nil, 0, err
 		}
-		if lockedOK == recheckEligible {
-			return next, eligible, true, nil
+		if outcome == recheckEligible {
+			return next, eligible, chooseSelected, nil
 		}
-		if lockedOK == recheckLockTimeout {
+		drop := []string{next}
+		switch outcome {
+		case recheckLockTimeout:
 			skipped[next] = true
+		case recheckNodeLockTimeout:
+			// Every worker of that node is skipped for the rest of the pass.
+			ids, err := workersOnNodeTx(ctx, tx, *workers[next].node)
+			if err != nil {
+				return "", nil, 0, err
+			}
+			for _, id := range ids {
+				skipped[id] = true
+			}
+			drop = append(drop, ids...)
 		}
-		remaining = removeString(remaining, next)
-		eligible = removeString(eligible, next)
+		for _, id := range drop {
+			remaining = removeString(remaining, id)
+			eligible = removeString(eligible, id)
+		}
 	}
-	return "", nil, false, nil
+	return "", nil, notFound, nil
+}
+
+// workersOnNodeTx lists the workers whose node is nodeID.
+func workersOnNodeTx(ctx context.Context, tx pgx.Tx, nodeID string) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT id FROM workers WHERE node_id = $1;`, nodeID)
+	if err != nil {
+		return nil, mapPgError(err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, mapPgError(err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, mapPgError(rows.Err())
 }
 
 type recheckOutcome int
@@ -447,18 +549,39 @@ const (
 	recheckEligible recheckOutcome = iota
 	recheckIneligible
 	recheckLockTimeout
+	recheckNodeLockTimeout
 )
 
-// assignLockAndRecheck takes the worker row lock inside a savepoint, so a lock timeout rolls back
-// only that statement and the pass transaction stays usable. Under the lock it re-reads the
-// eligibility, including a fresh read of the worker's attempts (Section 4.3).
-func assignLockAndRecheck(ctx context.Context, tx pgx.Tx, workerID, ty string, p storage.AssignParams) (recheckOutcome, error) {
+// assignLockAndRecheck takes the locks of one decision inside a savepoint, so a lock timeout rolls
+// back only that savepoint and the pass transaction stays usable. For a job with memory demand it
+// first locks the worker's node (nodes FOR NO KEY UPDATE, ADR-0023 Section 5.4), then the worker
+// row, and re-reads workers.node_id: a worker that moved to another node since the snapshot is
+// dropped from this decision, and the savepoint rollback releases both locks. Under the locks it
+// re-reads the eligibility, including a fresh read of the worker's attempts (ADR-0017 Section 4.3),
+// and, for a job with requirements, re-runs rules 1 to 6 (ADR-0023 Section 5.4).
+func assignLockAndRecheck(ctx context.Context, tx pgx.Tx, workerID, ty string, p storage.AssignParams, cand passCandidate, node *string) (recheckOutcome, error) {
 	sp, err := tx.Begin(ctx)
 	if err != nil {
 		return 0, mapPgError(err)
 	}
+	if cand.req.DemandMB() > 0 && node != nil {
+		var id string
+		err := sp.QueryRow(ctx, `SELECT id FROM nodes WHERE id = $1 FOR NO KEY UPDATE;`, *node).Scan(&id)
+		if err != nil {
+			_ = sp.Rollback(ctx)
+			if isLockNotAvailable(err) {
+				return recheckNodeLockTimeout, nil
+			}
+			if errors.Is(err, pgx.ErrNoRows) {
+				return recheckIneligible, nil
+			}
+			return 0, mapPgError(err)
+		}
+	}
 	var id string
-	err = sp.QueryRow(ctx, `SELECT id FROM workers WHERE id = $1 FOR UPDATE;`, workerID).Scan(&id)
+	var lockedNode *string
+	var checks bool
+	err = sp.QueryRow(ctx, `SELECT id, node_id, checks_resources FROM workers WHERE id = $1 FOR UPDATE;`, workerID).Scan(&id, &lockedNode, &checks)
 	if err != nil {
 		_ = sp.Rollback(ctx)
 		if isLockNotAvailable(err) {
@@ -468,6 +591,13 @@ func assignLockAndRecheck(ctx context.Context, tx pgx.Tx, workerID, ty string, p
 			return recheckIneligible, nil
 		}
 		return 0, mapPgError(err)
+	}
+	if !cand.req.IsEmpty() && !sameNode(node, lockedNode) {
+		// Re-registered to another node since the snapshot: release both locks, drop for this decision.
+		if err := sp.Rollback(ctx); err != nil {
+			return 0, mapPgError(err)
+		}
+		return recheckIneligible, nil
 	}
 	if err := sp.Commit(ctx); err != nil {
 		return 0, mapPgError(err)
@@ -493,6 +623,9 @@ func assignLockAndRecheck(ctx context.Context, tx pgx.Tx, workerID, ty string, p
 	}
 	if !eligible {
 		return recheckIneligible, nil
+	}
+	if ok, err := admitTx(ctx, tx, cand.id, cand.req, workerID, lockedNode, checks, p.Memory, p.Cooldown); err != nil || !ok {
+		return recheckIneligible, err
 	}
 	return recheckEligible, nil
 }
@@ -568,15 +701,66 @@ func (r *Repository) claimTx(ctx context.Context, workerID string, supportedTask
 	}
 	defer tx.Rollback(ctx)
 
-	var (
-		job      domain.Job
-		jobState string
-		policy   = domain.DispatchPolicyRoundRobin
-		reason   string
-	)
-	// Arm 1: own live reservation (Section 3.2 step 1).
-	err = tx.QueryRow(ctx, `
-		SELECT id, task_type, payload, state, max_attempts, timeout_seconds, created_at, updated_at
+	own, revoked, err := r.ownArmTx(ctx, tx, workerID, supportedTasks)
+	if err != nil {
+		return nil, err
+	}
+	if !revoked {
+		claim, err := r.claimRestTx(ctx, tx, workerID, supportedTasks, opts, own)
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, mapPgError(err)
+		}
+		return claim, nil
+	}
+	// A node_changed revoke is kept whatever the fallback arms find (ADR-0023 Section 5.4): they run
+	// in a savepoint, and only the savepoint is rolled back when they claim nothing or fail.
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return nil, mapPgError(err)
+	}
+	claim, cerr := r.claimRestTx(ctx, sp, workerID, supportedTasks, opts, nil)
+	if cerr != nil {
+		if err := sp.Rollback(ctx); err != nil {
+			return nil, mapPgError(err)
+		}
+	} else if err := sp.Commit(ctx); err != nil {
+		return nil, mapPgError(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, mapPgError(err)
+	}
+	return claim, cerr
+}
+
+// claimJob is the job a claim arm selected and locked, with the node its attempt records.
+type claimJob struct {
+	job      domain.Job
+	state    string
+	byLapses bool
+	// node is attempts.node_id of the claim (nil for a job without requirements). checkNode asks
+	// the worker-lock step to verify that the worker is still on node (a re-registration in between
+	// ends the claim with ErrNoQueuedJobs; the next poll sees the new node).
+	node      *string
+	checkNode bool
+}
+
+// ownArmTx is the own-arm read (ADR-0017 Section 3.2 step 1; ADR-0023 Section 5.4): the worker's
+// live reservation, locked SKIP LOCKED. The reservation holds the capacity, so no admission runs.
+// If assigned_node_id is set and differs from the worker's current node, the reservation is not
+// honoured: it is cleared (assigned_node_id too, assignment_lapses unchanged) with
+// JOB_ASSIGNMENT_REVOKED {worker_id, reason: "node_changed"}, and revoked is true. Otherwise, for a
+// job with memory demand, the reservation's node is locked (nodes before workers). The attempt
+// snapshots the reservation's node.
+func (r *Repository) ownArmTx(ctx context.Context, tx pgx.Tx, workerID string, supportedTasks []string) (*claimJob, bool, error) {
+	var c claimJob
+	var assigned *string
+	var place jobPlacementScan
+	err := tx.QueryRow(ctx, `
+		SELECT id, task_type, payload, state, max_attempts, timeout_seconds, created_at, updated_at,
+		       assigned_node_id, req_memory_mb::bigint, req_os, req_arch
 		FROM jobs
 		WHERE assigned_worker_id = $1
 		  AND assignment_expires_at > clock_timestamp()
@@ -585,42 +769,226 @@ func (r *Repository) claimTx(ctx context.Context, workerID string, supportedTask
 		ORDER BY created_at ASC, id ASC
 		LIMIT 1
 		FOR UPDATE SKIP LOCKED;`, workerID, supportedTasks).
-		Scan(&job.ID, &job.TaskType, &job.Payload, &jobState, &job.MaxAttempts, &job.TimeoutSeconds, &job.CreatedAt, &job.UpdatedAt)
+		Scan(&c.job.ID, &c.job.TaskType, &c.job.Payload, &c.state, &c.job.MaxAttempts, &c.job.TimeoutSeconds, &c.job.CreatedAt, &c.job.UpdatedAt,
+			&assigned, &place.memoryMB, &place.os, &place.arch)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// Arm 2: fallback (Section 3.2 step 2). No live reservation of anyone, and either the lapse
-		// limit, or the age arm: this poll's own refresh failed, the job has been dispatchable for
-		// FallbackAge and the pass has been silent for FallbackAge.
-		var byLapses bool
-		err = tx.QueryRow(ctx, `
-			SELECT id, task_type, payload, state, max_attempts, timeout_seconds, created_at, updated_at, (assignment_lapses >= $2)
-			FROM jobs
-			WHERE task_type = ANY($1::text[])
-			  AND (state = 'QUEUED' OR (state = 'RETRYING' AND (not_before IS NULL OR not_before <= clock_timestamp())))
-			  AND (assigned_worker_id IS NULL OR assignment_expires_at <= clock_timestamp())
-			  AND (assignment_lapses >= $2
-			       OR ($3::boolean
-			           AND GREATEST(created_at, COALESCE(not_before, created_at))
-			               <= clock_timestamp() - make_interval(secs => $4::double precision)
-			           AND (SELECT last_completed_at FROM assignment_pass_state WHERE singleton)
-			               <= clock_timestamp() - make_interval(secs => $4::double precision)))
-			ORDER BY created_at ASC, id ASC
-			LIMIT 1
-			FOR UPDATE SKIP LOCKED;`, supportedTasks, opts.MaxLapses, opts.AgeArmOpen, opts.FallbackAge.Seconds()).
-			Scan(&job.ID, &job.TaskType, &job.Payload, &jobState, &job.MaxAttempts, &job.TimeoutSeconds, &job.CreatedAt, &job.UpdatedAt, &byLapses)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, domain.ErrNoQueuedJobs
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, mapPgError(err)
+	}
+	place.apply(&c.job)
+	if c.job.Requirements.IsEmpty() || assigned == nil {
+		return &c, false, nil // no node check applies
+	}
+	current, _, err := workerPlacementTx(ctx, tx, workerID)
+	if err != nil {
+		return nil, false, err
+	}
+	if !sameNode(current, assigned) {
+		if _, err := tx.Exec(ctx, `
+			UPDATE jobs SET assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assigned_node_id = NULL
+			WHERE id = $1;`, c.job.ID); err != nil {
+			return nil, false, mapPgError(err)
 		}
+		if err := insertAssignmentEvent(ctx, tx, c.job.ID, domain.JobEventAssignmentRevoked,
+			map[string]any{"worker_id": workerID, "reason": "node_changed"}); err != nil {
+			return nil, false, err
+		}
+		return nil, true, nil
+	}
+	if c.job.Requirements.DemandMB() > 0 {
+		ok, err := lockNodeTx(ctx, tx, *assigned, r.sweepLockTimeout)
+		if err != nil {
+			return nil, false, err
+		}
+		if !ok {
+			return nil, false, domain.ErrNoQueuedJobs
+		}
+	}
+	c.node, c.checkNode = assigned, true
+	return &c, false, nil
+}
+
+// claimScanArgs selects the arm of claimScanTx: fifo is DispatchNextJob (assignment columns ignored,
+// INV-12); otherwise the round-robin fallback arms (lapses, or age with ageArmOpen).
+type claimScanArgs struct {
+	fifo          bool
+	maxLapses     int
+	ageArmOpen    bool
+	fallbackAge   time.Duration
+	memory        domain.MemoryHeadroom
+	cooldown      time.Duration
+	workerTimeout time.Duration
+	limit         int
+}
+
+// claimScanTx is the bounded claim scan of ADR-0023 Sections 3.6 and 5.4 (INV-12r for fifo_pull,
+// INV-14 as amended for the fallback arms). It reads at most args.limit candidate IDs without
+// locks, in created_at, id order, statically filtered by holdable(j); then, one at a time, each in
+// its own savepoint, locks the candidate FOR UPDATE SKIP LOCKED with the arm re-checked and runs
+// rules 0 to 6 for this worker. The first candidate that passes is returned, still locked; a
+// candidate that is locked elsewhere or refused is released by rolling back its savepoint. Before
+// the first candidate with memory demand, the worker's node is locked FOR NO KEY UPDATE under
+// lock_timeout, once, held to commit; a timeout ends the scan with ErrNoQueuedJobs (a 204). Taking
+// a job lock after the node lock cannot deadlock: SKIP LOCKED never waits.
+func (r *Repository) claimScanTx(ctx context.Context, tx pgx.Tx, workerID string, supportedTasks []string, a claimScanArgs) (*claimJob, error) {
+	node, checks, err := workerPlacementTx(ctx, tx, workerID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, claimScanReadSQL, supportedTasks, a.fifo, a.maxLapses, a.ageArmOpen, a.fallbackAge.Seconds(),
+		a.workerTimeout.Seconds(), a.memory.Configured, a.memory.MinFreeReserveMB, a.memory.ReservePercent, storage.ClaimScanLimit(a.limit))
+	if err != nil {
+		return nil, mapPgError(err)
+	}
+	type scanned struct {
+		id  string
+		req *domain.Requirements
+	}
+	var cands []scanned
+	for rows.Next() {
+		var sc scanned
+		var place jobPlacementScan
+		if err := rows.Scan(&sc.id, &place.memoryMB, &place.os, &place.arch); err != nil {
+			rows.Close()
+			return nil, mapPgError(err)
+		}
+		var j domain.Job
+		place.apply(&j)
+		sc.req = j.Requirements
+		cands = append(cands, sc)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, mapPgError(err)
+	}
+
+	nodeLocked := false
+	for _, sc := range cands {
+		if sc.req.DemandMB() > 0 && node != nil && !nodeLocked {
+			ok, err := lockNodeTx(ctx, tx, *node, r.sweepLockTimeout)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, domain.ErrNoQueuedJobs
+			}
+			nodeLocked = true
+		}
+		sp, err := tx.Begin(ctx)
 		if err != nil {
 			return nil, mapPgError(err)
 		}
+		var c claimJob
+		err = sp.QueryRow(ctx, claimScanLockSQL, sc.id, a.fifo, a.maxLapses, a.ageArmOpen, a.fallbackAge.Seconds()).
+			Scan(&c.job.ID, &c.job.TaskType, &c.job.Payload, &c.state, &c.job.MaxAttempts, &c.job.TimeoutSeconds, &c.job.CreatedAt, &c.job.UpdatedAt, &c.byLapses)
+		if errors.Is(err, pgx.ErrNoRows) {
+			if err := sp.Rollback(ctx); err != nil {
+				return nil, mapPgError(err)
+			}
+			continue // locked by another claim, or no longer claimable by this arm
+		}
+		if err != nil {
+			_ = sp.Rollback(ctx)
+			return nil, mapPgError(err)
+		}
+		c.job.Requirements = sc.req
+		ok, err := admitTx(ctx, sp, sc.id, sc.req, workerID, node, checks, a.memory, a.cooldown)
+		if err != nil {
+			_ = sp.Rollback(ctx)
+			return nil, err
+		}
+		if !ok {
+			if err := sp.Rollback(ctx); err != nil {
+				return nil, mapPgError(err)
+			}
+			continue
+		}
+		if err := sp.Commit(ctx); err != nil {
+			return nil, mapPgError(err)
+		}
+		if !sc.req.IsEmpty() {
+			c.node, c.checkNode = node, true
+		}
+		return &c, nil
+	}
+	return nil, domain.ErrNoQueuedJobs
+}
+
+// claimScanReadSQL reads the scan's candidates without locks. $2 true is fifo_pull (no arm
+// predicate); otherwise the fallback arms: no live reservation, and the lapse limit ($3) or the age
+// arm ($4 open, dispatchable and pass silent for $5 seconds). The last clause is holdable(j) with
+// $6 the worker timeout and $7 to $9 the memory settings; $10 is B.
+const claimScanReadSQL = `
+	SELECT j.id, j.req_memory_mb::bigint, j.req_os, j.req_arch FROM jobs j
+	WHERE j.task_type = ANY($1::text[])
+	  AND (j.state = 'QUEUED' OR (j.state = 'RETRYING' AND (j.not_before IS NULL OR j.not_before <= clock_timestamp())))
+	  AND ($2::boolean OR ((j.assigned_worker_id IS NULL OR j.assignment_expires_at <= clock_timestamp())
+	       AND (j.assignment_lapses >= $3
+	            OR ($4::boolean
+	                AND GREATEST(j.created_at, COALESCE(j.not_before, j.created_at))
+	                    <= clock_timestamp() - make_interval(secs => $5::double precision)
+	                AND (SELECT last_completed_at FROM assignment_pass_state WHERE singleton)
+	                    <= clock_timestamp() - make_interval(secs => $5::double precision)))))
+	  AND ((j.req_memory_mb IS NULL AND j.req_os IS NULL AND j.req_arch IS NULL) OR EXISTS (
+		SELECT 1 FROM workers hw
+		CROSS JOIN LATERAL (SELECT nh.os, nh.arch, nh.memory_total_bytes FROM node_hardware nh
+		                    WHERE nh.node_id = hw.node_id ORDER BY nh.version DESC LIMIT 1) hh
+		WHERE hw.status = 'HEALTHY'
+		  AND hw.last_heartbeat_at > clock_timestamp() - make_interval(secs => $6::double precision)
+		  AND j.task_type = ANY(hw.supported_tasks)
+		  AND (j.req_os IS NULL OR hh.os = j.req_os)
+		  AND (j.req_arch IS NULL OR hh.arch = j.req_arch)
+		  AND (j.req_memory_mb IS NULL OR ($7::boolean AND hw.checks_resources AND hh.memory_total_bytes IS NOT NULL
+		       AND j.req_memory_mb::bigint <= hh.memory_total_bytes / 1048576
+		           - ceil(GREATEST($8::bigint * 1048576, ceil(hh.memory_total_bytes * $9::bigint / 100.0)) / 1048576.0)::bigint))))
+	ORDER BY j.created_at ASC, j.id ASC
+	LIMIT $10;`
+
+// claimScanLockSQL locks one scan candidate, re-checking that it is still dispatchable and still
+// claimable by the arm (same $2 to $5 as claimScanReadSQL).
+const claimScanLockSQL = `
+	SELECT id, task_type, payload, state, max_attempts, timeout_seconds, created_at, updated_at, (assignment_lapses >= $3)
+	FROM jobs
+	WHERE id = $1
+	  AND (state = 'QUEUED' OR (state = 'RETRYING' AND (not_before IS NULL OR not_before <= clock_timestamp())))
+	  AND ($2::boolean OR ((assigned_worker_id IS NULL OR assignment_expires_at <= clock_timestamp())
+	       AND (assignment_lapses >= $3
+	            OR ($4::boolean
+	                AND GREATEST(created_at, COALESCE(not_before, created_at))
+	                    <= clock_timestamp() - make_interval(secs => $5::double precision)
+	                AND (SELECT last_completed_at FROM assignment_pass_state WHERE singleton)
+	                    <= clock_timestamp() - make_interval(secs => $5::double precision)))))
+	FOR UPDATE SKIP LOCKED;`
+
+// claimRestTx finishes a round-robin claim: the own-arm job if there is one, else the fallback scan,
+// then the worker lock and its re-checks, the attempt, the job update and the event. It does not
+// commit.
+func (r *Repository) claimRestTx(ctx context.Context, tx pgx.Tx, workerID string, supportedTasks []string, opts storage.ClaimOptions, own *claimJob) (*storage.AssignedClaim, error) {
+	policy := domain.DispatchPolicyRoundRobin
+	reason := ""
+	c := own
+	if c == nil {
+		// Arm 2: fallback (Section 3.2 step 2). No live reservation of anyone, and either the lapse
+		// limit, or the age arm: this poll's own refresh failed, the job has been dispatchable for
+		// FallbackAge and the pass has been silent for FallbackAge.
+		var err error
+		c, err = r.claimScanTx(ctx, tx, workerID, supportedTasks, claimScanArgs{
+			maxLapses: opts.MaxLapses, ageArmOpen: opts.AgeArmOpen, fallbackAge: opts.FallbackAge,
+			memory: opts.Memory, cooldown: opts.Cooldown, workerTimeout: opts.WorkerTimeout, limit: opts.BatchLimit,
+		})
+		if err != nil {
+			return nil, err
+		}
 		policy = domain.DispatchPolicyRoundRobinFallback
 		reason = domain.FallbackReasonAge
-		if byLapses {
+		if c.byLapses {
 			reason = domain.FallbackReasonLapses
 		}
-	} else if err != nil {
-		return nil, mapPgError(err)
 	}
+	job := c.job
+	jobState := c.state
 	job.State = domain.JobState(jobState)
 	fromState := jobState
 	if err := domain.ValidateJobTransition(job.State, domain.StateRunning); err != nil {
@@ -634,8 +1002,9 @@ func (r *Repository) claimTx(ctx context.Context, workerID string, supportedTask
 		lockedTasks  []string
 		concurrent   bool
 	)
-	err = tx.QueryRow(ctx, `SELECT total_slots, status, supported_tasks, executes_concurrently FROM workers WHERE id = $1 FOR UPDATE;`, workerID).
-		Scan(&totalSlots, &workerStatus, &lockedTasks, &concurrent)
+	var lockedNode *string
+	err := tx.QueryRow(ctx, `SELECT total_slots, status, supported_tasks, executes_concurrently, node_id FROM workers WHERE id = $1 FOR UPDATE;`, workerID).
+		Scan(&totalSlots, &workerStatus, &lockedTasks, &concurrent, &lockedNode)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrWorkerNotFound
@@ -654,6 +1023,9 @@ func (r *Repository) claimTx(ctx context.Context, workerID string, supportedTask
 	}
 	if !supported {
 		return nil, domain.ErrWorkerTaskUnsupported
+	}
+	if c.checkNode && !sameNode(c.node, lockedNode) {
+		return nil, domain.ErrNoQueuedJobs // re-registered to another node since the arm's read
 	}
 	var activeWorkerAttempts int
 	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM attempts WHERE worker_id = $1 AND state IN ('PENDING', 'RUNNING');`, workerID).Scan(&activeWorkerAttempts); err != nil {
@@ -703,11 +1075,9 @@ func (r *Repository) claimTx(ctx context.Context, workerID string, supportedTask
 		                      node_id, demand_memory_mb)
 		VALUES ($1, $2, $3, $4, $5, 'RUNNING', clock_timestamp(),
 		        clock_timestamp() + make_interval(secs => $6::double precision),
-		        (SELECT CASE WHEN j.req_memory_mb IS NOT NULL OR j.req_os IS NOT NULL OR j.req_arch IS NOT NULL THEN w.node_id END
-		         FROM jobs j, workers w WHERE j.id = $2 AND w.id = $4),
-		        (SELECT j.req_memory_mb FROM jobs j WHERE j.id = $2))
+		        $7, (SELECT j.req_memory_mb FROM jobs j WHERE j.id = $2))
 		RETURNING started_at, lease_expires_at;`,
-		attemptID, job.ID, nextAttemptNo, workerID, tokenHash, r.leaseDuration.Seconds()).Scan(&startedAt, &leaseExpiresAt)
+		attemptID, job.ID, nextAttemptNo, workerID, tokenHash, r.leaseDuration.Seconds(), c.node).Scan(&startedAt, &leaseExpiresAt)
 	if err != nil {
 		return nil, mapPgError(err)
 	}
@@ -724,7 +1094,9 @@ func (r *Repository) claimTx(ctx context.Context, workerID string, supportedTask
 		UPDATE jobs
 		SET state = 'RUNNING', current_attempt_id = $2, not_before = NULL, updated_at = clock_timestamp(),
 		    assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assignment_lapses = 0,
-		    assigned_node_id = NULL, assignment_fallback_reason = COALESCE($3, assignment_fallback_reason)
+		    assigned_node_id = NULL, assignment_fallback_reason = COALESCE($3, assignment_fallback_reason),
+		    unplaceable_since = NULL, unplaceable_reason = NULL, unplaceable_detail = NULL, unplaceable_episode_at = NULL,
+		    waiting_since = CASE WHEN req_memory_mb IS NOT NULL OR req_os IS NOT NULL OR req_arch IS NOT NULL THEN clock_timestamp() ELSE waiting_since END
 		WHERE id = $1 AND state IN ('QUEUED', 'RETRYING')
 		RETURNING updated_at, assignment_fallback_reason;`, job.ID, attemptID, reasonParam).Scan(&updatedAt, &fallbackReason)
 	if err != nil {
@@ -745,10 +1117,6 @@ func (r *Repository) claimTx(ctx context.Context, workerID string, supportedTask
 		job.ID, attemptID, domain.JobEventDispatched, fromState, rawDetails); err != nil {
 		return nil, mapPgError(err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, mapPgError(err)
-	}
-
 	job.State = domain.StateRunning
 	job.CurrentAttemptID = attemptID
 	job.UpdatedAt = updatedAt

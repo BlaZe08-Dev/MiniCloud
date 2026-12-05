@@ -182,7 +182,9 @@ func (r *InMemoryRepository) AssignQueuedJobs(ctx context.Context, p AssignParam
 				break
 			}
 			j := r.jobs[id]
-			if j != nil && j.TaskType == ty && j.AssignedWorkerID == nil && r.isDispatchableLocked(j) && j.AssignmentLapses < p.MaxLapses {
+			// A job with requirements is a candidate only if holdable(j) (ADR-0023 Section 3.5, B').
+			if j != nil && j.TaskType == ty && j.AssignedWorkerID == nil && r.isDispatchableLocked(j) && j.AssignmentLapses < p.MaxLapses &&
+				r.holdableLocked(j, p.WorkerTimeout, p.Memory, now).Holdable {
 				candidates = append(candidates, j)
 			}
 		}
@@ -192,6 +194,19 @@ func (r *InMemoryRepository) AssignQueuedJobs(ctx context.Context, p AssignParam
 			eligible := r.eligibleWorkersLocked(ty, now, p)
 			if len(eligible) == 0 {
 				continue
+			}
+			if !j.Requirements.IsEmpty() {
+				// E(t, j): rules 1 to 6 per worker (ADR-0023 Section 6, AM-1). A refusal drops the
+				// worker from this job only; an empty E(t, j) skips the job (AM-2).
+				var admitted []string
+				for _, id := range eligible {
+					if r.admitLocked(j, r.workers[id], p.Memory, p.Cooldown, now) {
+						admitted = append(admitted, id)
+					}
+				}
+				if eligible = admitted; len(eligible) == 0 {
+					continue
+				}
 			}
 			before := r.cursors.Cursor(ty)
 			selected, ok := r.cursors.Select(ty, eligible)
@@ -205,6 +220,7 @@ func (r *InMemoryRepository) AssignQueuedJobs(ctx context.Context, p AssignParam
 			j.AssignedAt = &assignedAt
 			j.AssignmentExpiresAt = &expires
 			j.AssignedNodeID = r.placementNodeLocked(j, selected)
+			markWaitingLocked(j, now)
 
 			candidates := eligible
 			if len(candidates) > assignmentEventCandidateCap {
@@ -255,46 +271,81 @@ func (r *InMemoryRepository) ClaimForPoll(ctx context.Context, workerID string, 
 		return nil, domain.ErrWorkerNoCapacity
 	}
 
-	// Own reservation first.
+	// Own reservation first. It holds the capacity: no admission (ADR-0023 Section 5.4). A reservation
+	// made against another node than the worker's current one is revoked (node_changed) and the poll
+	// goes on to the fallback arms.
 	for _, id := range r.jobOrder {
 		j := r.jobs[id]
 		if j == nil || !r.isDispatchableLocked(j) || !worker.SupportsTask(j.TaskType) {
 			continue
 		}
 		if j.AssignedWorkerID != nil && *j.AssignedWorkerID == workerID && j.AssignmentExpiresAt != nil && j.AssignmentExpiresAt.After(now) {
+			if !j.Requirements.IsEmpty() && j.AssignedNodeID != nil &&
+				(worker.NodeID == nil || *worker.NodeID != *j.AssignedNodeID) {
+				j.ClearAssignment()
+				r.recordEventLocked(&domain.JobEvent{
+					JobID:     j.ID,
+					EventType: domain.JobEventAssignmentRevoked,
+					CreatedAt: now,
+					Details:   map[string]any{"worker_id": workerID, "reason": "node_changed"},
+				})
+				break
+			}
 			return r.claimLocked(j, workerID, domain.DispatchPolicyRoundRobin, "", now)
 		}
 	}
 
-	// Fallback arms.
+	// Fallback arms: the bounded, statically filtered scan with admission (ADR-0023 Section 3.6,
+	// INV-14 as amended).
 	silentBefore := now.Add(-opts.FallbackAge)
 	passSilent := !r.passCompletedAt.After(silentBefore)
-	for _, id := range r.jobOrder {
-		j := r.jobs[id]
-		if j == nil || !r.isDispatchableLocked(j) || !worker.SupportsTask(j.TaskType) {
-			continue
-		}
+	fallbackReason := func(j *domain.Job) string {
 		if j.AssignedWorkerID != nil && j.AssignmentExpiresAt != nil && j.AssignmentExpiresAt.After(now) {
-			continue // a live reservation belongs to its worker
+			return "" // a live reservation belongs to its worker
 		}
-		reason := ""
 		if j.AssignmentLapses >= opts.MaxLapses {
-			reason = domain.FallbackReasonLapses
-		} else if opts.AgeArmOpen && passSilent && !dispatchableSince(j).After(silentBefore) {
-			reason = domain.FallbackReasonAge
+			return domain.FallbackReasonLapses
 		}
-		if reason == "" {
+		if opts.AgeArmOpen && passSilent && !dispatchableSince(j).After(silentBefore) {
+			return domain.FallbackReasonAge
+		}
+		return ""
+	}
+	j := r.claimScanLocked(worker, func(j *domain.Job) bool { return fallbackReason(j) != "" },
+		opts.Memory, opts.Cooldown, opts.WorkerTimeout, opts.BatchLimit)
+	if j == nil {
+		return nil, domain.ErrNoQueuedJobs
+	}
+	// A fallback claim never makes active + live reservations exceed the assignable slots
+	// (ADR-0020 Section 2.4).
+	assignable := domain.AssignableSlots(worker.ExecutesConcurrently, worker.TotalSlots)
+	if !domain.HasFallbackRoom(assignable, r.activeAttemptsLocked(workerID), r.liveReservationsLocked(workerID, now)) {
+		return nil, domain.ErrWorkerNoCapacity
+	}
+	return r.claimLocked(j, workerID, domain.DispatchPolicyRoundRobinFallback, fallbackReason(j), now)
+}
+
+// claimScanLocked is the bounded claim scan of ADR-0023 Section 3.6: at most ClaimScanLimit(limit)
+// dispatchable jobs the worker supports that the arm accepts and that are holdable, in FIFO order;
+// the first that passes rules 0 to 6 for the worker is returned, nil if none does. Caller holds r.mu.
+func (r *InMemoryRepository) claimScanLocked(worker *domain.Worker, arm func(*domain.Job) bool, mem domain.MemoryHeadroom, cooldown, workerTimeout time.Duration, limit int) *domain.Job {
+	now := r.clock.Now()
+	read := 0
+	for _, id := range r.jobOrder {
+		if read >= ClaimScanLimit(limit) {
+			break
+		}
+		j := r.jobs[id]
+		if j == nil || !r.isDispatchableLocked(j) || !worker.SupportsTask(j.TaskType) || !arm(j) ||
+			!r.holdableLocked(j, workerTimeout, mem, now).Holdable {
 			continue
 		}
-		// A fallback claim never makes active + live reservations exceed the assignable slots
-		// (ADR-0020 Section 2.4).
-		assignable := domain.AssignableSlots(worker.ExecutesConcurrently, worker.TotalSlots)
-		if !domain.HasFallbackRoom(assignable, r.activeAttemptsLocked(workerID), r.liveReservationsLocked(workerID, now)) {
-			return nil, domain.ErrWorkerNoCapacity
+		read++
+		if r.admitLocked(j, worker, mem, cooldown, now) {
+			return j
 		}
-		return r.claimLocked(j, workerID, domain.DispatchPolicyRoundRobinFallback, reason, now)
 	}
-	return nil, domain.ErrNoQueuedJobs
+	return nil
 }
 
 // claimLocked moves a dispatchable job to RUNNING under r.mu, creating its attempt exactly as
@@ -304,8 +355,10 @@ func (r *InMemoryRepository) claimLocked(j *domain.Job, workerID, policy, reason
 	if err := j.TransitionTo(domain.StateRunning); err != nil {
 		return nil, err
 	}
+	node := r.claimNodeLocked(j, workerID, policy == domain.DispatchPolicyRoundRobin)
 	j.NotBefore = nil
 	j.ClearAssignment()
+	markClaimedLocked(j, now)
 	j.AssignmentLapses = 0
 	if reason != "" {
 		fallback := reason
@@ -335,7 +388,7 @@ func (r *InMemoryRepository) claimLocked(j *domain.Job, workerID, policy, reason
 		State:          domain.AttemptRunning,
 		StartedAt:      now,
 		LeaseExpiresAt: r.newLeaseExpiryLocked(),
-		NodeID:         r.placementNodeLocked(j, workerID),
+		NodeID:         node,
 		DemandMemoryMB: demandSnapshot(j),
 	}
 	r.attempts[attemptID] = stored

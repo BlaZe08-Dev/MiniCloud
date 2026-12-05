@@ -395,6 +395,9 @@ func applySweep(ctx context.Context, tx pgx.Tx, jobState domain.JobState, maxAtt
 		if err := setJob(finalJobState, &notBefore); err != nil {
 			return nil, err
 		}
+		if err := markWaitingTx(ctx, tx, c.jobID); err != nil {
+			return nil, err
+		}
 		if err := leaseExpiredEvent(); err != nil {
 			return nil, err
 		}
