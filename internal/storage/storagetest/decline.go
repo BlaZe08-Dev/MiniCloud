@@ -222,6 +222,33 @@ var DeclineCases = []DeclineCase{
 	{"CooldownProbeUnknownBlocksOnlyTheWorker", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
 		declCooldownCase(t, nh, domain.DeclineProbeUnknown, []declTarget{{"w_a1", "A", false}, {"w_a2", "A", true}, {"w_b1", "B", true}})
 	}},
+	{"CooldownWindowBoundary", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
+		// The cool-down is live while finished_at > now - cooldown (V4): a decline exactly cooldown old is not
+		// live, one second younger is. admSettings has a 10 minute cool-down; admRefresh moves the clock 1 s.
+		cooldown := admSettings().Cooldown
+		for _, p := range admPaths {
+			for _, tc := range []struct {
+				name     string
+				age      time.Duration
+				admitted bool
+			}{{"exactly_cooldown_old", cooldown, true}, {"one_second_younger", cooldown - time.Second, false}} {
+				t.Run(p.name+"/"+tc.name, func(t *testing.T) {
+					h := nh(t)
+					c := admUse(t, h, admSettings())
+					a := admNode(t, h, 1, "linux", "amd64", 4096, 4096)
+					placeSubmit(t, h, "job_1", admReq(512, "", ""))
+					h.Advance(t, p.advance)
+					admWorker(t, h, "w_a1", &a, true, 1, false)
+					dCase{h, a}.mustDecline(t, "job_1", "w_a1", domain.DeclineMemory, 5)
+					h.Advance(t, tc.age-time.Second)
+					admRefresh(t, h, "w_a1", 4096)
+					if got := p.take(t, h, c, "job_1", "w_a1"); got != tc.admitted {
+						t.Fatalf("decline %v old: admitted %v, want %v", tc.age, got, tc.admitted)
+					}
+				})
+			}
+		}
+	}},
 	{"CapFailsTheJobAndNotOneEarlier", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
 		for _, max := range []int{1, 2, 5} {
 			t.Run(fmt.Sprintf("cap_%d", max), func(t *testing.T) {
