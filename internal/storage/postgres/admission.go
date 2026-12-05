@@ -16,9 +16,9 @@ import (
 // are written once, in Go (Section 5.2). The one exception is the static candidate filter
 // holdable(j) (Sections 3.5 and 6.1.1), a boolean that only removes jobs the Go rules refuse anyway.
 // The AST guard of security_test.go forbids building SQL from pieces, so its text is written out in
-// each query that uses it (assignReserve, claimScanReadSQL, the two sweeper selections); the
-// conformance test TestConformance_Holdable_SQLMatchesDomain checks every copy against the Go
-// function.
+// each query that uses it (passCandidateSQL, claimScanReadSQL); submit and the sweeper steps call
+// domain.Holdable through holdableTx. TestConformance_Holdable_SQLMatchesDomain checks both SQL
+// copies and the submit result against the Go function.
 //
 // Lock order (ADR-0022 Section 7.4): jobs -> nodes -> workers -> attempts -> results -> job_events.
 // nodes is locked FOR NO KEY UPDATE, only for a job with memory demand, under lock_timeout.
