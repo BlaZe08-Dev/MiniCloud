@@ -22,22 +22,27 @@ import (
 // locks and re-checks, which need a second connection holding rows, and the deadlock checks. The
 // waits below detect a blocked statement through pg_stat_activity, never a fixed sleep.
 
-// waitBlocked waits until some other backend of this database waits on a lock.
-func waitBlocked(t *testing.T, pool *pgxpool.Pool) {
+// waitBlocked waits until some backend is blocked by holder's connection (pg_blocking_pids), so a
+// concurrent test process waiting on its own locks cannot release the wait early.
+func waitBlocked(t *testing.T, pool *pgxpool.Pool, holder pgx.Tx) {
 	t.Helper()
+	ctx := context.Background()
+	var pid int32
+	if err := holder.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+		t.Fatalf("holder pid: %v", err)
+	}
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		var n int
-		if err := pool.QueryRow(context.Background(),
-			`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&n); err != nil {
-			t.Fatalf("pg_stat_activity: %v", err)
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, pid).Scan(&n); err != nil {
+			t.Fatalf("pg_blocking_pids: %v", err)
 		}
 		if n > 0 {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatal("no backend blocked on a lock within 10s")
+	t.Fatal("no backend blocked by the holder within 10s")
 }
 
 func holdNode(t *testing.T, pool *pgxpool.Pool, nodeID string) pgx.Tx {
@@ -79,7 +84,7 @@ func TestPostgresRepository_NodeLock_HierarchyEnforced(t *testing.T) {
 
 	holder := holdNode(t, pool, node)
 	res := claimAsync(repo, "w_1")
-	waitBlocked(t, pool)
+	waitBlocked(t, pool, holder)
 	third, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +115,7 @@ func TestPostgresRepository_NodeReserve_RecheckUnderNodeLock(t *testing.T) {
 
 	holder := holdNode(t, pool, node)
 	res := claimAsync(repo, "w_1")
-	waitBlocked(t, pool)
+	waitBlocked(t, pool, holder)
 	if _, err := holder.Exec(ctx, `UPDATE jobs SET state = 'RUNNING' WHERE id = 'job_2'`); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +152,7 @@ func TestPostgresRepository_NodeReserve_ClaimRechecksWorkerNodeAfterLock(t *test
 		t.Fatal(err)
 	}
 	res := claimAsync(repo, "w_1") // reads node A unlocked, then blocks on the worker row
-	waitBlocked(t, pool)
+	waitBlocked(t, pool, holder)
 	if err := holder.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
