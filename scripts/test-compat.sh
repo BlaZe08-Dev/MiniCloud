@@ -19,9 +19,14 @@ TAG=${1-}
 # worktree, schema or process exists (exit 2). A whole-string glob, not grep -x, which checks per line
 # and let a tag with an embedded newline through. LC_ALL=C keeps the ranges to ASCII.
 LC_ALL=C
+# F-V2-3d1-audit-1: at most 64 characters (${#TAG} counts bytes under LC_ALL=C).
+if [ "${#TAG}" -gt 64 ]; then
+  echo "test-compat: refused tag (length ${#TAG}): must match ^[A-Za-z0-9._-]+\$, at most 64 characters, and not start with '-'" >&2
+  exit 2
+fi
 case "$TAG" in
   ''|-*|*[!A-Za-z0-9._-]*)
-    echo "test-compat: refused tag (length ${#TAG}): must match ^[A-Za-z0-9._-]+\$ and not start with '-'" >&2
+    echo "test-compat: refused tag (length ${#TAG}): must match ^[A-Za-z0-9._-]+\$, at most 64 characters, and not start with '-'" >&2
     exit 2 ;;
 esac
 
