@@ -263,7 +263,7 @@ var WireCases = []DeclineCase{
 		w := wireSetup(t, nh, "", 90*time.Minute, false)
 		_, created := w.submit(`{"memory_mb":512}`)
 		id := created["id"].(string)
-		w.advance(10*time.Minute) // PostgreSQL moves stored times back instead, so since is read after it
+		w.advance(10 * time.Minute) // PostgreSQL moves stored times back instead, so since is read after it
 		u := sub(w.get(id), "unplaceable")
 		if since, got := parseTime(t, u["since"]), parseTime(t, u["fails_at"]); !got.Equal(since.Add(90 * time.Minute)) {
 			t.Fatalf("fails_at %v after 10 minutes, want since %v + 90m (not now + 90m)", got, since)
@@ -282,9 +282,9 @@ var WireCases = []DeclineCase{
 		_, created := w.submit(`{"memory_mb":512}`)
 		id := created["id"].(string)
 		w.mark(wireTimeout, placeHeadroom)
-		w.advance(AssignTestWorkerTimeout+time.Second)
+		w.advance(AssignTestWorkerTimeout + time.Second)
 		w.mark(wireTimeout, placeHeadroom) // episode start
-		w.advance(2*wireTimeout)
+		w.advance(2 * wireTimeout)
 		w.failUnplaceable(wireTimeout)
 		v := w.get(id)
 		if v["state"] != "FAILED" {
@@ -307,7 +307,7 @@ var WireCases = []DeclineCase{
 		if created["unplaceable"] != nil {
 			t.Fatalf("a holdable job shows unplaceable: %v", created["unplaceable"])
 		}
-		w.advance(2*wireTimeout)
+		w.advance(2 * wireTimeout)
 		admWorker(t, w.h, "w_a1", &node, true, 1, true) // fresh heartbeat: still present, so holdable
 		w.failUnplaceable(wireTimeout)
 		v := w.get(id)
@@ -561,7 +561,7 @@ func wirePoll(t *testing.T, nh func(t *testing.T) PlacementHarness, policy strin
 	}
 	seq := int64(0)
 	refresh := func() { // moves past the pass staleness (2 intervals), so a poll runs a pass, and keeps node and worker fresh
-		w.advance(3*time.Second)
+		w.advance(3 * time.Second)
 		seq++
 		if err := w.h.Repo.RecordNodeTelemetry(context.Background(), node, domain.NodeTelemetryReport{
 			ContractVersion: domain.ContractVersion, SessionID: NodeTestID(98), Seq: seq,

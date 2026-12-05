@@ -22,12 +22,18 @@ func TestPostgres_Wire_JobView_NoUnplaceableWhenHoldable(t *testing.T) {
 func TestPostgres_Wire_JobView_FailsAtFromSinceAndLimitZero(t *testing.T) {
 	runWire(t, "JobView_FailsAtFromSinceAndLimitZero")
 }
-func TestPostgres_Wire_JobView_FailedUnplaceable(t *testing.T) { runWire(t, "JobView_FailedUnplaceable") }
-func TestPostgres_Wire_JobView_FailedNotAdmitted(t *testing.T) { runWire(t, "JobView_FailedNotAdmitted") }
+func TestPostgres_Wire_JobView_FailedUnplaceable(t *testing.T) {
+	runWire(t, "JobView_FailedUnplaceable")
+}
+func TestPostgres_Wire_JobView_FailedNotAdmitted(t *testing.T) {
+	runWire(t, "JobView_FailedNotAdmitted")
+}
 func TestPostgres_Wire_JobView_CancelledAfterMarkedShowsNothing(t *testing.T) {
 	runWire(t, "JobView_CancelledAfterMarkedShowsNothing")
 }
-func TestPostgres_Wire_Poll_ResourceCheck_FifoPull(t *testing.T) { runWire(t, "Poll_ResourceCheck_fifo_pull") }
+func TestPostgres_Wire_Poll_ResourceCheck_FifoPull(t *testing.T) {
+	runWire(t, "Poll_ResourceCheck_fifo_pull")
+}
 func TestPostgres_Wire_Poll_ResourceCheck_RoundRobin(t *testing.T) {
 	runWire(t, "Poll_ResourceCheck_round_robin")
 }
@@ -35,6 +41,10 @@ func TestPostgres_Wire_Decline_Success(t *testing.T) { runWire(t, "Decline_Succe
 func TestPostgres_Wire_Decline_CooldownVisibleThroughPoll(t *testing.T) {
 	runWire(t, "Decline_CooldownVisibleThroughPoll")
 }
-func TestPostgres_Wire_Decline_Rejections(t *testing.T)           { runWire(t, "Decline_Rejections") }
-func TestPostgres_Wire_Decline_ReplayAfterTerminal(t *testing.T)  { runWire(t, "Decline_ReplayAfterTerminal") }
-func TestPostgres_Wire_Decline_ZeroDemandNotAllowed(t *testing.T) { runWire(t, "Decline_ZeroDemandNotAllowed") }
+func TestPostgres_Wire_Decline_Rejections(t *testing.T) { runWire(t, "Decline_Rejections") }
+func TestPostgres_Wire_Decline_ReplayAfterTerminal(t *testing.T) {
+	runWire(t, "Decline_ReplayAfterTerminal")
+}
+func TestPostgres_Wire_Decline_ZeroDemandNotAllowed(t *testing.T) {
+	runWire(t, "Decline_ZeroDemandNotAllowed")
+}

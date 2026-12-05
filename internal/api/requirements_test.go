@@ -315,3 +315,59 @@ func TestAPI_Poll_ResourceCheck_NodeReadFails(t *testing.T) {
 		})
 	}
 }
+
+func readAll(t *testing.T, resp *http.Response) string {
+	t.Helper()
+	defer resp.Body.Close()
+	var sb strings.Builder
+	buf := make([]byte, 4096)
+	for {
+		n, err := resp.Body.Read(buf)
+		sb.Write(buf[:n])
+		if err != nil {
+			break
+		}
+	}
+	return sb.String()
+}
+
+// TestAPI_Compat_V120Wire: a v1.2.0 worker and client still work unchanged: a register body without
+// checks_resources, a submit body without requirements, a poll assignment without requirements or
+// resource_check, and a v1.2.0 result report. The job view has neither new member.
+func TestAPI_Compat_V120Wire(t *testing.T) {
+	e := newReqEnv(t, false)
+	if st, b := e.post(t, "/v1/workers/register", `{"id":"w120","version":"v1.2.0","total_slots":1,"available_slots":1,"executes_concurrently":true,"supported_tasks":["echo","sleep","sha256_loop"]}`); st != 200 {
+		t.Fatalf("register: %d %s", st, b)
+	}
+	st, b := e.post(t, "/v1/jobs", `{"task_type":"echo","payload":{"message":"hi"},"timeout_seconds":30,"max_attempts":2}`)
+	if st != 201 || strings.Contains(b, `"requirements"`) || strings.Contains(b, `"unplaceable"`) {
+		t.Fatalf("submit: %d %s", st, b)
+	}
+	st, b = e.post(t, "/v1/workers/w120/poll", `{}`)
+	if st != 200 || strings.Contains(b, `"requirements"`) || strings.Contains(b, `"resource_check"`) {
+		t.Fatalf("poll: %d %s", st, b)
+	}
+	var as struct {
+		Assignment struct {
+			JobID      string `json:"job_id"`
+			AttemptID  string `json:"attempt_id"`
+			LeaseToken string `json:"lease_token"`
+		}
+	}
+	if err := json.Unmarshal([]byte(b), &as); err != nil {
+		t.Fatal(err)
+	}
+	a := as.Assignment
+	st, b = e.post(t, "/v1/jobs/"+a.JobID+"/attempts/"+a.AttemptID+"/result", `{"lease_token":`+fmt.Sprintf("%q", a.LeaseToken)+`,"worker_id":"w120","exit_code":0,"output":"hi"}`)
+	if st != 200 || !strings.Contains(b, `"job_state":"SUCCEEDED"`) {
+		t.Fatalf("result: %d %s", st, b)
+	}
+	resp, err := http.Get(e.ts.URL + "/v1/jobs/" + a.JobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := readAll(t, resp)
+	if !strings.Contains(view, `"state":"SUCCEEDED"`) || strings.Contains(view, `"requirements"`) || strings.Contains(view, `"unplaceable"`) {
+		t.Fatalf("job view: %s", view)
+	}
+}
