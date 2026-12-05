@@ -371,3 +371,48 @@ func TestAPI_Compat_V120Wire(t *testing.T) {
 		t.Fatalf("job view: %s", view)
 	}
 }
+
+// declineSpyRepo counts DeclineAttempt calls: a request the handler refuses must never reach it.
+type declineSpyRepo struct {
+	storage.Repository
+	calls atomic.Int64
+}
+
+func (r *declineSpyRepo) DeclineAttempt(ctx context.Context, jobID, attemptID, token, workerID string, reason domain.DeclineReason, p storage.DeclineParams) (*domain.Job, error) {
+	r.calls.Add(1)
+	return r.Repository.DeclineAttempt(ctx, jobID, attemptID, token, workerID, reason, p)
+}
+
+// TestAPI_Decline_RefusedBeforeTheRepository: an empty or unknown reason, a bad identifier, a NUL byte
+// and a malformed body are 400 and never reach the repository; a valid body does.
+func TestAPI_Decline_RefusedBeforeTheRepository(t *testing.T) {
+	repo := &declineSpyRepo{Repository: storage.NewInMemoryRepository()}
+	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), time.Hour)
+	ts := httptest.NewServer(api.NewServer("127.0.0.1:0", svc).Handler())
+	defer ts.Close()
+	e := &reqEnv{ts: ts, svc: svc}
+	path := "/v1/jobs/job_1/attempts/att_1/decline"
+	for name, tc := range map[string]struct{ path, body string }{
+		"empty reason":     {path, `{"lease_token":"t","worker_id":"w1","reason":""}`},
+		"absent reason":    {path, `{"lease_token":"t","worker_id":"w1"}`},
+		"unknown reason":   {path, `{"lease_token":"t","worker_id":"w1","reason":"disk"}`},
+		"upper case":       {path, `{"lease_token":"t","worker_id":"w1","reason":"Memory"}`},
+		"bad worker id":    {path, `{"lease_token":"t","worker_id":"w 1","reason":"memory"}`},
+		"empty worker id":  {path, `{"lease_token":"t","reason":"memory"}`},
+		"bad job id":       {"/v1/jobs/j%20x/attempts/att_1/decline", `{"lease_token":"t","worker_id":"w1","reason":"memory"}`},
+		"bad attempt id":   {"/v1/jobs/job_1/attempts/a%20x/decline", `{"lease_token":"t","worker_id":"w1","reason":"memory"}`},
+		"NUL in token":     {path, `{"lease_token":"t\u0000","worker_id":"w1","reason":"memory"}`},
+		"malformed":        {path, `{"lease_token":`},
+		"duplicate member": {path, `{"lease_token":"t","lease_token":"u","worker_id":"w1","reason":"memory"}`},
+	} {
+		if st, b := e.post(t, tc.path, tc.body); st != 400 {
+			t.Errorf("%s: %d %s, want 400", name, st, b)
+		}
+	}
+	if n := repo.calls.Load(); n != 0 {
+		t.Fatalf("%d refused requests reached the repository", n)
+	}
+	if st, _ := e.post(t, path, `{"lease_token":"t","worker_id":"w1","reason":"memory"}`); st != 404 || repo.calls.Load() != 1 {
+		t.Fatalf("a valid body: status %d, repository calls %d, want 404 (unknown job) and 1", st, repo.calls.Load())
+	}
+}
