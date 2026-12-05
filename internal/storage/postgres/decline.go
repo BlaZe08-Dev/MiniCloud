@@ -32,11 +32,12 @@ func (r *Repository) DeclineAttempt(ctx context.Context, jobID, attemptID, lease
 		jobStateStr      string
 		currentAttemptID *string
 		memoryMB         *int64
+		reqOS, reqArch   *string
 	)
 	err = tx.QueryRow(ctx, `
-		SELECT id, task_type, payload, state, max_attempts, timeout_seconds, current_attempt_id, created_at, updated_at, req_memory_mb::bigint
+		SELECT id, task_type, payload, state, max_attempts, timeout_seconds, current_attempt_id, created_at, updated_at, req_memory_mb::bigint, req_os, req_arch
 		FROM jobs WHERE id = $1 FOR UPDATE;`, jobID).Scan(
-		&job.ID, &job.TaskType, &job.Payload, &jobStateStr, &job.MaxAttempts, &job.TimeoutSeconds, &currentAttemptID, &job.CreatedAt, &job.UpdatedAt, &memoryMB)
+		&job.ID, &job.TaskType, &job.Payload, &jobStateStr, &job.MaxAttempts, &job.TimeoutSeconds, &currentAttemptID, &job.CreatedAt, &job.UpdatedAt, &memoryMB, &reqOS, &reqArch)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrJobNotFound
@@ -101,10 +102,12 @@ func (r *Repository) DeclineAttempt(ctx context.Context, jobID, attemptID, lease
 		return nil, &domain.WorkerMismatchError{AssignedWorker: att.WorkerID, ReportingWorker: workerID}
 	}
 
+	// The whole requirements object, so the job view of the reply (V2-3d2a) echoes it as GET does.
 	var req *domain.Requirements
-	if memoryMB != nil {
-		req = &domain.Requirements{MemoryMB: memoryMB}
+	if memoryMB != nil || reqOS != nil || reqArch != nil {
+		req = &domain.Requirements{MemoryMB: memoryMB, OS: reqOS, Arch: reqArch}
 	}
+	job.Requirements = req
 	if err := domain.ValidateDecline(reason, req, att.NodeID); err != nil {
 		return nil, err
 	}
