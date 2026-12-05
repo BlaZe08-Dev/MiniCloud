@@ -34,3 +34,9 @@ func (s *StatementTracer) SQL() []string {
 	defer s.mu.Unlock()
 	return append([]string(nil), s.sqls...)
 }
+
+// The two SQL copies of holdable(j) that read candidates, for TestConformance_Holdable_SQLMatchesDomain.
+const (
+	PassCandidateSQL = passCandidateSQL
+	ClaimScanReadSQL = claimScanReadSQL
+)

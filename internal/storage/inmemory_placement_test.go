@@ -37,6 +37,18 @@ func newInMemoryPlacementHarness(t *testing.T) storagetest.PlacementHarness {
 				t.Fatalf("UpdateAttempt(%s): %v", attemptID, err)
 			}
 		},
+		HoldableEval: func(t *testing.T, s storage.PlacementSettings) map[string]map[string]bool {
+			t.Helper()
+			jobs, err := repo.ListQueuedJobs(ctx)
+			if err != nil {
+				t.Fatalf("ListQueuedJobs: %v", err)
+			}
+			submit := map[string]bool{}
+			for _, j := range jobs {
+				submit[j.ID] = j.UnplaceableReason == nil
+			}
+			return map[string]map[string]bool{"holdableLocked": repo.HoldableForTest(s), "submit": submit}
+		},
 	}
 }
 
@@ -88,4 +100,50 @@ func TestConformance_Worker_ReRegisterKeepsNodeDemand(t *testing.T) {
 
 func TestConformance_NodeSnapshot_RecentWindow(t *testing.T) {
 	storagetest.RunNodeSnapshotRecentWindowConformance(t, newInMemoryPlacementHarness)
+}
+
+// The shared ADR-0023 slice V2-3c admission cases (storagetest/admission.go).
+
+func TestConformance_LegacyWorker_ZeroDemandUnchanged_ConstraintRefused(t *testing.T) {
+	storagetest.RunLegacyWorkerZeroDemandUnchangedConstraintRefusedConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_NodeReserve_UnknownCapacityRefusesDemand(t *testing.T) {
+	storagetest.RunNodeReserveUnknownCapacityRefusesDemandConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_OwnArm_NodeChangedRevokes(t *testing.T) {
+	storagetest.RunOwnArmNodeChangedRevokesConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_FallbackArm_SkipsInadmissibleHead(t *testing.T) {
+	storagetest.RunFallbackArmSkipsInadmissibleHeadConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_FifoPull_RulesAndBoundedScan(t *testing.T) {
+	storagetest.RunFifoPullRulesAndBoundedScanConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestProperty_BatchHeadSkipsNeverFits(t *testing.T) {
+	storagetest.RunBatchHeadSkipsNeverFitsProperty(t, newInMemoryPlacementHarness)
+}
+
+func TestProperty_Pass_S1WithMixedDemand(t *testing.T) {
+	storagetest.RunPassS1WithMixedDemandProperty(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_Cooldown_EveryPath(t *testing.T) {
+	storagetest.RunCooldownEveryPathConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_NodeReserve_TwoWorkersOneNode_NoOvercommit(t *testing.T) {
+	storagetest.RunNodeReserveTwoWorkersOneNodeNoOvercommitConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_NodeReserve_TelemetryAndHeadroom(t *testing.T) {
+	storagetest.RunNodeReserveTelemetryAndHeadroomConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_Holdable_SQLMatchesDomain(t *testing.T) {
+	storagetest.RunHoldableSQLMatchesDomainConformance(t, newInMemoryPlacementHarness)
 }

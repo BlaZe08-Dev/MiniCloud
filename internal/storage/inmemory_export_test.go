@@ -81,3 +81,14 @@ func (r *InMemoryRepository) WorkerEntriesVisitedForTest(f func()) int {
 	f()
 	return n
 }
+
+// HoldableForTest is holdableLocked for every job (job ID -> holdable), at the repository clock.
+func (r *InMemoryRepository) HoldableForTest(s PlacementSettings) map[string]bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[string]bool{}
+	for id, j := range r.jobs {
+		out[id] = r.holdableLocked(j, s.WorkerTimeout, s.Memory, r.clock.Now()).Holdable
+	}
+	return out
+}

@@ -26,6 +26,10 @@ type PlacementHarness struct {
 	ForceJobState func(t *testing.T, jobID string, state domain.JobState)
 	// SetDeclined sets an attempt DECLINED with reason and finished_at = now (the write path is V2-3d1).
 	SetDeclined func(t *testing.T, attemptID string, reason domain.DeclineReason)
+	// HoldableEval evaluates holdable(j) for every job through each evaluation the repository has
+	// (name -> job ID -> holdable), with settings s: every SQL copy in PostgreSQL, the in-memory
+	// function. Used by RunHoldableSQLMatchesDomainConformance.
+	HoldableEval func(t *testing.T, s storage.PlacementSettings) map[string]map[string]bool
 }
 
 const (

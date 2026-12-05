@@ -5,9 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/storagetest"
 )
@@ -15,13 +17,18 @@ import (
 // newPostgresPlacementHarness builds the ADR-0023 slice V2-3b placement harness: the assignment
 // harness, with Advance also moving the node tables' timestamps back.
 func newPostgresPlacementHarness(t *testing.T) storagetest.PlacementHarness {
-	ah, pool, _ := newPostgresAssignmentHarnessWithRepo(t)
+	h, _, _ := newPostgresPlacementHarnessWith(t)
+	return h
+}
+
+func newPostgresPlacementHarnessWith(t *testing.T, opts ...postgres.Option) (storagetest.PlacementHarness, *pgxpool.Pool, *postgres.Repository) {
+	ah, pool, repo := newPostgresAssignmentHarnessWithRepo(t, opts...)
 	ctx := context.Background()
 	ah.Advance = func(t *testing.T, d time.Duration) {
 		shiftTimestampsBack(t, pool, d)
 		shiftNodeTimestampsBack(t, pool, d)
 	}
-	return storagetest.PlacementHarness{
+	h := storagetest.PlacementHarness{
 		AssignmentHarness: ah,
 		ForceJobState: func(t *testing.T, jobID string, state domain.JobState) {
 			t.Helper()
@@ -36,7 +43,57 @@ func newPostgresPlacementHarness(t *testing.T) storagetest.PlacementHarness {
 				t.Fatalf("set attempt %s DECLINED: %v", attemptID, err)
 			}
 		},
+		HoldableEval: func(t *testing.T, s storage.PlacementSettings) map[string]map[string]bool {
+			t.Helper()
+			out := map[string]map[string]bool{"submit": {}, "passCandidateSQL": {}, "claimScanReadSQL": {}}
+			rows, _ := pool.Query(ctx, `SELECT id, unplaceable_reason IS NULL FROM jobs`)
+			ids, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (string, error) {
+				var id string
+				var ok bool
+				err := r.Scan(&id, &ok)
+				out["submit"][id] = ok
+				return id, err
+			})
+			if err != nil {
+				t.Fatalf("read jobs: %v", err)
+			}
+			wt, m := s.WorkerTimeout.Seconds(), s.Memory
+			for name, q := range map[string]func(tx pgx.Tx) (pgx.Rows, error){
+				"passCandidateSQL": func(tx pgx.Tx) (pgx.Rows, error) {
+					return tx.Query(ctx, postgres.PassCandidateSQL, "echo", 1000, 10000, wt, m.Configured, m.MinFreeReserveMB, m.ReservePercent)
+				},
+				"claimScanReadSQL": func(tx pgx.Tx) (pgx.Rows, error) {
+					return tx.Query(ctx, postgres.ClaimScanReadSQL, []string{"echo"}, true, 0, false, 0.0, wt, m.Configured, m.MinFreeReserveMB, m.ReservePercent, 10000)
+				},
+			} {
+				for _, id := range ids {
+					out[name][id] = false
+				}
+				tx, err := pool.Begin(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rows, err := q(tx)
+				if err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				for rows.Next() {
+					var id string
+					var a, b, c any
+					if err := rows.Scan(&id, &a, &b, &c); err != nil {
+						t.Fatalf("%s scan: %v", name, err)
+					}
+					out[name][id] = true
+				}
+				if err := rows.Err(); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				_ = tx.Rollback(ctx)
+			}
+			return out
+		},
 	}
+	return h, pool, repo
 }
 
 // The shared ADR-0023 slice V2-3b placement storage cases (storagetest/placement.go).
@@ -162,4 +219,50 @@ func TestPostgresWiring_NodeReserve_SurvivesCoordinatorRestart(t *testing.T) {
 	if s, err := repo2.NodeSnapshot(ctx, node); err != nil || s.ReservedMB() != 0 {
 		t.Fatalf("after both commits: snapshot %+v err %v, want nothing reserved", s, err)
 	}
+}
+
+// The shared ADR-0023 slice V2-3c admission cases (storagetest/admission.go).
+
+func TestConformance_LegacyWorker_ZeroDemandUnchanged_ConstraintRefused(t *testing.T) {
+	storagetest.RunLegacyWorkerZeroDemandUnchangedConstraintRefusedConformance(t, newPostgresPlacementHarness)
+}
+
+func TestConformance_NodeReserve_UnknownCapacityRefusesDemand(t *testing.T) {
+	storagetest.RunNodeReserveUnknownCapacityRefusesDemandConformance(t, newPostgresPlacementHarness)
+}
+
+func TestConformance_OwnArm_NodeChangedRevokes(t *testing.T) {
+	storagetest.RunOwnArmNodeChangedRevokesConformance(t, newPostgresPlacementHarness)
+}
+
+func TestConformance_FallbackArm_SkipsInadmissibleHead(t *testing.T) {
+	storagetest.RunFallbackArmSkipsInadmissibleHeadConformance(t, newPostgresPlacementHarness)
+}
+
+func TestConformance_FifoPull_RulesAndBoundedScan(t *testing.T) {
+	storagetest.RunFifoPullRulesAndBoundedScanConformance(t, newPostgresPlacementHarness)
+}
+
+func TestProperty_BatchHeadSkipsNeverFits(t *testing.T) {
+	storagetest.RunBatchHeadSkipsNeverFitsProperty(t, newPostgresPlacementHarness)
+}
+
+func TestProperty_Pass_S1WithMixedDemand(t *testing.T) {
+	storagetest.RunPassS1WithMixedDemandProperty(t, newPostgresPlacementHarness)
+}
+
+func TestConformance_Cooldown_EveryPath(t *testing.T) {
+	storagetest.RunCooldownEveryPathConformance(t, newPostgresPlacementHarness)
+}
+
+func TestConformance_NodeReserve_TwoWorkersOneNode_NoOvercommit(t *testing.T) {
+	storagetest.RunNodeReserveTwoWorkersOneNodeNoOvercommitConformance(t, newPostgresPlacementHarness)
+}
+
+func TestConformance_NodeReserve_TelemetryAndHeadroom(t *testing.T) {
+	storagetest.RunNodeReserveTelemetryAndHeadroomConformance(t, newPostgresPlacementHarness)
+}
+
+func TestConformance_Holdable_SQLMatchesDomain(t *testing.T) {
+	storagetest.RunHoldableSQLMatchesDomainConformance(t, newPostgresPlacementHarness)
 }
