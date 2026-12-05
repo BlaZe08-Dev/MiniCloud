@@ -157,8 +157,10 @@ test-security: go-version
 # MINICLOUD_TEST_DATABASE_URL is unset (export it, as for test-db). Run once per slice that changes
 # the schema, for the latest release and for v1.2.0.
 COMPAT_TAG ?= v1.3.0
+# The tag reaches the recipe only as an environment variable, quoted (F-V2-3b-audit-1).
+test-compat: export COMPAT_TAG := $(COMPAT_TAG)
 test-compat: go-version
-	./scripts/test-compat.sh $(COMPAT_TAG)
+	./scripts/test-compat.sh "$$COMPAT_TAG"
 
 # DANGEROUS: runs the tests that stop and start the SHARED minicloud-postgres container.
 # Never part of test-db or any default target. Requires CONFIRM=minicloud-postgres.
