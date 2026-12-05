@@ -36,6 +36,8 @@ type Repository struct {
 
 	leaseDuration    time.Duration
 	sweepLockTimeout time.Duration
+	// placement holds the inputs of SubmitJob and DispatchNextJob (SetPlacementSettings, ADR-0023 V2-3c D5).
+	placement storage.PlacementSettings
 }
 
 // DefaultSweepLockTimeout bounds how long the sweeper waits for a workers or attempts row lock
@@ -597,9 +599,12 @@ func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
 		job.TimeoutSeconds,
 		job.CreatedAt,
 		job.UpdatedAt,
-	}, jobPlacementArgs(job)...)...)
+	}, submitPlacementArgs(job)...)...)
 	if err != nil {
 		return mapPgError(err)
+	}
+	if err := r.submitPlacementTx(ctx, tx, job); err != nil {
+		return err
 	}
 
 	// Record EventJobSubmitted
@@ -786,7 +791,9 @@ func (r *Repository) DispatchJob(ctx context.Context, jobID string, workerID str
 		UPDATE jobs
 		SET state = 'RUNNING', current_attempt_id = $2, not_before = NULL, updated_at = CURRENT_TIMESTAMP,
 		    assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assignment_lapses = 0,
-		    assigned_node_id = NULL
+		    assigned_node_id = NULL,
+		    unplaceable_since = NULL, unplaceable_reason = NULL, unplaceable_detail = NULL, unplaceable_episode_at = NULL,
+		    waiting_since = CASE WHEN req_memory_mb IS NOT NULL OR req_os IS NOT NULL OR req_arch IS NOT NULL THEN clock_timestamp() ELSE waiting_since END
 		WHERE id = $1;
 	`
 	if _, err := tx.Exec(ctx, updateJobQuery, jobID, attemptID); err != nil {
@@ -892,36 +899,18 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 
 	// Step 3: SELECT next eligible QUEUED job FOR UPDATE SKIP LOCKED
 	// Lock candidate job row FIRST to adhere to jobs -> workers lock order.
-	const selectJobQuery = `
-		SELECT id, task_type, payload, state, max_attempts, timeout_seconds, created_at, updated_at
-		FROM jobs
-		WHERE (state = 'QUEUED'
-		       OR (state = 'RETRYING' AND (not_before IS NULL OR not_before <= clock_timestamp())))
-		  AND task_type = ANY($1::text[])
-		ORDER BY created_at ASC, id ASC
-		LIMIT 1
-		FOR UPDATE SKIP LOCKED;
-	`
-	var (
-		job      domain.Job
-		jobState string
-	)
-	err = tx.QueryRow(ctx, selectJobQuery, supportedTasks).Scan(
-		&job.ID,
-		&job.TaskType,
-		&job.Payload,
-		&jobState,
-		&job.MaxAttempts,
-		&job.TimeoutSeconds,
-		&job.CreatedAt,
-		&job.UpdatedAt,
-	)
+	// The bounded, statically filtered scan of ADR-0023 Section 3.6 (INV-12r): at most B candidates
+	// in created_at, id order, locked one at a time with SKIP LOCKED, admission (rules 0 to 6) for
+	// this worker, assignment columns ignored (INV-12). Jobs without requirements pass rule 0, so the
+	// oldest dispatchable job not locked elsewhere is claimed, as before.
+	ps := r.placement
+	c, err := r.claimScanTx(ctx, tx, workerID, supportedTasks, claimScanArgs{
+		fifo: true, memory: ps.Memory, cooldown: ps.Cooldown, workerTimeout: ps.WorkerTimeout, limit: ps.BatchLimit,
+	})
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil, domain.ErrNoQueuedJobs
-		}
-		return nil, nil, mapPgError(err)
+		return nil, nil, err
 	}
+	job, jobState := c.job, c.state
 	job.State = domain.JobState(jobState)
 	fromJobState := jobState
 	if err := domain.ValidateJobTransition(job.State, domain.StateRunning); err != nil {
@@ -930,7 +919,7 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 
 	// Step 4: Lock Worker row FOR UPDATE (jobs is already locked)
 	const workerLockQuery = `
-		SELECT total_slots, status, supported_tasks
+		SELECT total_slots, status, supported_tasks, node_id
 		FROM workers
 		WHERE id = $1
 		FOR UPDATE;
@@ -939,8 +928,9 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 		totalSlots           int
 		workerStatus         string
 		lockedSupportedTasks []string
+		lockedNode           *string
 	)
-	err = tx.QueryRow(ctx, workerLockQuery, workerID).Scan(&totalSlots, &workerStatus, &lockedSupportedTasks)
+	err = tx.QueryRow(ctx, workerLockQuery, workerID).Scan(&totalSlots, &workerStatus, &lockedSupportedTasks, &lockedNode)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil, domain.ErrWorkerNotFound
@@ -961,6 +951,9 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 	}
 	if !taskSupported {
 		return nil, nil, domain.ErrWorkerTaskUnsupported
+	}
+	if c.checkNode && !sameNode(c.node, lockedNode) {
+		return nil, nil, domain.ErrNoQueuedJobs // re-registered to another node since the scan
 	}
 
 	// Step 5: Re-check worker capacity under lock
@@ -1016,9 +1009,7 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 		                      node_id, demand_memory_mb)
 		VALUES ($1, $2, $3, $4, $5, 'RUNNING', clock_timestamp(),
 		        clock_timestamp() + make_interval(secs => $6::double precision),
-		        (SELECT CASE WHEN j.req_memory_mb IS NOT NULL OR j.req_os IS NOT NULL OR j.req_arch IS NOT NULL THEN w.node_id END
-		         FROM jobs j, workers w WHERE j.id = $2 AND w.id = $4),
-		        (SELECT j.req_memory_mb FROM jobs j WHERE j.id = $2))
+		        $7, (SELECT j.req_memory_mb FROM jobs j WHERE j.id = $2))
 		RETURNING started_at, lease_expires_at;
 	`
 	var startedAt, leaseExpiresAt time.Time
@@ -1029,6 +1020,7 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 		workerID,
 		tokenHash,
 		r.leaseDuration.Seconds(),
+		c.node,
 	).Scan(&startedAt, &leaseExpiresAt)
 	if err != nil {
 		return nil, nil, mapPgError(err)
@@ -1041,7 +1033,9 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 		UPDATE jobs
 		SET state = 'RUNNING', current_attempt_id = $2, not_before = NULL, updated_at = clock_timestamp(),
 		    assigned_worker_id = NULL, assigned_at = NULL, assignment_expires_at = NULL, assignment_lapses = 0,
-		    assigned_node_id = NULL
+		    assigned_node_id = NULL,
+		    unplaceable_since = NULL, unplaceable_reason = NULL, unplaceable_detail = NULL, unplaceable_episode_at = NULL,
+		    waiting_since = CASE WHEN req_memory_mb IS NOT NULL OR req_os IS NOT NULL OR req_arch IS NOT NULL THEN clock_timestamp() ELSE waiting_since END
 		WHERE id = $1;
 	`
 	if _, err := tx.Exec(ctx, updateJobQuery, job.ID, attemptID); err != nil {
@@ -1319,6 +1313,11 @@ func (r *Repository) CommitAttempt(ctx context.Context, jobID, attemptID, leaseT
 	job.State = targetJobState
 	job.UpdatedAt = updatedAt
 	job.NotBefore = notBefore
+	if resolution.Retry {
+		if err := markWaitingTx(ctx, tx, jobID); err != nil {
+			return nil, err
+		}
+	}
 
 	// Step 6: Insert into results table. A RETRYING job has no result yet: the table holds one row
 	// per job, written when the job reaches a terminal state.

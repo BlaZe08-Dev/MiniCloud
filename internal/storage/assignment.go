@@ -50,6 +50,11 @@ type AssignParams struct {
 	// no longer suppresses a lapse (implementation note 25). The zero value means no end is known
 	// and the state stays pending.
 	GracePendingUntil time.Time
+	// Memory and Cooldown are the placement inputs of admission (ADR-0023 Section 5.2, rules 1, 4, 5
+	// and 6). WorkerTimeout above also decides presence for the holdable candidate filter (Section
+	// 6.1.1). Jobs without requirements never read them.
+	Memory   domain.MemoryHeadroom
+	Cooldown time.Duration
 }
 
 // LapseCounts reports whether an expired reservation revoked at repository time now counts as a
@@ -82,6 +87,13 @@ type ClaimOptions struct {
 	FallbackAge time.Duration
 	// AgeArmOpen is true only for a poll whose own refresh attempt failed in this call (N6).
 	AgeArmOpen bool
+	// Placement inputs of the fallback arms (ADR-0023 Sections 3.6 and 5.2): admission settings,
+	// presence for the holdable filter, and the bounded scan B (ClaimScanLimit: BatchLimit, or
+	// DefaultClaimScanLimit when unset). The own arm reads none of them.
+	Memory        domain.MemoryHeadroom
+	Cooldown      time.Duration
+	WorkerTimeout time.Duration
+	BatchLimit    int
 }
 
 // AssignedClaim is a successful poll claim, with the policy that made it.

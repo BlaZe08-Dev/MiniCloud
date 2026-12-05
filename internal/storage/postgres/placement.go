@@ -38,6 +38,67 @@ func jobPlacementArgs(job *domain.Job) []any {
 		job.UnplaceableSince, (*string)(job.UnplaceableReason), job.UnplaceableDetail, job.UnplaceableEpisodeAt, job.WaitingSince}
 }
 
+// submitPlacementArgs are jobPlacementArgs for SubmitJob: the requirements as given, and the
+// unplaceable columns and waiting_since NULL, because submit computes them (submitPlacementTx).
+func submitPlacementArgs(job *domain.Job) []any {
+	args := jobPlacementArgs(job)
+	for i := 3; i < len(args); i++ {
+		args[i] = nil
+	}
+	return args
+}
+
+// submitPlacementTx is the submit half of ADR-0023 Sections 6.1.3 and 6.1.4, inside the submit
+// transaction after the insert: for a job with requirements, waiting_since is set to database time,
+// holdable(j) is evaluated (domain.Holdable over the present workers, no lock on workers or nodes)
+// and, when false, unplaceable_since (database time), unplaceable_reason and unplaceable_detail are
+// set. No event is written: the sweeper writes JOB_UNPLACEABLE when the episode starts. A job
+// without requirements runs no extra query. job receives the stored values.
+func (r *Repository) submitPlacementTx(ctx context.Context, tx pgx.Tx, job *domain.Job) error {
+	job.UnplaceableSince, job.UnplaceableReason, job.UnplaceableDetail, job.UnplaceableEpisodeAt, job.WaitingSince = nil, nil, nil, nil, nil
+	if job.Requirements.IsEmpty() {
+		return nil
+	}
+	h, err := holdableTx(ctx, tx, job.Requirements, job.TaskType, r.placement.WorkerTimeout, r.placement.Memory)
+	if err != nil {
+		return err
+	}
+	var reason, detail *string
+	if !h.Holdable {
+		rs, d := string(h.Reason), h.Detail
+		reason, detail = &rs, &d
+	}
+	var waiting time.Time
+	var since *time.Time
+	if err := tx.QueryRow(ctx, `
+		UPDATE jobs SET waiting_since = clock_timestamp(),
+		       unplaceable_since = CASE WHEN $2::text IS NULL THEN NULL ELSE clock_timestamp() END,
+		       unplaceable_reason = $2, unplaceable_detail = $3
+		WHERE id = $1
+		RETURNING waiting_since, unplaceable_since;`, job.ID, reason, detail).Scan(&waiting, &since); err != nil {
+		return mapPgError(err)
+	}
+	waiting = waiting.UTC()
+	job.WaitingSince = &waiting
+	if since != nil {
+		u := since.UTC()
+		job.UnplaceableSince = &u
+		job.UnplaceableReason = (*domain.UnplaceableReason)(reason)
+		job.UnplaceableDetail = detail
+	}
+	return nil
+}
+
+// markWaitingTx sets waiting_since to database time for a job with requirements that became waiting
+// again by a retry (ADR-0023 Section 6.1.3). Its own statement, run only on the RETRYING branch, so
+// the commit and sweep statements of a job that does not retry never name a V2-3 column.
+func markWaitingTx(ctx context.Context, tx pgx.Tx, jobID string) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE jobs SET waiting_since = clock_timestamp()
+		WHERE id = $1 AND (req_memory_mb IS NOT NULL OR req_os IS NOT NULL OR req_arch IS NOT NULL);`, jobID)
+	return mapPgError(err)
+}
+
 // jobPlacementScan holds the placement columns that need a conversion.
 type jobPlacementScan struct {
 	memoryMB *int64
@@ -62,7 +123,12 @@ func (r *Repository) NodeSnapshot(ctx context.Context, nodeID string) (*domain.N
 		return nil, mapPgError(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	return nodeSnapshotTx(ctx, tx, nodeID)
+}
 
+// nodeSnapshotTx reads the admission inputs of nodeID inside tx (NodeSnapshot, and admission in the
+// pass and the claims, under the node lock).
+func nodeSnapshotTx(ctx context.Context, tx pgx.Tx, nodeID string) (*domain.NodeSnapshot, error) {
 	views, err := loadNodeViewsTx(ctx, tx, &nodeID, "", 0)
 	if err != nil {
 		return nil, err

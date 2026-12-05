@@ -14,7 +14,13 @@
 # tests/require-own-db.sh (own *_test database, never the shared minicloud_test).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-TAG=${1:?usage: scripts/test-compat.sh <tag>}
+TAG=${1-}
+# F-V2-3b-audit-1: a tag is a plain name; anything else is refused before any worktree, schema or
+# process exists (exit 2).
+if ! printf '%s' "$TAG" | grep -Eqx '[A-Za-z0-9._-]+' || [ "${TAG#-}" != "$TAG" ]; then
+  echo "test-compat: refused tag '$TAG': must match ^[A-Za-z0-9._-]+\$ and not start with '-'" >&2
+  exit 2
+fi
 
 if [ -z "${MINICLOUD_TEST_DATABASE_URL:-}" ]; then
   echo "SKIP: test-compat $TAG: MINICLOUD_TEST_DATABASE_URL is unset"

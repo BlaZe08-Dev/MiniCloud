@@ -43,6 +43,10 @@ type InMemoryRepository struct {
 	passMu          sync.Mutex
 	cursors         scheduler.CursorSet
 	passCompletedAt time.Time
+
+	// placement holds the inputs of SubmitJob and DispatchNextJob (SetPlacementSettings, ADR-0023
+	// V2-3c decision D5). Guarded by mu.
+	placement PlacementSettings
 }
 
 // InMemoryOption allows configuring an InMemoryRepository.
@@ -397,6 +401,19 @@ func (r *InMemoryRepository) SubmitJob(ctx context.Context, job *domain.Job) err
 	if err := copied.NormalizeRequirements(); err != nil {
 		return err
 	}
+	// ADR-0023 Sections 6.1.3 and 6.1.4: submit computes the unplaceable columns and waiting_since of
+	// a job with requirements; no event (the sweeper writes JOB_UNPLACEABLE at the episode start).
+	copied.UnplaceableSince, copied.UnplaceableReason, copied.UnplaceableDetail, copied.UnplaceableEpisodeAt, copied.WaitingSince = nil, nil, nil, nil, nil
+	if !copied.Requirements.IsEmpty() {
+		now := r.clock.Now()
+		markWaitingLocked(&copied, now)
+		if h := r.holdableLocked(&copied, r.placement.WorkerTimeout, r.placement.Memory, now); !h.Holdable {
+			since, reason, detail := now, h.Reason, h.Detail
+			copied.UnplaceableSince, copied.UnplaceableReason, copied.UnplaceableDetail = &since, &reason, &detail
+		}
+	}
+	job.UnplaceableSince, job.UnplaceableReason, job.UnplaceableDetail, job.UnplaceableEpisodeAt, job.WaitingSince =
+		copied.UnplaceableSince, copied.UnplaceableReason, copied.UnplaceableDetail, nil, copied.WaitingSince
 	r.jobs[job.ID] = &copied
 	r.jobOrder = append(r.jobOrder, job.ID)
 
@@ -479,6 +496,7 @@ func (r *InMemoryRepository) DispatchJob(ctx context.Context, jobID string, work
 	// job: dispatch by ID clears any reservation and the lapse count (ADR-0017 Section 1.1).
 	job.ClearAssignment()
 	job.AssignmentLapses = 0
+	markClaimedLocked(job, r.clock.Now())
 
 	// Calculate monotonic attempt number
 	attemptNo := 1
@@ -560,15 +578,11 @@ func (r *InMemoryRepository) DispatchNextJob(ctx context.Context, workerID strin
 		return nil, nil, domain.ErrWorkerNoCapacity
 	}
 
-	// Select next eligible QUEUED job in FIFO order matching worker supported tasks
-	var selectedJob *domain.Job
-	for _, id := range r.jobOrder {
-		j := r.jobs[id]
-		if j != nil && r.isDispatchableLocked(j) && worker.SupportsTask(j.TaskType) {
-			selectedJob = j
-			break
-		}
-	}
+	// The bounded, statically filtered scan of ADR-0023 Section 3.6 (INV-12r): the oldest of at most
+	// B holdable dispatchable jobs the worker supports that passes rules 0 to 6 for this worker;
+	// assignment columns are ignored (INV-12).
+	ps := r.placement
+	selectedJob := r.claimScanLocked(worker, func(j *domain.Job) bool { return true }, ps.Memory, ps.Cooldown, ps.WorkerTimeout, ps.BatchLimit)
 	if selectedJob == nil {
 		return nil, nil, domain.ErrNoQueuedJobs
 	}
@@ -588,6 +602,7 @@ func (r *InMemoryRepository) DispatchNextJob(ctx context.Context, workerID strin
 	selectedJob.NotBefore = nil
 	selectedJob.ClearAssignment()
 	selectedJob.AssignmentLapses = 0
+	markClaimedLocked(selectedJob, now)
 
 	// Calculate monotonic attempt number derived from max existing attempt_no + 1
 	attemptNo := 0
@@ -752,6 +767,9 @@ func (r *InMemoryRepository) CommitAttempt(ctx context.Context, jobID, attemptID
 	att.ErrorClass = class
 	job.UpdatedAt = now
 	job.NotBefore = nil
+	if targetState == domain.StateRetrying {
+		markWaitingLocked(job, now) // ADR-0023 Section 6.1.3: a retry makes the job waiting again
+	}
 	if failed {
 		details["error_class"] = string(class)
 		details["attempt_no"] = att.AttemptNo
@@ -1100,6 +1118,7 @@ func (r *InMemoryRepository) sweepAttemptLocked(job *domain.Job, att *domain.Att
 		notBefore := now.Add(delay)
 		job.UpdatedAt = now
 		job.NotBefore = &notBefore
+		markWaitingLocked(job, now)
 		markLost()
 		leaseExpiredEvent()
 		jobEvent(domain.JobEventRetrying, from, domain.StateRetrying, map[string]any{

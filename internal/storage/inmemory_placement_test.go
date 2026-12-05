@@ -37,6 +37,18 @@ func newInMemoryPlacementHarness(t *testing.T) storagetest.PlacementHarness {
 				t.Fatalf("UpdateAttempt(%s): %v", attemptID, err)
 			}
 		},
+		HoldableEval: func(t *testing.T, s storage.PlacementSettings) map[string]map[string]bool {
+			t.Helper()
+			jobs, err := repo.ListQueuedJobs(ctx)
+			if err != nil {
+				t.Fatalf("ListQueuedJobs: %v", err)
+			}
+			submit := map[string]bool{}
+			for _, j := range jobs {
+				submit[j.ID] = j.UnplaceableReason == nil
+			}
+			return map[string]map[string]bool{"holdableLocked": repo.HoldableForTest(s), "submit": submit}
+		},
 	}
 }
 
@@ -88,4 +100,139 @@ func TestConformance_Worker_ReRegisterKeepsNodeDemand(t *testing.T) {
 
 func TestConformance_NodeSnapshot_RecentWindow(t *testing.T) {
 	storagetest.RunNodeSnapshotRecentWindowConformance(t, newInMemoryPlacementHarness)
+}
+
+// The shared ADR-0023 slice V2-3c admission cases (storagetest/admission.go).
+
+func TestConformance_LegacyWorker_ZeroDemandUnchanged_ConstraintRefused(t *testing.T) {
+	storagetest.RunLegacyWorkerZeroDemandUnchangedConstraintRefusedConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_NodeReserve_UnknownCapacityRefusesDemand(t *testing.T) {
+	storagetest.RunNodeReserveUnknownCapacityRefusesDemandConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_OwnArm_NodeChangedRevokes(t *testing.T) {
+	storagetest.RunOwnArmNodeChangedRevokesConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_FallbackArm_SkipsInadmissibleHead(t *testing.T) {
+	storagetest.RunFallbackArmSkipsInadmissibleHeadConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_FifoPull_RulesAndBoundedScan(t *testing.T) {
+	storagetest.RunFifoPullRulesAndBoundedScanConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestProperty_BatchHeadSkipsNeverFits(t *testing.T) {
+	storagetest.RunBatchHeadSkipsNeverFitsProperty(t, newInMemoryPlacementHarness)
+}
+
+func TestProperty_Pass_S1WithMixedDemand(t *testing.T) {
+	storagetest.RunPassS1WithMixedDemandProperty(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_Cooldown_EveryPath(t *testing.T) {
+	storagetest.RunCooldownEveryPathConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_NodeReserve_TwoWorkersOneNode_NoOvercommit(t *testing.T) {
+	storagetest.RunNodeReserveTwoWorkersOneNodeNoOvercommitConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_NodeReserve_TelemetryAndHeadroom(t *testing.T) {
+	storagetest.RunNodeReserveTelemetryAndHeadroomConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_Holdable_SQLMatchesDomain(t *testing.T) {
+	storagetest.RunHoldableSQLMatchesDomainConformance(t, newInMemoryPlacementHarness)
+}
+
+// The shared ADR-0023 slice V2-3c unplaceable cases (storagetest/unplaceable.go), one test per case.
+
+func runUnplaceableCase(t *testing.T, cases []storagetest.UnplaceableCase, name string) {
+	t.Helper()
+	for _, c := range cases {
+		if c.Name == name {
+			c.Run(t, newInMemoryPlacementHarness)
+			return
+		}
+	}
+	t.Fatalf("no unplaceable case %q", name)
+}
+
+func TestConformance_Unplaceable_Core_SubmitMarksNoEvent(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "SubmitMarksNoEvent")
+}
+
+func TestConformance_Unplaceable_Core_EpisodeAfterWorkerTimeout(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "EpisodeAfterWorkerTimeout")
+}
+
+func TestConformance_Unplaceable_Core_HoldableBeforeDelayWritesNoEvent(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "HoldableBeforeDelayWritesNoEvent")
+}
+
+func TestConformance_Unplaceable_Core_ReasonChangeWritesNoEvent(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "ReasonChangeWritesNoEvent")
+}
+
+func TestConformance_Unplaceable_Core_FailsAtIsFirstObservationPlusLimit(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "FailsAtIsFirstObservationPlusLimit")
+}
+
+func TestConformance_Unplaceable_Core_LimitShorterThanDelayFailsRightAfterEvent(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "LimitShorterThanDelayFailsRightAfterEvent")
+}
+
+func TestConformance_Unplaceable_Core_ZeroRequirementNeverMarked(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "ZeroRequirementNeverMarked")
+}
+
+func TestConformance_Unplaceable_Core_NodeJoinClearsAndJobRuns(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "NodeJoinClearsAndJobRuns")
+}
+
+func TestConformance_Unplaceable_Core_DeadlineFailsFromQueued(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "DeadlineFailsFromQueued")
+}
+
+func TestConformance_Unplaceable_Core_DeadlineFailsFromRetrying(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "DeadlineFailsFromRetrying")
+}
+
+func TestConformance_Unplaceable_Core_NodePresentAtDeadlineSavesJob(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "NodePresentAtDeadlineSavesJob")
+}
+
+func TestConformance_Unplaceable_Core_LeaveAndReturnStartsNewEpisode(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "LeaveAndReturnStartsNewEpisode")
+}
+
+func TestConformance_Unplaceable_Core_LimitZeroMarksButNeverFails(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "LimitZeroMarksButNeverFails")
+}
+
+func TestConformance_Unplaceable_Core_CancelWins(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "CancelWins")
+}
+
+func TestConformance_Unplaceable_Core_ClaimClearsColumns(t *testing.T) {
+	runUnplaceableCase(t, storagetest.CoreUnplaceableCases, "ClaimClearsColumns")
+}
+
+func TestConformance_Unplaceable_NeverAdmittedFailsNotAdmitted(t *testing.T) {
+	runUnplaceableCase(t, storagetest.UnplaceableCases, "NeverAdmittedFailsNotAdmitted")
+}
+
+func TestConformance_Unplaceable_DeadlineClearsStaleReservation(t *testing.T) {
+	runUnplaceableCase(t, storagetest.UnplaceableCases, "DeadlineClearsStaleReservation")
+}
+
+func TestConformance_WaitingSince_EverySite(t *testing.T) {
+	storagetest.RunWaitingSinceSitesConformance(t, newInMemoryPlacementHarness)
+}
+
+func TestConformance_UnplaceableColumns_EveryClaimSite(t *testing.T) {
+	storagetest.RunUnplaceableColumnSitesConformance(t, newInMemoryPlacementHarness)
 }
