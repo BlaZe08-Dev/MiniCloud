@@ -172,6 +172,7 @@ func (w *LeaseSweeper) Tick(ctx context.Context) error {
 			"until", next.windowUntil, "window", w.window)
 	}
 	w.report(res)
+	w.svc.sweepUnplaceable(ctx, now, grace)
 	return nil
 }
 
