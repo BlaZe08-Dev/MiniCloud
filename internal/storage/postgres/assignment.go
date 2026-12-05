@@ -300,24 +300,7 @@ func assignReserve(ctx context.Context, tx pgx.Tx, p storage.AssignParams, res *
 		// candidate only if holdable(j) (ADR-0023 Section 3.5, option B'; the static filter, Section
 		// 6.1.1): some present worker of the type has a node whose current hardware row could hold it
 		// with nothing reserved.
-		candRows, err := tx.Query(ctx, `
-			SELECT j.id, j.req_memory_mb::bigint, j.req_os, j.req_arch FROM jobs j
-			WHERE j.task_type = $1 AND j.assigned_worker_id IS NULL AND j.assignment_lapses < $2 AND (j.state = 'QUEUED' OR (j.state = 'RETRYING' AND (j.not_before IS NULL OR j.not_before <= clock_timestamp())))
-			  AND ((j.req_memory_mb IS NULL AND j.req_os IS NULL AND j.req_arch IS NULL) OR EXISTS (
-				SELECT 1 FROM workers hw
-				CROSS JOIN LATERAL (SELECT nh.os, nh.arch, nh.memory_total_bytes FROM node_hardware nh
-				                    WHERE nh.node_id = hw.node_id ORDER BY nh.version DESC LIMIT 1) hh
-				WHERE hw.status = 'HEALTHY'
-				  AND hw.last_heartbeat_at > clock_timestamp() - make_interval(secs => $4::double precision)
-				  AND j.task_type = ANY(hw.supported_tasks)
-				  AND (j.req_os IS NULL OR hh.os = j.req_os)
-				  AND (j.req_arch IS NULL OR hh.arch = j.req_arch)
-				  AND (j.req_memory_mb IS NULL OR ($5::boolean AND hw.checks_resources AND hh.memory_total_bytes IS NOT NULL
-				       AND j.req_memory_mb::bigint <= hh.memory_total_bytes / 1048576
-				           - ceil(GREATEST($6::bigint * 1048576, ceil(hh.memory_total_bytes * $7::bigint / 100.0)) / 1048576.0)::bigint))))
-			ORDER BY j.created_at ASC, j.id ASC
-			LIMIT $3
-			FOR UPDATE OF j SKIP LOCKED;`, ty, p.MaxLapses, p.BatchLimit,
+		candRows, err := tx.Query(ctx, passCandidateSQL, ty, p.MaxLapses, p.BatchLimit,
 			p.WorkerTimeout.Seconds(), p.Memory.Configured, p.Memory.MinFreeReserveMB, p.Memory.ReservePercent)
 		if err != nil {
 			return nil, mapPgError(err)
@@ -916,6 +899,27 @@ func (r *Repository) claimScanTx(ctx context.Context, tx pgx.Tx, workerID string
 	return nil, domain.ErrNoQueuedJobs
 }
 
+// passCandidateSQL is the pass's per-type candidate read ($1 type, $2 max lapses, $3 batch limit,
+// $4 to $7 the holdable inputs).
+const passCandidateSQL = `
+			SELECT j.id, j.req_memory_mb::bigint, j.req_os, j.req_arch FROM jobs j
+			WHERE j.task_type = $1 AND j.assigned_worker_id IS NULL AND j.assignment_lapses < $2 AND (j.state = 'QUEUED' OR (j.state = 'RETRYING' AND (j.not_before IS NULL OR j.not_before <= clock_timestamp())))
+			  AND ((j.req_memory_mb IS NULL AND j.req_os IS NULL AND j.req_arch IS NULL) OR EXISTS (
+				SELECT 1 FROM workers hw
+				CROSS JOIN LATERAL (SELECT nh.os, nh.arch, nh.memory_total_bytes FROM node_hardware nh
+				                    WHERE nh.node_id = hw.node_id ORDER BY nh.version DESC LIMIT 1) hh
+				WHERE hw.status = 'HEALTHY'
+				  AND hw.last_heartbeat_at > clock_timestamp() - make_interval(secs => $4::double precision)
+				  AND j.task_type = ANY(hw.supported_tasks)
+				  AND (j.req_os IS NULL OR hh.os = j.req_os)
+				  AND (j.req_arch IS NULL OR hh.arch = j.req_arch)
+				  AND (j.req_memory_mb IS NULL OR ($5::boolean AND hw.checks_resources AND hh.memory_total_bytes IS NOT NULL
+				       AND j.req_memory_mb::bigint <= hh.memory_total_bytes / 1048576
+				           - ceil(GREATEST($6::bigint * 1048576, ceil(hh.memory_total_bytes * $7::bigint / 100.0)) / 1048576.0)::bigint))))
+			ORDER BY j.created_at ASC, j.id ASC
+			LIMIT $3
+			FOR UPDATE OF j SKIP LOCKED;`
+
 // claimScanReadSQL reads the scan's candidates without locks. $2 true is fifo_pull (no arm
 // predicate); otherwise the fallback arms: no live reservation, and the lapse limit ($3) or the age
 // arm ($4 open, dispatchable and pass silent for $5 seconds). The last clause is holdable(j) with
@@ -1026,6 +1030,9 @@ func (r *Repository) claimRestTx(ctx context.Context, tx pgx.Tx, workerID string
 	}
 	if c.checkNode && !sameNode(c.node, lockedNode) {
 		return nil, domain.ErrNoQueuedJobs // re-registered to another node since the arm's read
+	}
+	if !c.checkNode && !c.job.Requirements.IsEmpty() {
+		c.node = lockedNode // own arm with assigned_node_id NULL: the worker's node, read under its lock
 	}
 	var activeWorkerAttempts int
 	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM attempts WHERE worker_id = $1 AND state IN ('PENDING', 'RUNNING');`, workerID).Scan(&activeWorkerAttempts); err != nil {
