@@ -484,6 +484,11 @@ func TestWorker_Decline_Delivery(t *testing.T) {
 		{404, "NOT_A_CODE_WE_KNOW", noEndpoint},
 		{405, "", noEndpoint},
 		{400, "INVALID_REQUEST", rejected},
+		{400, "", rejected},
+		// Any other 4xx except 408 and 429 is final (fix round 1, change A).
+		{401, "", ""},
+		{413, "", ""},
+		{422, "UNPROCESSABLE", ""},
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprintf("%d_%s", c.status, c.code), func(t *testing.T) {
@@ -543,6 +548,30 @@ func TestWorker_Decline_RetriesWithBackoff(t *testing.T) {
 	}
 	if !backoff {
 		t.Fatalf("no delivery backoff timer in %v", r.clk.Requested())
+	}
+}
+
+// TestWorker_Decline_RetriedAnswers: 408, 429 and a 400 MALFORMED_JSON (a transit fault) are retried;
+// the 200 that follows ends the decline with two requests, no /result and no execution.
+func TestWorker_Decline_RetriedAnswers(t *testing.T) {
+	cases := []struct {
+		status int
+		code   string
+	}{{408, ""}, {429, ""}, {400, "MALFORMED_JSON"}}
+	for _, c := range cases {
+		t.Run(fmt.Sprintf("%d_%s", c.status, c.code), func(t *testing.T) {
+			r := newCRig(t, nil, 1)
+			r.coord.decline = func(n int) (int, string) {
+				if n == 1 {
+					return c.status, c.code
+				}
+				return 200, ""
+			}
+			r.stepUntil(r.runAsync(context.Background(), dasg("a1", mem(1), rcOK)), 50*time.Millisecond)
+			if r.coord.count("decline") != 2 || r.coord.count("result") != 0 || r.spy.calls.Load() != 0 {
+				t.Fatalf("declines %d results %d executions %d, want 2, 0, 0", r.coord.count("decline"), r.coord.count("result"), r.spy.calls.Load())
+			}
+		})
 	}
 }
 
@@ -801,4 +830,70 @@ func TestWorker_Register_ChecksResources_D5SecondBodyFalse(t *testing.T) {
 	if checksField(t, b[0]) != true || checksField(t, b[1]) != false || checksField(t, b[2]) != true {
 		t.Fatalf("checks_resources in the three registrations: %q", b)
 	}
+}
+
+// TestWorker_Register_ChecksResources_FalseLogsCause: attached to a node, every false registration
+// logs one warning with exactly one cause and no raw error text; true and no node log none.
+func TestWorker_Register_ChecksResources_FalseLogsCause(t *testing.T) {
+	const msg = "registering with checks_resources=false"
+	register := func(t *testing.T, r *ntRig, attach bool) {
+		t.Helper()
+		if attach {
+			worker.AttachNodeForTest(r.agent, "node-1")
+		} else {
+			worker.DetachNodeForTest(r.agent)
+		}
+		if err := worker.RegisterForTest(context.Background(), r.agent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	causes := func(logs string) []string {
+		var out []string
+		for _, line := range strings.Split(logs, "\n") {
+			if strings.Contains(line, msg) {
+				var e map[string]any
+				_ = json.Unmarshal([]byte(line), &e)
+				if e["worker_id"] != "w1" {
+					t.Fatalf("log line without worker_id w1: %s", line)
+				}
+				out = append(out, fmt.Sprint(e["cause"]))
+			}
+		}
+		return out
+	}
+	cases := []struct {
+		name   string
+		probe  platform.Probe
+		attach bool
+		want   []string
+	}{
+		{"probe_error", &memProbe{avail: availMiB(1000), err: errors.New("secret-probe-text")}, true, []string{"probe_error"}},
+		{"memory_unknown", &memProbe{}, true, []string{"memory_unknown"}},
+		{"probe_unavailable", nil, true, []string{"probe_unavailable"}},
+		{"true logs none", &memProbe{avail: availMiB(1000)}, true, nil},
+		{"no node logs none", &memProbe{}, false, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := ntSetup(t, ntCfg{}, nil)
+			logs := r.logs
+			worker.SetCheckProbeForTest(r.agent, c.probe)
+			register(t, r, c.attach)
+			if got := causes(logs.String()); !slices.Equal(got, c.want) || strings.Contains(logs.String(), "secret-probe-text") {
+				t.Fatalf("causes %v, want %v; logs %s", got, c.want, logs.String())
+			}
+		})
+	}
+	t.Run("probe_busy", func(t *testing.T) {
+		r := ntSetup(t, ntCfg{}, nil)
+		logs := r.logs
+		hang := make(chan struct{})
+		t.Cleanup(func() { close(hang) })
+		worker.SetCheckProbeForTest(r.agent, &memProbe{avail: availMiB(1000), hang: hang})
+		register(t, r, true) // abandoned after the probe timeout: probe_error
+		register(t, r, true) // that call has not returned: probe_busy
+		if got := causes(logs.String()); !slices.Equal(got, []string{"probe_error", "probe_busy"}) {
+			t.Fatalf("causes %v, want [probe_error probe_busy]; logs %s", got, logs.String())
+		}
+	})
 }

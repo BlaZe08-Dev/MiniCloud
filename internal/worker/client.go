@@ -164,8 +164,8 @@ func (a *Agent) SetClock(c Clock) {
 	a.clock = c
 }
 
-// SetProbeFactory replaces the platform probe constructor used when node reporting is on (call
-// before Run). End-to-end tests outside this package use it to give a real worker a fake probe.
+// SetProbeFactory replaces the platform probe constructor used when node reporting is on (tests
+// only; call before Run). End-to-end tests outside this package use it to give a real worker a fake probe.
 func (a *Agent) SetProbeFactory(f func(stateDir string) platform.Probe) { a.newProbe = f }
 
 // pollSleep blocks for d between work polls. It waits on the agent clock, which is the real

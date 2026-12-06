@@ -41,7 +41,10 @@ type checkOutcome struct {
 	reserveMB, recentMB, demMB int64
 }
 
-var errProbeUnavailable = errors.New("no resource probe, or the previous call has not returned")
+var (
+	errProbeUnavailable = errors.New("no resource probe")
+	errProbeBusy        = errors.New("the previous resource probe call has not returned")
+)
 
 // sampleMemory makes one checkProbe.Telemetry call bounded by probeCallTimeout and returns the
 // available memory (nil: unknown). The caller holds checkMu. A probe that ignores its context is
@@ -49,8 +52,11 @@ var errProbeUnavailable = errors.New("no resource probe, or the previous call ha
 // stacking goroutines on it. A panic in the probe is recovered as an error.
 func (a *Agent) sampleMemory(ctx context.Context) (*int64, error) {
 	p := a.checkProbe
-	if p == nil || !a.probeBusy.CompareAndSwap(false, true) {
+	if p == nil {
 		return nil, errProbeUnavailable
+	}
+	if !a.probeBusy.CompareAndSwap(false, true) {
+		return nil, errProbeBusy
 	}
 	pctx, cancel := context.WithTimeout(ctx, probeCallTimeout)
 	defer cancel()
@@ -80,6 +86,7 @@ func (a *Agent) sampleMemory(ctx context.Context) (*int64, error) {
 
 // checksResources is the checks_resources member of a registration: true only while attached to a
 // node and when one live probe call reports available memory (ADR-0023 Section 7.5 "Old workers").
+// A false while attached is logged once with its cause (never the raw error text).
 func (a *Agent) checksResources(ctx context.Context, nodeID *string) bool {
 	if nodeID == nil {
 		return false
@@ -87,7 +94,22 @@ func (a *Agent) checksResources(ctx context.Context, nodeID *string) bool {
 	a.checkMu.Lock()
 	defer a.checkMu.Unlock()
 	avail, err := a.sampleMemory(ctx)
-	return err == nil && avail != nil
+	cause := ""
+	switch {
+	case errors.Is(err, errProbeUnavailable):
+		cause = "probe_unavailable"
+	case errors.Is(err, errProbeBusy):
+		cause = "probe_busy"
+	case err != nil:
+		cause = "probe_error"
+	case avail == nil:
+		cause = "memory_unknown"
+	default:
+		return true
+	}
+	slog.Warn("registering with checks_resources=false; the coordinator will not place jobs with memory_mb on this worker",
+		"worker_id", a.cfg.WorkerID, "cause", cause)
+	return false
 }
 
 // finalCheck is the worker's last memory test before running asg (ADR-0023 Section 7.5). skip is
@@ -173,8 +195,8 @@ func (a *Agent) declineOnce(ctx context.Context, asg *coordinator.WorkAssignment
 
 // deliverDecline delivers a decline with the result delivery's budget, backoff, lost-lease and
 // shutdown rules (ADR-0023 Section 7.5). The job is never run. A coordinator without the endpoint
-// (404 without a recognised code, 405) or one that rejects the body (400) gets one TRANSIENT failure
-// on /result instead.
+// (404 without a recognised code, 405) or one that rejects the body (400 other than MALFORMED_JSON)
+// gets one TRANSIENT failure on /result instead. Any other 4xx except 408 and 429 is final.
 func (a *Agent) deliverDecline(ctx context.Context, run *attemptRun, asg *coordinator.WorkAssignment, reason domain.DeclineReason) {
 	dctx, expired, stop := a.deliveryBudget(ctx, asg)
 	defer stop()
@@ -195,8 +217,14 @@ func (a *Agent) deliverDecline(ctx context.Context, run *attemptRun, asg *coordi
 			return
 		case err == nil && (status == http.StatusNotFound || status == http.StatusMethodNotAllowed):
 			fallback = "declined: coordinator has no decline endpoint"
+		case err == nil && status == http.StatusBadRequest && code == "MALFORMED_JSON":
+			// The body is json.Marshal output, so this is a transit fault: retry (as isValidationRejection).
 		case err == nil && status == http.StatusBadRequest:
 			fallback = "declined: rejected by coordinator (HTTP 400)"
+		case err == nil && status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusTooManyRequests:
+			slog.Warn("coordinator refused the decline (final); the lease will expire and the job be reclaimed",
+				"job_id", asg.JobID, "attempt_id", asg.AttemptID, "status", status, "code", code)
+			return
 		}
 		if fallback != "" {
 			slog.Warn("coordinator did not take the decline; reporting one TRANSIENT failure instead",
@@ -205,7 +233,7 @@ func (a *Agent) deliverDecline(ctx context.Context, run *attemptRun, asg *coordi
 			a.deliverResult(ctx, run, asg, 1, "", fallback, domain.ClassTransient)
 			return
 		}
-		// 5xx, 429, transport errors and anything else: retry until the budget.
+		// 5xx, 408, 429, 400 MALFORMED_JSON and transport errors: retry until the budget.
 		slog.Warn("decline not delivered, retrying", "job_id", asg.JobID, "attempt_id", asg.AttemptID, "status", status, "err", err, "attempt", n)
 		t := a.clock.NewTimer(ComputeBackoffWithJitter(n, deliveryBackoffBase, deliveryBackoffMax))
 		select {
