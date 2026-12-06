@@ -26,18 +26,17 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|---|---|---|
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | V2-3e | ADR-0023 Section 11: `mcbench s6`, the flip-flop benchmark (harness only; the owner makes the real run) | Claude Code | Gemini | agent/claude/V2-3e | in progress (built; awaiting audit) |
-| BENCH-FIX-1 | `mcbench` `idle_check` is "overridden" for a raised `-max-load` (ADR-0021 Section 3 rule 4) | Claude Code | orchestrator review | agent/claude/BENCH-FIX-1 | in progress (built; awaiting review) |
-
-### BENCH-FIX-1 — `idle_check` is always "passed"
-- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/BENCH-FIX-1`, based on `origin/main` at `f6571a0`. Status: in progress (built; awaiting review).
-- Goal: `idle_check` is "overridden" when `-max-load` is above the default `DefaultMaxLoad` (1.0, also the flag default) and "passed" otherwise; the load check is unchanged; tests and mutants; kept results checked.
-- Out of scope: anything under `internal/**`; s6 behaviour beyond this field; editing kept result files; running a kept benchmark.
-- Owned files: `cmd/mcbench/main.go`, `cmd/mcbench/report.go`, `cmd/mcbench/*_test.go`, `docs/benchmarks/README.md`, `docs/agents/TASKS.md` (this entry), `reports/claude/BENCH-FIX-1.md`.
+| V2-3f-investigate | Investigate s6 head-of-line stall, FAILED jobs, ADR-0023 limits, and 503 poll errors (investigation only) | Gemini | orchestrator review | agent/gemini/V2-3f-investigate | in progress (built; awaiting review) |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
 - Goal: verify `v1.3.0` tag (`459ff4f`) and published release assets, reproduce the tarball checksum, update `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, and two lines in `docs/adr/0023-resource-aware-placement.md`.
 - Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (release lines and badge only), `docs/roadmap.md` (release line), `docs/agents/TASKS.md`, `docs/adr/0023-resource-aware-placement.md` (two lines), `reports/gemini/REL-6.md`.
+
+### V2-3f-investigate — Investigate s6 head-of-line stall, FAILED jobs, ADR-0023 limits, and 503 poll errors
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V2-3f-investigate`, based on `origin/main` at `cb13a81`. Status: in progress (built; awaiting review).
+- Goal: answer Q1–Q5 on the `mcbench -scenario s6` head-of-line stall, FAILED jobs in scripts 3 and 5, ADR-0023 Section 3.5/3.6/6.1/A18, normal-user reachability, and 503 `NO_WORKERS_AVAILABLE` poll errors without modifying production code.
+- Owned files: `internal/storage/postgres/zz_investigate_v23f_test.go`, `docs/agents/TASKS.md`, `reports/gemini/V2-3f-investigate.md`.
 
 ## Done
 
