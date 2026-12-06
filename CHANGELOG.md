@@ -8,17 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Worker side of resource-aware placement (V2-3d2b, PR #96 `94562bc`, audit PR #97 `258c13a`, ADR-0023):**
+  - `checks_resources` on every registration (`true` only when attached to a node and one live probe read, bounded to `2 s` under `checkMu`, returns a non-nil memory value; logs a warning with `cause` of `probe_unavailable`, `probe_busy`, `probe_error` or `memory_unknown` when `false` while attached, never the raw error text).
+  - Final memory check (`finalCheck`) after lease renewal starts and before the executor: skipped with no probe call when the job has no `memory_mb`; missing or out-of-range `resource_check` gives `probe_unknown`; `ownRecent` sums this worker's other active recorded attempts received within `telemetry_interval_ms`; a hanging probe is abandoned at `2 s` and subsequent checks fail fast until it returns.
+  - `POST /v1/jobs/{id}/attempts/{attempt_id}/decline` delivery (`deliverDecline`) reuses the result delivery budget, backoff, lost-lease and shutdown rules (`200` done; `409`, `403`, and `404` with a recognised error code final; `404` with another code, `405`, and `400` other than `MALFORMED_JSON` emit one `TRANSIENT` `/result` fallback; `400 MALFORMED_JSON`, `5xx`, `408`, `429` and transport errors retried until budget; any other `4xx` final and silent).
+  - Needs no coordinator change; old coordinators (`v1.3.0`, `v1.2.0`) accept the new register body with HTTP `200`.
 - **Coordinator side of resource-aware placement wire (V2-3d2a, PR #93 `a9802eb`, audit PR #94 `dc3e033`, ADR-0023):**
   - `requirements` (`memory_mb`, `os`, `arch`) on `POST /v1/jobs`, decoded in two passes (`400 MALFORMED_JSON` for wrong type, duplicate name or invalid UTF-8; `400 INVALID_REQUEST` for unknown members, range/`os`/`arch` validation, or `memory_mb` when memory settings are unset).
   - Job view members `requirements` and `unplaceable` (`{reason, detail, since, fails_at}`) on `POST /v1/jobs` (201), `GET /v1/jobs/{id}` and the decline reply (`unplaceable` shown only for `QUEUED`, `RETRYING` or `FAILED`; `fails_at` omitted when the limit is `0` and on `FAILED` jobs).
   - `checks_resources` on `POST /v1/workers/register` (absent/`null`/`false` stored `false`, non-boolean `400 MALFORMED_JSON`, re-registering without it resets to `false`) and always present in `GET /v1/workers`.
   - Poll assignment members `requirements` and `resource_check` (`{memory_reserve_mb, telemetry_interval_ms}`) for jobs with `memory_mb`.
-  - `POST /v1/jobs/{id}/attempts/{attempt_id}/decline` (`memory`, `probe_unknown`) and error code `409 DECLINE_NOT_ALLOWED` (job has no `memory_mb` demand).
+  - `POST /v1/jobs/{id}/attempts/{attempt_id}/decline` (`memory`, `probe_unknown`) and error code `409 DECLINE_NOT_ALLOWED` (job has no `memory_mb` demand, or `memory` decline by an attempt with no `node_id`).
 
 ### Changed
 - **OV-12 edge on `POST /v1/jobs` (V2-3d2a):** a request that already sent a malformed `requirements` member (ignored before, since the top level tolerates unknown members) now gets `400` where it got `201`.
 
 ### Fixed
+- **Duplicate delivery of one attempt id:** the worker's recent-demand record now counts copies, so it is kept while a copy still runs (V2-3d2b fix round 2, PR #98).
+- **Submit lock contention (V2-3d2b Part 0):** `POST /v1/jobs` no longer waits behind a slow poll because `DefaultMaxAttempts` reads under `settingsMu.RLock()` (`internal/coordinator/service.go`).
 - **Decline cap wiring and used-attempts counts (V2-3d2a):** `MINICLOUD_PLACEMENT_MAX_DECLINES` (`Service.SetMaxDeclines` via `applyPlacementConfig`) now reaches the coordinator service; `cmd/mc/failure.go` and `tests/internal/sectest/invariants.go` no longer count `DECLINED` attempts as used. Also includes V2-3d1 Part 0 fixes (`scripts/test-compat.sh` 64-char tag cap, `storagetest/decline.go` `waiting_since` and forced `not_before` cases).
 
 ## [1.3.0] - 2026-12-03
