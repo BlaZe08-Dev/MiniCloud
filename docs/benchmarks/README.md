@@ -30,7 +30,7 @@
 No C4 result is recorded here yet.
 
 ## How to read a result
-Each run writes `<scenario>-<UTC date>-<short commit>.json` and `.md`. The JSON holds the command, parameters, the environment record, every warm-up value (labelled `warmup_discarded` and excluded from statistics), every recorded value and the statistics. Percentiles are nearest-rank; for N below 20 the p95 equals the maximum and the table says so. A series with N=0 shows `n/a` in the table and its JSON `stats` object holds only `"n": 0`. Nothing is trimmed and no mean is reported. A result whose environment record is incomplete is refused (`invalid`) and no file is written.
+Each run writes `<scenario>-<UTC date>-<short commit>.json` and `.md` (since `BENCH-FIX-2` PR #105 `64a11cf`, `s6 -real` writes `s6-real-<UTC date>-<short commit>.json` and `.md`, simulated `s6` stays `s6-<UTC date>-<short commit>`, `s1` to `s5` are unchanged, and a run refuses to overwrite an existing result file). The JSON holds the command, parameters, the environment record, every warm-up value (labelled `warmup_discarded` and excluded from statistics), every recorded value and the statistics. Percentiles are nearest-rank; for N below 20 the p95 equals the maximum and the table says so. A series with N=0 shows `n/a` in the table and its JSON `stats` object holds only `"n": 0`. Nothing is trimmed and no mean is reported. A result whose environment record is incomplete is refused (`invalid`) and no file is written.
 
 ## Kept results
 The files in this directory come from real runs on the machine described in each file's environment record (commit `deaa293`, one run per scenario; S2 was re-run at commit `d07c59e` in fix round 1). They are not examples.
@@ -47,23 +47,32 @@ S5 was run once per row at commit `a5192b1`, with `-workers 3 -slots 1 -sleep-ms
 Each has a `.json` and a `.md`. The intervals are measurement points, not proposals. The `dirty` flag is true in these files because an untracked folder of the owner (`Claude outputs/`) was in the worktree; all code was committed.
 
 ### s6 results
-Two result sets are kept from owner runs on `main` at `cb13a81` (clean worktree, Ryzen 7 7445HS, 12 logical cores, PostgreSQL 16.16):
-- `s6-sim-20261206-cb13a81.json` and `.md` (simulated run, started 14:02 IST)
-- `s6-real-20261206-cb13a81.json` and `.md` (`-real` run)
+All kept `s6` files are single runs on one machine (owner runs on `main`, clean worktree, Ryzen 7 7445HS, 12 logical cores, PostgreSQL 16.16):
 
-`mcbench` wrote both runs as `s6-20261206-cb13a81.*`, so the `-real` run overwrote the first simulated run's files (its console output is the only record and is not kept) and the kept simulated run was renamed to `s6-sim-20261206-cb13a81.*`; `BENCH-FIX-2` (planned) will prevent filename collisions.
+| Files | Commit | Date | What it is |
+|---|---|---|---|
+| `s6-sim-20261206-cb13a81.json`, `.md` | `cb13a81` | 2026-12-06 | Simulated before `V2-3g` (hand-renamed from `s6-20261206-cb13a81.*` after the `-real` run overwrote the first simulated run; console output of the first run is not kept) |
+| `s6-real-20261206-cb13a81.json`, `.md` | `cb13a81` | 2026-12-06 | `-real` run before `V2-3g` (`BENCH-FIX-2` PR #105 `64a11cf` later added `s6-real-` naming and overwrite refusal) |
+| `s6-sim-20261206-62ef868.json`, `.md` | `62ef868` | 2026-12-06 | Simulated after `V2-3g` (hand-renamed from `s6-20261206-62ef868.*` to sit next to `s6-sim-20261206-cb13a81.*`; `-real` was not repeated) |
 
-Settings (simulated run): 3 nodes, 1 simulated worker per node (12 slots each), node memory 4096 MiB, reserve 410 MiB (usable 3686 MiB), job 512 MiB held 2 s, submit 2 demand + 2 control jobs/s, 120 s per script, `-node-interval 2s`, seed 1, load before 0.65/0.61/0.78. Thresholds are placeholders, not a performance claim.
+Settings (simulated runs): 3 nodes, 1 simulated worker per node (12 slots each), node memory 4096 MiB, reserve 410 MiB (usable 3686 MiB), job 512 MiB held 2 s, submit 2 demand + 2 control jobs/s, 120 s per script, `-node-interval 2s`, seed 1. Before-fix (`cb13a81`) load before `0.65/0.61/0.78`; after-fix (`62ef868`) load before `0.52/0.32/0.30`, after `0.74/0.78/0.66`, idle check passed (`max-load 1.00`). Thresholds are placeholders, not a performance claim.
 
-| Item | Result |
-|---|---|
-| Scripts 1 and 2 (quiet, noise below reserve) | 0 verdict flips, 0 declines, 0 failed jobs; placement switches are all rotation |
-| Script 3 (noise at the edge) | Verdict flips per node 40/33/42 over 130 s; 13 declines of 123 claims (10.6%, above placeholder 5%); 0 cap failures; 21 jobs `FAILED`; 173 cancelled |
-| Script 4 (one-interval dip) | 4/2/2 flips; 4 declines of 240 claims; 0 `FAILED` |
-| Script 5 (telemetry stops) | 18 declines of 139 claims (all while sample still fresh); 14 `FAILED`; 163 cancelled |
-| Unplaceable run | 5 never-fit jobs marked at submit, `FAILED` after 60.9 s; none claimed; normal jobs behind them placed in 22.7 ms median |
-| Time to placement (scripts 1, 2, 4) | About 20 to 23 ms median, p95 30 to 38 ms |
-| OV-13 verdict | `"smoothing is a candidate"` (only because script 3 declines exceed placeholder 5%) |
-| `-real` run | 480 jobs, 0 declined, 0 failed, 0 cancelled; placement p50 ~110 ms (demand) and 118 ms (control), p95 ~206 and 209 ms; no memory pressure on that machine |
+| Item | Before (`cb13a81`, kept) | After (`62ef868`, kept) |
+|---|---|---|
+| Scripts 1 and 2 | 0 flips, 0 declines, 0 failed; switches all rotation | 0 flips, 0 declines, 0 failed |
+| Script 3 control | N=176, p50 7891.9 ms, p95 41225.1 ms (60 never placed) | N=236, p50 107.9 ms, p95 229.6 ms, p99 326.5 ms, max 358.5 ms (all placed) |
+| Script 5 control | N=184, p50 30.0 ms, p95 37904.8 ms (52 never placed) | N=236, p50 38.9 ms, p95 153.6 ms, p99 207.6 ms, max 223.2 ms (all placed) |
+| Script 3 demand | N=109, p50 43625.4 ms, p95 63122.2 ms; 21 `FAILED`, 173 cancelled | N=106, p50 42841.4 ms, p95 64956.9 ms; 26 `FAILED`, 107 cancelled |
+| Script 5 demand | N=128, p95 33.5 ms; 14 `FAILED`, 163 cancelled | N=128, p95 31.5 ms; 15 `FAILED`, 100 cancelled |
+| Script 3 declines & flips | 13 of 123 (10.6%); flips 40, 33, 42 | 5 of 115 (4.3%); flips 41, 35, 42 |
+| Script 4 (one-interval dip) | 4 of 240 declines; flips 4, 2, 2; 0 `FAILED` | 4 of 240 declines; flips 4, 2, 2 |
+| Script 5 declines | 18 of 139 (all while sample fresh) | 18 of 139 (all while sample fresh) |
+| Unplaceable run | 5 never-fit failed at 60.9 s; 0 claimed; normal jobs median 22.7 ms | 5 never-fit failed at ~61.3 s; 0 claimed; normal demand jobs p95 30.8 ms |
+| OV-13 verdict | `"smoothing is a candidate"` | `"smoothing not needed by these signals"` |
+| `-real` run | 480 jobs, 0 declined, 0 failed, 0 cancelled; p50 ~110 ms (demand) / 118 ms (control), p95 ~206 / 209 ms | Not repeated |
 
-Not measured (not exposed by the API): cool-down hits, the three coordinator cost series, decline reasons in `-real`. 16 `HTTP 503 NO_WORKERS_AVAILABLE` poll errors were seen once in script 5 of the first simulated run (0 in the second kept run; cause unproven). OD-22 decision (2026-12-06): no smoothing now; investigate and fix the head-of-line stall (`V2-3g`, planned) first.
+OD-22 decision stands: no smoothing now (thresholds are placeholders; the drop from 13/123 to 5/115 is from the code change, cause uninvestigated, and 4.3% is close to the 5% line). Still open and out of scope for `V2-3g`: script 3 demand jobs wait long and 26 end `FAILED not_admitted` (script design and the 1-minute benchmark limit; production default is 1 hour).
+
+Not measured (not exposed by the API): cool-down hits, the three coordinator cost series, decline reasons in `-real`. Known notes (`[Proposed]`, unproven):
+- `get node: HTTP 404` startup case in `s6 -real` (`F-BENCH-FIX-2-audit-2`: safe, cleans up, writes nothing; cause unproven — Gemini suspects a Ctrl-C before node registration, or a normal startup race).
+- 16 `HTTP 503 NO_WORKERS_AVAILABLE` poll errors seen once in script 5 of run 1 (0 in run 2 and 0 in the after-fix run; cause unproven).
