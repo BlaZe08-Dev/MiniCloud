@@ -56,3 +56,35 @@ func TestAPI_JobView_ByteIdenticalWithoutPlacement(t *testing.T) {
 		t.Fatalf("only %d combinations", n)
 	}
 }
+
+// TestAPI_JobView_UnplaceableNeedsBothColumns (audit F-3): in QUEUED, RETRYING and FAILED the
+// unplaceable member is shown only when reason and since are both set; either alone shows nothing.
+// FAILED has no fails_at.
+func TestAPI_JobView_UnplaceableNeedsBothColumns(t *testing.T) {
+	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	reason := domain.UnplaceableMemory
+	for _, st := range []domain.JobState{domain.StateQueued, domain.StateRetrying, domain.StateFailed} {
+		for _, c := range []struct {
+			name  string
+			since *time.Time
+			rsn   *domain.UnplaceableReason
+			shown bool
+		}{
+			{"since only", &at, nil, false},
+			{"reason only", nil, &reason, false},
+			{"both", &at, &reason, true},
+		} {
+			j := domain.Job{ID: "job_1", TaskType: "echo", State: st, MaxAttempts: 3, TimeoutSeconds: 60, CreatedAt: at, UpdatedAt: at,
+				UnplaceableSince: c.since, UnplaceableReason: c.rsn}
+			u := newJobResponse(&j, time.Hour).Unplaceable
+			switch {
+			case !c.shown && u != nil:
+				t.Errorf("%s %s: unplaceable %+v, want none", st, c.name, u)
+			case c.shown && (u == nil || u.Reason != "memory" || !u.Since.Equal(at)):
+				t.Errorf("%s %s: unplaceable %+v, want memory since %v", st, c.name, u, at)
+			case c.shown && (st == domain.StateFailed) != (u.FailsAt == nil):
+				t.Errorf("%s %s: fails_at %v", st, c.name, u.FailsAt)
+			}
+		}
+	}
+}
