@@ -371,11 +371,15 @@ func TestBackfill_V23g_RulesStillApply(t *testing.T) {
 		if _, err := x.pool.Exec(x.ctx, `UPDATE workers SET status = 'UNHEALTHY'`); err != nil {
 			t.Fatal(err)
 		}
+		x.tr.Reset()
 		if _, err := x.repo.AssignQueuedJobs(x.ctx, x.params()); err != nil {
 			t.Fatal(err)
 		}
 		if x.assigned("j_zero") != nil {
 			t.Fatal("j_zero reserved for an UNHEALTHY worker")
+		}
+		if got := x.backfills(); got != 0 {
+			t.Fatalf("%d backfill reads after the early exit (no eligible worker), want 0", got)
 		}
 		if _, _, err := x.repo.DispatchNextJob(x.ctx, "w_1"); !errors.Is(err, domain.ErrWorkerUnhealthy) {
 			t.Fatalf("DispatchNextJob: %v, want ErrWorkerUnhealthy", err)
