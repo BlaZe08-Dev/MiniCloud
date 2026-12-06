@@ -20,6 +20,9 @@ type Params struct {
 	Load           string
 	LoadRate       float64
 	Raw            map[string]any
+	// s6: RunID names the run's workers; S6 is every s6 setting.
+	RunID string
+	S6    S6Config
 }
 
 func (p Params) payload() any {

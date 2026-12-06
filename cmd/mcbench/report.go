@@ -134,7 +134,7 @@ func (r *Result) Markdown() string {
 		}
 		fmt.Fprintf(&b, "| %s | %s | %d | %.3f | %.3f | %s | %.3f | %d |\n", s.Name, s.Unit, s.Stats.N, s.Stats.Min, s.Stats.Median, p95, s.Stats.Max, len(s.Warmup))
 	}
-	if r.Scenario == "s5" {
+	if r.Scenario == "s5" || r.Scenario == "s6" {
 		b.WriteString("\n| series | N | p50 | p90 | p95 | p99 | max |\n|---|---|---|---|---|---|---|\n")
 		for _, s := range r.Series {
 			if s.Stats.N == 0 {
