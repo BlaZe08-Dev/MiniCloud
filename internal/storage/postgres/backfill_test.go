@@ -245,6 +245,25 @@ func TestBackfill_V23g_HeadOfLine_ZeroDemandClaimed(t *testing.T) {
 	}
 }
 
+// TestBackfill_V23g_ShortWindow_NoSecondRead: the first read returns fewer than B rows and nothing in
+// it can be taken. Nothing was hidden, so the backfill read does not run.
+func TestBackfill_V23g_ShortWindow_NoSecondRead(t *testing.T) {
+	for _, path := range holPaths {
+		t.Run(path.name, func(t *testing.T) {
+			x := newHOL(t, 50)
+			x.worker("w_1", "sleep")
+			x.blocked(49, false)
+			x.tr.Reset()
+			if got := path.claim(x, "w_1"); got != "" {
+				t.Fatalf("claimed %q, want nothing", got)
+			}
+			if got := x.backfills(); got != 0 {
+				t.Fatalf("%d backfill reads after a short window, want 0", got)
+			}
+		})
+	}
+}
+
 // TestBackfill_V23g_DemandJobsNotOvertaken: B blocked jobs with memory, os and arch at the head. A
 // younger job with requirements that would fit is still hidden (the documented limit), whichever
 // one requirement it has, including os-only and arch-only jobs, which are not in the backfill class.
