@@ -138,6 +138,16 @@ type Agent struct {
 	nodeAttached atomic.Pointer[string]
 	nodeWake     chan struct{}
 	newProbe     func(stateDir string) platform.Probe
+
+	// Final memory check (resource_check.go, ADR-0023 Section 7.5). checkProbe is a second probe used
+	// only for resource checks (nil with node reporting off); checkMu guards it and checked, the
+	// attempts of this worker that passed the check and have not ended. probeBusy is true while a
+	// probe call is in flight (a call abandoned at its timeout included). now is a test seam.
+	checkMu    sync.Mutex
+	checkProbe platform.Probe
+	checked    map[string]checkRecord
+	probeBusy  atomic.Bool
+	now        func() time.Time
 }
 
 // availableSlots is TotalSlots minus the attempts currently running (ADR-0019 Section 2.1), the
@@ -154,6 +164,10 @@ func (a *Agent) SetClock(c Clock) {
 	a.clock = c
 }
 
+// SetProbeFactory replaces the platform probe constructor used when node reporting is on (call
+// before Run). End-to-end tests outside this package use it to give a real worker a fake probe.
+func (a *Agent) SetProbeFactory(f func(stateDir string) platform.Probe) { a.newProbe = f }
+
 // pollSleep blocks for d between work polls. It waits on the agent clock, which is the real
 // timer in production (the same wait as time.Sleep), so a test can observe every poll sleep and
 // check it against MaxPollBackoff (ADR-0017 INV-17).
@@ -169,6 +183,8 @@ func NewAgent(cfg *config.WorkerConfig, registry *executor.Registry) *Agent {
 		clock:    realClock{},
 		nodeWake: make(chan struct{}, 1),
 		newProbe: platform.NewProbe,
+		checked:  map[string]checkRecord{},
+		now:      time.Now,
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
@@ -421,6 +437,10 @@ func (a *Agent) postRegister(ctx context.Context, nodeID *string) (int, error) {
 		// pass may reserve it that many jobs (ADR-0020 Section 2.6). Older workers omit the field
 		// and keep one slot.
 		"executes_concurrently": true,
+		// The worker makes the final memory check of ADR-0023 Section 7.5 only while attached to a
+		// node whose probe reports available memory; otherwise the coordinator never places a demand
+		// job on it (rule 3).
+		"checks_resources": a.checksResources(ctx, nodeID),
 	}
 	if nodeID != nil {
 		body["node_id"] = *nodeID
@@ -821,6 +841,7 @@ func (a *Agent) ExecuteAndReport(ctx context.Context, assignment *coordinator.Wo
 		"timeout_seconds", assignment.TimeoutSeconds,
 	)
 
+	receivedAt := a.now()
 	run := &attemptRun{lost: make(chan struct{})}
 	taskCtx, cancelTask := context.WithCancel(ctx)
 	defer cancelTask()
@@ -846,6 +867,17 @@ func (a *Agent) ExecuteAndReport(ctx context.Context, assignment *coordinator.Wo
 		wg.Wait()
 	}()
 
+	// The final memory check runs with the renewal already running and before the executor; a failed
+	// check declines the attempt and the job is never run here (ADR-0023 Section 7.5).
+	if out, skip := a.finalCheck(ctx, assignment, receivedAt); !skip {
+		if !out.ok {
+			logDecline(assignment, out)
+			a.deliverDecline(ctx, run, assignment, out.reason)
+			return
+		}
+		defer a.forgetCheck(assignment.AttemptID)
+	}
+
 	timeout := ClampExecutionTimeout(assignment.TimeoutSeconds)
 	output, exitCode, err := a.registry.Execute(taskCtx, assignment.TaskType, assignment.Payload, timeout)
 
@@ -863,31 +895,37 @@ func (a *Agent) ExecuteAndReport(ctx context.Context, assignment *coordinator.Wo
 	a.deliverResult(ctx, run, assignment, exitCode, output, errSummary, errorClass)
 }
 
-// deliverResult retries ReportResult with bounded backoff for at most ResultDeliveryBudget. It
-// stops at the first success, a terminal rejection, a lost lease, shutdown or the budget.
-func (a *Agent) deliverResult(ctx context.Context, run *attemptRun, asg *coordinator.WorkAssignment, exitCode int, output, errSummary string, errorClass domain.ErrorClass) {
+// deliveryBudget starts the ResultDeliveryBudget timer of one delivery: dctx ends at the budget or
+// with ctx, expired reports whether the budget ended it, and stop (idempotent) releases both.
+func (a *Agent) deliveryBudget(ctx context.Context, asg *coordinator.WorkAssignment) (dctx context.Context, expired func() bool, stop func()) {
 	budget := a.clock.NewTimer(ResultDeliveryBudget)
-	defer budget.Stop()
 	dctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var expired atomic.Bool
+	var exp atomic.Bool
 	go func() {
 		// A panic here is recovered in the fail-safe direction (ADR-0019 Section 2.3): the budget
 		// can no longer be enforced, so delivery is treated as expired now.
 		defer func() {
 			if p := recover(); p != nil {
 				logAgentPanic("delivery_budget", asg, p)
-				expired.Store(true)
+				exp.Store(true)
 				cancel()
 			}
 		}()
 		select {
 		case <-budget.C():
-			expired.Store(true)
+			exp.Store(true)
 			cancel()
 		case <-dctx.Done():
 		}
 	}()
+	return dctx, exp.Load, func() { cancel(); budget.Stop() }
+}
+
+// deliverResult retries ReportResult with bounded backoff for at most ResultDeliveryBudget. It
+// stops at the first success, a terminal rejection, a lost lease, shutdown or the budget.
+func (a *Agent) deliverResult(ctx context.Context, run *attemptRun, asg *coordinator.WorkAssignment, exitCode int, output, errSummary string, errorClass domain.ErrorClass) {
+	dctx, expired, stop := a.deliveryBudget(ctx, asg)
+	defer stop()
 
 	var status int
 	var code string
@@ -937,7 +975,7 @@ func (a *Agent) deliverResult(ctx context.Context, run *attemptRun, asg *coordin
 		}
 		break
 	}
-	if expired.Load() {
+	if expired() {
 		slog.Error("gave up delivering result after the delivery budget; the lease will expire and the job be reclaimed",
 			"job_id", asg.JobID, "attempt_id", asg.AttemptID, "budget", ResultDeliveryBudget, "status", status, "err", reportErr)
 		return

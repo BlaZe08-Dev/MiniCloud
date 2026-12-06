@@ -91,6 +91,10 @@ func (a *Agent) startNode(ctx context.Context) (*nodeRun, error) {
 		return nil, fmt.Errorf("MINICLOUD_NODE_REPORTING_ENABLED is true but the node identity cannot be loaded: %w", err)
 	}
 	n := &nodeRun{a: a, probe: a.newProbe(dir), nodeID: id}
+	// A second probe for the final memory check, so the node goroutine keeps sole use of its own.
+	a.checkMu.Lock()
+	a.checkProbe = a.newProbe(dir)
+	a.checkMu.Unlock()
 	if n.session, err = newSessionID(); err != nil {
 		return nil, fmt.Errorf("node telemetry session: %w", err)
 	}
