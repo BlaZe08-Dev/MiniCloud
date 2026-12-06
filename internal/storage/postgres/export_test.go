@@ -40,3 +40,9 @@ const (
 	PassCandidateSQL = passCandidateSQL
 	ClaimScanReadSQL = claimScanReadSQL
 )
+
+// The two V2-3g backfill reads, so a StatementTracer can count them.
+const (
+	PassBackfillSQL      = passBackfillSQL
+	ClaimScanBackfillSQL = claimScanBackfillSQL
+)

@@ -300,47 +300,33 @@ func assignReserve(ctx context.Context, tx pgx.Tx, p storage.AssignParams, res *
 		// candidate only if holdable(j) (ADR-0023 Section 3.5, option B'; the static filter, Section
 		// 6.1.1): some present worker of the type has a node whose current hardware row could hold it
 		// with nothing reserved.
-		candRows, err := tx.Query(ctx, passCandidateSQL, ty, p.MaxLapses, p.BatchLimit,
-			p.WorkerTimeout.Seconds(), p.Memory.Configured, p.Memory.MinFreeReserveMB, p.Memory.ReservePercent)
+		candidates, err := readPassCandidates(tx.Query(ctx, passCandidateSQL, ty, p.MaxLapses, p.BatchLimit,
+			p.WorkerTimeout.Seconds(), p.Memory.Configured, p.Memory.MinFreeReserveMB, p.Memory.ReservePercent))
 		if err != nil {
-			return nil, mapPgError(err)
-		}
-		var candidates []passCandidate
-		for candRows.Next() {
-			var c passCandidate
-			var place jobPlacementScan
-			if err := candRows.Scan(&c.id, &place.memoryMB, &place.os, &place.arch); err != nil {
-				candRows.Close()
-				return nil, mapPgError(err)
-			}
-			var j domain.Job
-			place.apply(&j)
-			c.req = j.Requirements
-			candidates = append(candidates, c)
-		}
-		candRows.Close()
-		if err := candRows.Err(); err != nil {
-			return nil, mapPgError(err)
+			return nil, err
 		}
 		res.CandidatesRead[ty] = len(candidates)
 
-		for _, cand := range candidates {
-			jobID := cand.id
-			selected, eligible, outcome, err := assignChooseWorker(ctx, tx, ty, cursor, p, skipped, cand)
-			if err != nil {
-				return nil, err
-			}
-			if outcome == chooseNoWorkerForType {
-				// E(t) is empty: the rest of this type's batch waits for the next pass (Section 2.5;
-				// ADR-0023 Section 3.5 keeps the early exit).
-				break
-			}
-			if outcome == chooseNoWorkerForJob {
-				// E(t, j) is empty: this job is skipped, the next one may pass (ADR-0023 AM-2).
-				continue
-			}
-			var expires time.Time
-			if err := tx.QueryRow(ctx, `
+		// reserve runs the per-candidate rules over cands; once stops at the first reservation.
+		// stopped is the early exit (E(t) empty).
+		reserve := func(cands []passCandidate, once bool) (reserved int, stopped bool, err error) {
+			for _, cand := range cands {
+				jobID := cand.id
+				selected, eligible, outcome, err := assignChooseWorker(ctx, tx, ty, cursor, p, skipped, cand)
+				if err != nil {
+					return reserved, false, err
+				}
+				if outcome == chooseNoWorkerForType {
+					// E(t) is empty: the rest of this type's batch waits for the next pass (Section 2.5;
+					// ADR-0023 Section 3.5 keeps the early exit).
+					return reserved, true, nil
+				}
+				if outcome == chooseNoWorkerForJob {
+					// E(t, j) is empty: this job is skipped, the next one may pass (ADR-0023 AM-2).
+					continue
+				}
+				var expires time.Time
+				if err := tx.QueryRow(ctx, `
 				UPDATE jobs j
 				SET assigned_worker_id = $2, assigned_at = c.n,
 				    assignment_expires_at = c.n + make_interval(secs => $3::double precision),
@@ -349,28 +335,51 @@ func assignReserve(ctx context.Context, tx pgx.Tx, p storage.AssignParams, res *
 				FROM (SELECT clock_timestamp() AS n) c
 				WHERE j.id = $1
 				RETURNING j.assignment_expires_at;`, jobID, selected, p.AcceptWindow.Seconds()).Scan(&expires); err != nil {
-				return nil, mapPgError(err)
+					return reserved, false, mapPgError(err)
+				}
+				capped := eligible
+				if len(capped) > assignmentEventCandidateCap {
+					capped = capped[:assignmentEventCandidateCap]
+				}
+				if err := insertAssignmentEvent(ctx, tx, jobID, domain.JobEventAssigned, map[string]any{
+					"worker_id":       selected,
+					"expires_at":      expires.UTC(),
+					"policy":          domain.DispatchPolicyRoundRobin,
+					"task_type":       ty,
+					"cursor_before":   cursor,
+					"selected":        selected,
+					"candidates":      capped,
+					"candidate_count": len(eligible),
+					"reason":          "round_robin",
+				}); err != nil {
+					return reserved, false, err
+				}
+				cursor = selected
+				changed[ty] = selected
+				res.Reserved++
+				reserved++
+				if once {
+					return reserved, false, nil
+				}
 			}
-			capped := eligible
-			if len(capped) > assignmentEventCandidateCap {
-				capped = capped[:assignmentEventCandidateCap]
-			}
-			if err := insertAssignmentEvent(ctx, tx, jobID, domain.JobEventAssigned, map[string]any{
-				"worker_id":       selected,
-				"expires_at":      expires.UTC(),
-				"policy":          domain.DispatchPolicyRoundRobin,
-				"task_type":       ty,
-				"cursor_before":   cursor,
-				"selected":        selected,
-				"candidates":      capped,
-				"candidate_count": len(eligible),
-				"reason":          "round_robin",
-			}); err != nil {
+			return reserved, false, nil
+		}
+
+		reserved, stopped, err := reserve(candidates, false)
+		if err != nil {
+			return nil, err
+		}
+		// The backfill read (V2-3g): a full window in which nothing could be reserved may hide jobs
+		// without requirements behind blocked demand jobs. Read those once, in the same order, and
+		// reserve the first that passes. A short window hid nothing; an early exit means no worker.
+		if reserved == 0 && !stopped && len(candidates) == p.BatchLimit {
+			backfill, err := readPassCandidates(tx.Query(ctx, passBackfillSQL, ty, p.MaxLapses, p.BatchLimit))
+			if err != nil {
 				return nil, err
 			}
-			cursor = selected
-			changed[ty] = selected
-			res.Reserved++
+			if _, _, err := reserve(backfill, true); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return changed, nil
@@ -380,6 +389,27 @@ func assignReserve(ctx context.Context, tx pgx.Tx, p storage.AssignParams, res *
 type passCandidate struct {
 	id  string
 	req *domain.Requirements
+}
+
+// readPassCandidates collects the rows of a pass candidate read (passCandidateSQL or passBackfillSQL).
+func readPassCandidates(rows pgx.Rows, err error) ([]passCandidate, error) {
+	if err != nil {
+		return nil, mapPgError(err)
+	}
+	defer rows.Close()
+	var out []passCandidate
+	for rows.Next() {
+		var c passCandidate
+		var place jobPlacementScan
+		if err := rows.Scan(&c.id, &place.memoryMB, &place.os, &place.arch); err != nil {
+			return nil, mapPgError(err)
+		}
+		var j domain.Job
+		place.apply(&j)
+		c.req = j.Requirements
+		out = append(out, c)
+	}
+	return out, mapPgError(rows.Err())
 }
 
 type chooseOutcome int
@@ -820,81 +850,99 @@ func (r *Repository) claimScanTx(ctx context.Context, tx pgx.Tx, workerID string
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, claimScanReadSQL, supportedTasks, a.fifo, a.maxLapses, a.ageArmOpen, a.fallbackAge.Seconds(),
-		a.workerTimeout.Seconds(), a.memory.Configured, a.memory.MinFreeReserveMB, a.memory.ReservePercent, storage.ClaimScanLimit(a.limit))
-	if err != nil {
-		return nil, mapPgError(err)
-	}
-	type scanned struct {
-		id  string
-		req *domain.Requirements
-	}
-	var cands []scanned
-	for rows.Next() {
-		var sc scanned
-		var place jobPlacementScan
-		if err := rows.Scan(&sc.id, &place.memoryMB, &place.os, &place.arch); err != nil {
-			rows.Close()
-			return nil, mapPgError(err)
-		}
-		var j domain.Job
-		place.apply(&j)
-		sc.req = j.Requirements
-		cands = append(cands, sc)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, mapPgError(err)
-	}
-
+	limit := storage.ClaimScanLimit(a.limit)
 	nodeLocked := false
-	for _, sc := range cands {
-		if sc.req.DemandMB() > 0 && node != nil && !nodeLocked {
-			ok, err := lockNodeTx(ctx, tx, *node, r.sweepLockTimeout)
+	// scan reads candidates and claims the first that passes rules 0 to 6; n is the rows read.
+	scan := func(rows pgx.Rows, err error) (*claimJob, int, error) {
+		if err != nil {
+			return nil, 0, mapPgError(err)
+		}
+		type scanned struct {
+			id  string
+			req *domain.Requirements
+		}
+		var cands []scanned
+		for rows.Next() {
+			var sc scanned
+			var place jobPlacementScan
+			if err := rows.Scan(&sc.id, &place.memoryMB, &place.os, &place.arch); err != nil {
+				rows.Close()
+				return nil, 0, mapPgError(err)
+			}
+			var j domain.Job
+			place.apply(&j)
+			sc.req = j.Requirements
+			cands = append(cands, sc)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, 0, mapPgError(err)
+		}
+
+		for _, sc := range cands {
+			if sc.req.DemandMB() > 0 && node != nil && !nodeLocked {
+				ok, err := lockNodeTx(ctx, tx, *node, r.sweepLockTimeout)
+				if err != nil {
+					return nil, 0, err
+				}
+				if !ok {
+					return nil, 0, domain.ErrNoQueuedJobs
+				}
+				nodeLocked = true
+			}
+			sp, err := tx.Begin(ctx)
 			if err != nil {
-				return nil, err
+				return nil, 0, mapPgError(err)
+			}
+			var c claimJob
+			err = sp.QueryRow(ctx, claimScanLockSQL, sc.id, a.fifo, a.maxLapses, a.ageArmOpen, a.fallbackAge.Seconds()).
+				Scan(&c.job.ID, &c.job.TaskType, &c.job.Payload, &c.state, &c.job.MaxAttempts, &c.job.TimeoutSeconds, &c.job.CreatedAt, &c.job.UpdatedAt, &c.byLapses)
+			if errors.Is(err, pgx.ErrNoRows) {
+				if err := sp.Rollback(ctx); err != nil {
+					return nil, 0, mapPgError(err)
+				}
+				continue // locked by another claim, or no longer claimable by this arm
+			}
+			if err != nil {
+				_ = sp.Rollback(ctx)
+				return nil, 0, mapPgError(err)
+			}
+			c.job.Requirements = sc.req
+			ok, err := admitTx(ctx, sp, sc.id, sc.req, workerID, node, checks, a.memory, a.cooldown)
+			if err != nil {
+				_ = sp.Rollback(ctx)
+				return nil, 0, err
 			}
 			if !ok {
-				return nil, domain.ErrNoQueuedJobs
+				if err := sp.Rollback(ctx); err != nil {
+					return nil, 0, mapPgError(err)
+				}
+				continue
 			}
-			nodeLocked = true
-		}
-		sp, err := tx.Begin(ctx)
-		if err != nil {
-			return nil, mapPgError(err)
-		}
-		var c claimJob
-		err = sp.QueryRow(ctx, claimScanLockSQL, sc.id, a.fifo, a.maxLapses, a.ageArmOpen, a.fallbackAge.Seconds()).
-			Scan(&c.job.ID, &c.job.TaskType, &c.job.Payload, &c.state, &c.job.MaxAttempts, &c.job.TimeoutSeconds, &c.job.CreatedAt, &c.job.UpdatedAt, &c.byLapses)
-		if errors.Is(err, pgx.ErrNoRows) {
-			if err := sp.Rollback(ctx); err != nil {
-				return nil, mapPgError(err)
+			if err := sp.Commit(ctx); err != nil {
+				return nil, 0, mapPgError(err)
 			}
-			continue // locked by another claim, or no longer claimable by this arm
-		}
-		if err != nil {
-			_ = sp.Rollback(ctx)
-			return nil, mapPgError(err)
-		}
-		c.job.Requirements = sc.req
-		ok, err := admitTx(ctx, sp, sc.id, sc.req, workerID, node, checks, a.memory, a.cooldown)
-		if err != nil {
-			_ = sp.Rollback(ctx)
-			return nil, err
-		}
-		if !ok {
-			if err := sp.Rollback(ctx); err != nil {
-				return nil, mapPgError(err)
+			if !sc.req.IsEmpty() {
+				c.node, c.checkNode = node, true
 			}
-			continue
+			return &c, len(cands), nil
 		}
-		if err := sp.Commit(ctx); err != nil {
-			return nil, mapPgError(err)
+		return nil, len(cands), nil
+	}
+
+	c, n, err := scan(tx.Query(ctx, claimScanReadSQL, supportedTasks, a.fifo, a.maxLapses, a.ageArmOpen, a.fallbackAge.Seconds(),
+		a.workerTimeout.Seconds(), a.memory.Configured, a.memory.MinFreeReserveMB, a.memory.ReservePercent, limit))
+	if err != nil || c != nil {
+		return c, err
+	}
+	// The backfill read (V2-3g): a full window with nothing claimable may hide jobs without
+	// requirements behind blocked demand jobs. Read those once, same arm and order; a short window
+	// hid nothing.
+	if n == limit {
+		c, _, err = scan(tx.Query(ctx, claimScanBackfillSQL, supportedTasks, a.fifo, a.maxLapses, a.ageArmOpen, a.fallbackAge.Seconds(), limit))
+		if err != nil || c != nil {
+			return c, err
 		}
-		if !sc.req.IsEmpty() {
-			c.node, c.checkNode = node, true
-		}
-		return &c, nil
 	}
 	return nil, domain.ErrNoQueuedJobs
 }
@@ -949,6 +997,33 @@ const claimScanReadSQL = `
 		           - ceil(GREATEST($8::bigint * 1048576, ceil(hh.memory_total_bytes * $9::bigint / 100.0)) / 1048576.0)::bigint))))
 	ORDER BY j.created_at ASC, j.id ASC
 	LIMIT $10;`
+
+// passBackfillSQL is passCandidateSQL restricted to jobs without requirements (V2-3g), with holdable(j)
+// dropped because such a job is always holdable ($1 type, $2 max lapses, $3 batch limit).
+const passBackfillSQL = `
+			SELECT j.id, j.req_memory_mb::bigint, j.req_os, j.req_arch FROM jobs j
+			WHERE j.task_type = $1 AND j.assigned_worker_id IS NULL AND j.assignment_lapses < $2 AND (j.state = 'QUEUED' OR (j.state = 'RETRYING' AND (j.not_before IS NULL OR j.not_before <= clock_timestamp())))
+			  AND j.req_memory_mb IS NULL AND j.req_os IS NULL AND j.req_arch IS NULL
+			ORDER BY j.created_at ASC, j.id ASC
+			LIMIT $3
+			FOR UPDATE OF j SKIP LOCKED;`
+
+// claimScanBackfillSQL is claimScanReadSQL restricted to jobs without requirements (V2-3g), with
+// holdable(j) dropped because such a job is always holdable ($1 to $5 as claimScanReadSQL, $6 is B).
+const claimScanBackfillSQL = `
+	SELECT j.id, j.req_memory_mb::bigint, j.req_os, j.req_arch FROM jobs j
+	WHERE j.task_type = ANY($1::text[])
+	  AND (j.state = 'QUEUED' OR (j.state = 'RETRYING' AND (j.not_before IS NULL OR j.not_before <= clock_timestamp())))
+	  AND ($2::boolean OR ((j.assigned_worker_id IS NULL OR j.assignment_expires_at <= clock_timestamp())
+	       AND (j.assignment_lapses >= $3
+	            OR ($4::boolean
+	                AND GREATEST(j.created_at, COALESCE(j.not_before, j.created_at))
+	                    <= clock_timestamp() - make_interval(secs => $5::double precision)
+	                AND (SELECT last_completed_at FROM assignment_pass_state WHERE singleton)
+	                    <= clock_timestamp() - make_interval(secs => $5::double precision)))))
+	  AND j.req_memory_mb IS NULL AND j.req_os IS NULL AND j.req_arch IS NULL
+	ORDER BY j.created_at ASC, j.id ASC
+	LIMIT $6;`
 
 // claimScanLockSQL locks one scan candidate, re-checking that it is still dispatchable and still
 // claimable by the arm (same $2 to $5 as claimScanReadSQL).

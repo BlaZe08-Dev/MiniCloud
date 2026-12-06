@@ -190,10 +190,11 @@ func (r *InMemoryRepository) AssignQueuedJobs(ctx context.Context, p AssignParam
 		}
 		res.CandidatesRead[ty] = len(candidates)
 
-		for _, j := range candidates {
+		// reserve runs the per-candidate rules on j and reports whether it was reserved.
+		reserve := func(j *domain.Job) bool {
 			eligible := r.eligibleWorkersLocked(ty, now, p)
 			if len(eligible) == 0 {
-				continue
+				return false
 			}
 			if !j.Requirements.IsEmpty() {
 				// E(t, j): rules 1 to 6 per worker (ADR-0023 Section 6, AM-1). A refusal drops the
@@ -205,13 +206,13 @@ func (r *InMemoryRepository) AssignQueuedJobs(ctx context.Context, p AssignParam
 					}
 				}
 				if eligible = admitted; len(eligible) == 0 {
-					continue
+					return false
 				}
 			}
 			before := r.cursors.Cursor(ty)
 			selected, ok := r.cursors.Select(ty, eligible)
 			if !ok {
-				continue
+				return false
 			}
 			holder := selected
 			assignedAt := now
@@ -243,6 +244,29 @@ func (r *InMemoryRepository) AssignQueuedJobs(ctx context.Context, p AssignParam
 				},
 			})
 			res.Reserved++
+			return true
+		}
+		reservedBefore := res.Reserved
+		for _, j := range candidates {
+			reserve(j)
+		}
+		// The backfill read (V2-3g), as the PostgreSQL pass: a full window with no reservation is
+		// followed by one read of jobs without requirements, the first that passes is reserved.
+		if res.Reserved == reservedBefore && len(candidates) == p.BatchLimit {
+			read := 0
+			for _, id := range r.jobOrder {
+				if read >= p.BatchLimit {
+					break
+				}
+				j := r.jobs[id]
+				if j != nil && j.TaskType == ty && j.AssignedWorkerID == nil && r.isDispatchableLocked(j) && j.AssignmentLapses < p.MaxLapses &&
+					j.Requirements.IsEmpty() {
+					read++
+					if reserve(j) {
+						break
+					}
+				}
+			}
 		}
 	}
 
@@ -338,6 +362,24 @@ func (r *InMemoryRepository) claimScanLocked(worker *domain.Worker, arm func(*do
 		j := r.jobs[id]
 		if j == nil || !r.isDispatchableLocked(j) || !worker.SupportsTask(j.TaskType) || !arm(j) ||
 			!r.holdableLocked(j, workerTimeout, mem, now).Holdable {
+			continue
+		}
+		read++
+		if r.admitLocked(j, worker, mem, cooldown, now) {
+			return j
+		}
+	}
+	if read < ClaimScanLimit(limit) {
+		return nil // a short window hid nothing
+	}
+	// The backfill read (V2-3g), as the PostgreSQL scan: jobs without requirements, same arm and order.
+	read = 0
+	for _, id := range r.jobOrder {
+		if read >= ClaimScanLimit(limit) {
+			break
+		}
+		j := r.jobs[id]
+		if j == nil || !r.isDispatchableLocked(j) || !worker.SupportsTask(j.TaskType) || !arm(j) || !j.Requirements.IsEmpty() {
 			continue
 		}
 		read++
