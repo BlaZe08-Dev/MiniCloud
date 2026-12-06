@@ -707,7 +707,8 @@ func checksField(t *testing.T, body string) any {
 func TestWorker_Register_ChecksResources_TrueWithNodeAndMemory(t *testing.T) {
 	r := ntSetup(t, ntOn(ntDir(t), 0), nil)
 	r.start()
-	r.waitCount(ntWorkReg, 1)
+	// Wait for the first poll: the registration reply has arrived, so stopping cannot cancel it.
+	ntWaitFor(t, "a poll", func() bool { return r.polls() >= 1 })
 	b := r.bodies(ntWorkReg)[0]
 	if checksField(t, b) != true || ntField(t, b, "node_id") == nil {
 		t.Fatalf("register body %s, want node_id and checks_resources true", b)
@@ -727,7 +728,8 @@ func TestWorker_Register_ChecksResources_FalseCases(t *testing.T) {
 			r := ntSetup(t, ntOn(ntDir(t), 0), nil)
 			worker.SetProbeFactoryForTest(r.agent, func(string) platform.Probe { return p })
 			r.start()
-			r.waitCount(ntWorkReg, 1)
+			// Wait for the first poll: the registration reply has arrived, so stopping cannot cancel it.
+			ntWaitFor(t, "a poll", func() bool { return r.polls() >= 1 })
 			if b := r.bodies(ntWorkReg)[0]; checksField(t, b) != false || ntField(t, b, "node_id") == nil {
 				t.Fatalf("register body %s, want node_id and checks_resources false", b)
 			}
@@ -736,7 +738,8 @@ func TestWorker_Register_ChecksResources_FalseCases(t *testing.T) {
 	t.Run("reporting off", func(t *testing.T) {
 		r := ntSetup(t, ntCfg{}, nil)
 		r.start()
-		r.waitCount(ntWorkReg, 1)
+		// Wait for the first poll: the registration reply has arrived, so stopping cannot cancel it.
+		ntWaitFor(t, "a poll", func() bool { return r.polls() >= 1 })
 		if b := r.bodies(ntWorkReg)[0]; checksField(t, b) != false {
 			t.Fatalf("register body %s", b)
 		}
