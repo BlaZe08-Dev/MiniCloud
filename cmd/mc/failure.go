@@ -17,7 +17,14 @@ func failureSummary(job *domain.Job, attempts []*domain.Attempt) []string {
 			last = a
 		}
 	}
-	used := fmt.Sprintf("%d of %d attempts used", len(attempts), job.MaxAttempts)
+	declined := 0
+	for _, a := range attempts {
+		if a.State == domain.AttemptDeclined {
+			declined++
+		}
+	}
+	// A DECLINED attempt never ran, so it is not used (ADR-0023 Section 7.2).
+	used := fmt.Sprintf("%d of %d attempts used", domain.UsedAttempts(len(attempts), declined), job.MaxAttempts)
 
 	reason := ""
 	if last != nil {

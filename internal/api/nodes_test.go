@@ -575,10 +575,11 @@ func TestAPI_RegisterWorker_NodeIDIgnoredWhenNotLocalOnly(t *testing.T) {
 			t.Fatalf("case %d: stored node_id = %q, want NULL", i, *w.NodeID)
 		}
 	}
-	// The worker list is byte-identical to the v1 shape.
+	// The worker list is the v1 shape plus the one additive member checks_resources (V2-3d2a), shown in
+	// the local-only and the non-local-only shape alike.
 	_, _, b := e.get(t, "/v1/workers")
 	ts := e.clk.Now().UTC().Format(time.RFC3339Nano)
-	want := fmt.Sprintf(`{"workers":[{"id":"w1","version":"v","status":"HEALTHY","total_slots":2,"available_slots":2,"supported_tasks":["echo"],"last_heartbeat_at":%q,"registered_at":%q,"executes_concurrently":false}]}`+"\n", ts, ts)
+	want := fmt.Sprintf(`{"workers":[{"id":"w1","version":"v","status":"HEALTHY","total_slots":2,"available_slots":2,"supported_tasks":["echo"],"last_heartbeat_at":%q,"registered_at":%q,"executes_concurrently":false,"checks_resources":false}]}`+"\n", ts, ts)
 	if b != want {
 		t.Fatalf("worker list is not the v1 shape:\n got %s\nwant %s", b, want)
 	}

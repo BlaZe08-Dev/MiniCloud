@@ -1140,6 +1140,8 @@ func (r *Repository) claimRestTx(ctx context.Context, tx pgx.Tx, workerID string
 			State:          domain.AttemptRunning,
 			StartedAt:      startedAt,
 			LeaseExpiresAt: &leaseExpiresAt,
+			NodeID:         c.node,
+			DemandMemoryMB: claimDemand(job.Requirements),
 		},
 		Policy:         policy,
 		FallbackReason: reason,

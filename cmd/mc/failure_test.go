@@ -37,6 +37,21 @@ func TestFailureSummary(t *testing.T) {
 			want:     []string{"FAILED", "1 of 3 attempts", "PERMANENT", "not retried"},
 		},
 		{
+			name: "declines are not used attempts",
+			job:  domain.Job{State: domain.StateRetrying, MaxAttempts: 3},
+			attempts: []*domain.Attempt{
+				att(1, domain.AttemptDeclined, "", "declined: memory"), att(2, domain.AttemptDeclined, "", "declined: memory"),
+				att(3, domain.AttemptDeclined, "", "declined: memory"), att(4, domain.AttemptFailed, domain.ClassTransient, "boom"),
+			},
+			want: []string{"RETRYING", "1 of 3 attempts used"},
+		},
+		{
+			name:     "failed by the decline cap still shows the declined reason",
+			job:      domain.Job{State: domain.StateFailed, MaxAttempts: 3},
+			attempts: []*domain.Attempt{att(1, domain.AttemptDeclined, "", "declined: memory")},
+			want:     []string{"FAILED", "0 of 3 attempts used", "declined: memory"},
+		},
+		{
 			name:     "retrying shows the next retry time",
 			job:      domain.Job{State: domain.StateRetrying, MaxAttempts: 3, NotBefore: &nb},
 			attempts: []*domain.Attempt{att(1, domain.AttemptFailed, domain.ClassTransient, "task execution timed out")},

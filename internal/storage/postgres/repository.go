@@ -1089,6 +1089,8 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 		State:          domain.AttemptRunning,
 		StartedAt:      startedAt,
 		LeaseExpiresAt: &leaseExpiresAt,
+		NodeID:         c.node,
+		DemandMemoryMB: claimDemand(job.Requirements),
 	}
 	return &job, &attempt, nil
 }
@@ -1692,4 +1694,13 @@ func mapPgError(err error) error {
 		}
 	}
 	return err
+}
+
+// claimDemand is the demand snapshot the claim wrote to the attempt row (V2-3d2a: the claim returns the
+// snapshot so the poll reply needs no second read).
+func claimDemand(req *domain.Requirements) *int64 {
+	if req == nil {
+		return nil
+	}
+	return req.MemoryMB
 }

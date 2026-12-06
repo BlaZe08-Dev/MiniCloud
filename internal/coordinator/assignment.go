@@ -200,20 +200,7 @@ func (s *Service) pollRoundRobinLocked(ctx context.Context, workerID string) (*W
 		"policy", claim.Policy,
 		"fallback_reason", claim.FallbackReason,
 	)
-	return &WorkAssignment{
-		JobID:          claim.Job.ID,
-		AttemptID:      claim.Attempt.ID,
-		AttemptNo:      claim.Attempt.AttemptNo,
-		LeaseToken:     claim.Attempt.LeaseToken,
-		TaskType:       claim.Job.TaskType,
-		Payload:        claim.Job.Payload,
-		TimeoutSeconds: claim.Job.TimeoutSeconds,
-
-		LeaseExpiresAt:       claim.Attempt.LeaseExpiresAt,
-		LeaseDurationSeconds: int(s.leaseDuration / time.Second),
-		Policy:               claim.Policy,
-		FallbackReason:       claim.FallbackReason,
-	}, nil
+	return s.assignmentLocked(ctx, claim.Job, claim.Attempt, claim.Policy, claim.FallbackReason)
 }
 
 // refreshIfStaleLocked runs one assignment pass before a claim when the pass heartbeat is older
@@ -254,4 +241,50 @@ func (s *Service) refreshIfStaleLocked(ctx context.Context, ar storage.Assignmen
 		slog.Warn("assignment pass refresh failed", logsafe.Err(err))
 	}
 	return err != nil
+}
+
+// assignmentLocked builds the WorkAssignment of a claim for both dispatch policies, so they cannot
+// drift. A job with memory_mb also carries requirements and resource_check, read from the node of the
+// claimed attempt and the same ReserveMB admission uses (ADR-0023 Section 7.5). If the node cannot be
+// read or has no memory total after the claim committed, it returns the error: the attempt is claimed
+// but never delivered and the lease sweeper reclaims it like any lost response. The caller holds s.mu.
+func (s *Service) assignmentLocked(ctx context.Context, job *domain.Job, attempt *domain.Attempt, policy, fallbackReason string) (*WorkAssignment, error) {
+	a := &WorkAssignment{
+		JobID:          job.ID,
+		AttemptID:      attempt.ID,
+		AttemptNo:      attempt.AttemptNo,
+		LeaseToken:     attempt.LeaseToken,
+		TaskType:       job.TaskType,
+		Payload:        job.Payload,
+		TimeoutSeconds: job.TimeoutSeconds,
+
+		LeaseExpiresAt:       attempt.LeaseExpiresAt,
+		LeaseDurationSeconds: int(s.leaseDuration / time.Second),
+		Policy:               policy,
+		FallbackReason:       fallbackReason,
+	}
+	if job.Requirements == nil || job.Requirements.MemoryMB == nil {
+		return a, nil
+	}
+	if attempt.NodeID == nil {
+		return nil, errors.New("claimed attempt of a memory job has no node")
+	}
+	node, err := s.repo.GetNode(ctx, *attempt.NodeID)
+	if errors.Is(err, domain.ErrNodeNotFound) {
+		// Not wrapped: a worker polling must not see 404 NODE_NOT_FOUND for a node it never named.
+		return nil, errors.New("node of claimed attempt no longer exists")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read node of claimed attempt: %w", err)
+	}
+	if node.Hardware == nil || node.Hardware.MemoryTotalBytes == nil {
+		return nil, errors.New("node of claimed attempt reports no memory total")
+	}
+	req := *job.Requirements
+	a.Requirements = &req
+	a.ResourceCheck = &ResourceCheck{
+		MemoryReserveMB:     s.placementMemory.ReserveMB(*node.Hardware.MemoryTotalBytes),
+		TelemetryIntervalMS: node.TelemetryIntervalMS,
+	}
+	return a, nil
 }

@@ -41,6 +41,12 @@ func newPostgresPlacementHarnessWith(t *testing.T, opts ...postgres.Option) (sto
 				t.Fatalf("force job %s to %s: %v", jobID, state, err)
 			}
 		},
+		SetNotBefore: func(t *testing.T, jobID string, in time.Duration) {
+			t.Helper()
+			if _, err := pool.Exec(ctx, `UPDATE jobs SET not_before = clock_timestamp() + $2::interval WHERE id = $1`, jobID, in); err != nil {
+				t.Fatalf("set not_before of %s: %v", jobID, err)
+			}
+		},
 		SetDeclined: func(t *testing.T, attemptID string, reason domain.DeclineReason) {
 			t.Helper()
 			if _, err := pool.Exec(ctx, `UPDATE attempts SET state = 'DECLINED', decline_reason = $2, finished_at = clock_timestamp() WHERE id = $1`,

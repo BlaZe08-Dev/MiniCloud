@@ -75,8 +75,9 @@ func TestAuditV23b_DomainJSONByteIdentical(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal wFull: %v", err)
 	}
-	if !bytes.Equal(w1, w2) {
-		t.Fatalf("Worker JSON differs:\nempty: %s\nfull:  %s", w1, w2)
+	// V2-3d2a: checks_resources is a wire member now (always shown), and the only difference.
+	if bytes.Equal(w1, w2) || !bytes.Equal(bytes.ReplaceAll(w2, []byte(`"checks_resources":true`), []byte(`"checks_resources":false`)), w1) {
+		t.Fatalf("Worker JSON: checks_resources must be the only difference:\nempty: %s\nfull:  %s", w1, w2)
 	}
 }
 

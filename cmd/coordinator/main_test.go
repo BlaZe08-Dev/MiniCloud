@@ -48,6 +48,11 @@ func testConfig() *config.CoordinatorConfig {
 		NodeHardwareChangeWindow: domain.DefaultHardwareChangeWindow,
 		NodeMaxCount:             config.DefaultNodeMaxCount,
 		NodeTelemetryInterval:    domain.DefaultTelemetryInterval,
+
+		// V2-3d2a: the placement settings, as LoadCoordinatorConfig fills them (applyPlacementConfig).
+		PlacementDeclineCooldown:    domain.DefaultDeclineCooldown,
+		PlacementMaxDeclines:        domain.DefaultMaxDeclines,
+		PlacementUnplaceableTimeout: domain.DefaultUnplaceableTimeout,
 	}
 }
 
@@ -603,5 +608,77 @@ func TestMain_DispatchPolicyFromEnv_EndToEnd(t *testing.T) {
 				t.Fatalf("fifo_pull poll = %+v err %v, want the job claimed as fifo_pull", got, err)
 			}
 		})
+	}
+}
+
+// TestMain_ApplyPlacementConfig_CapReachesTheRepository: MINICLOUD_PLACEMENT_MAX_DECLINES reaches the
+// decline path: with a cap of 1 the first decline fails the job with declined_cap, and the cool-down
+// reaches the JOB_DECLINED details. The test fails if the SetMaxDeclines line is removed from
+// applyPlacementConfig (the service would use the default cap of 5 and requeue).
+func TestMain_ApplyPlacementConfig_CapReachesTheRepository(t *testing.T) {
+	cfg := testConfig()
+	cfg.PlacementMaxDeclines = 1
+	cfg.PlacementDeclineCooldown = 7 * time.Minute
+	cfg.ResourceMemory = domain.MemoryHeadroom{Configured: true, MinFreeReserveMB: 1024}
+	repo := newMemoryRepository(cfg)
+	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), time.Hour)
+	if err := applyPlacementConfig(svc, cfg); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	mem := int64(4096) * domain.MiB
+	node := "3f1c9a2e-6b7d-4e21-9c4a-0d5e8f7a1b23"
+	hw := domain.NodeHardware{OS: "linux", Arch: "amd64", MemoryTotalBytes: &mem}
+	if _, err := repo.RegisterNode(ctx, domain.NodeRegistration{NodeID: node, ContractVersion: 1, Hardware: hw}, domain.HardwareChangePolicy{MaxChanges: 5, Window: time.Hour}, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RecordNodeTelemetry(ctx, node, domain.NodeTelemetryReport{ContractVersion: 1, SessionID: "3f1c9a2e-6b7d-4e21-9c4a-0d5e8f7a1b24", Seq: 1,
+		NodeTelemetry: domain.NodeTelemetry{MemoryAvailableBytes: &mem}}, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RegisterWorker(ctx, &domain.Worker{ID: "w1", TotalSlots: 1, SupportedTasks: []string{"echo"}, NodeID: &node, ChecksResources: true}); err != nil {
+		t.Fatal(err)
+	}
+	m := int64(512)
+	job, err := svc.SubmitJobWithRequirements(ctx, "echo", []byte(`{"message":"x"}`), 60, 3, &domain.Requirements{MemoryMB: &m})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := svc.PollWork(ctx, "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.DeclineAttempt(ctx, job.ID, a.AttemptID, a.LeaseToken, "w1", domain.DeclineMemory)
+	if err != nil || got.State != domain.StateFailed {
+		t.Fatalf("first decline with a cap of 1: %v, %v; want FAILED", got, err)
+	}
+	evs, _ := repo.ListEventsByJob(ctx, job.ID)
+	var sawCap bool
+	for _, e := range evs {
+		if e.EventType == domain.JobEventFailed && e.Details["reason"] == "declined_cap" {
+			sawCap = true
+		}
+		if e.EventType == domain.JobEventDeclined {
+			fin := e.CreatedAt
+			until, perr := time.Parse(time.RFC3339Nano, e.Details["cooldown_until"].(string))
+			if perr != nil || until.Sub(fin) != 7*time.Minute {
+				t.Fatalf("cooldown_until %v, event at %v: want the configured 7m (%v)", e.Details["cooldown_until"], fin, perr)
+			}
+		}
+	}
+	if !sawCap {
+		t.Fatal("no JOB_FAILED declined_cap event")
+	}
+}
+
+// TestMain_ApplyPlacementConfig_RefusesCapOutOfRange: a cap outside 1..20 is an error at startup.
+func TestMain_ApplyPlacementConfig_RefusesCapOutOfRange(t *testing.T) {
+	for _, n := range []int{0, -1, 21} {
+		cfg := testConfig()
+		cfg.PlacementMaxDeclines = n
+		svc := coordinator.NewService(newMemoryRepository(cfg), scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), time.Hour)
+		if err := applyPlacementConfig(svc, cfg); err == nil {
+			t.Fatalf("cap %d accepted", n)
+		}
 	}
 }

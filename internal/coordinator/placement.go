@@ -2,6 +2,8 @@ package coordinator
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -20,9 +22,11 @@ import (
 func (s *Service) SetPlacementSettings(mem domain.MemoryHeadroom, cooldown, unplaceableTimeout time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.settingsMu.Lock()
 	s.placementMemory = mem
 	s.placementCooldown = cooldown
 	s.unplaceableTimeout = unplaceableTimeout
+	s.settingsMu.Unlock()
 	s.pushPlacementLocked()
 }
 
@@ -60,4 +64,47 @@ func (s *Service) sweepUnplaceable(ctx context.Context, now time.Time, grace dom
 	} else if res.Failed > 0 {
 		slog.Warn("unplaceable sweep: jobs failed at the placement time limit", "failed", res.Failed)
 	}
+}
+
+// SetMaxDeclines sets the decline cap (MINICLOUD_PLACEMENT_MAX_DECLINES, ADR-0023 Section 10): the
+// decline that reaches it fails the job. A value outside MinMaxDeclines..MaxMaxDeclines is refused and
+// the current cap stays.
+func (s *Service) SetMaxDeclines(n int) error {
+	if n < domain.MinMaxDeclines || n > domain.MaxMaxDeclines {
+		return fmt.Errorf("%w: max declines must be between %d and %d (got %d)", domain.ErrInvalidRequest, domain.MinMaxDeclines, domain.MaxMaxDeclines, n)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	s.maxDeclines = n
+	return nil
+}
+
+// UnplaceableTimeout is the placement time limit in force now (0: none); the job view derives fails_at.
+func (s *Service) UnplaceableTimeout() time.Duration {
+	s.settingsMu.RLock()
+	defer s.settingsMu.RUnlock()
+	return s.unplaceableTimeout
+}
+
+// DeclineAttempt hands a claimed attempt back (ADR-0023 Section 7.1). It copies the cap and the
+// cool-down under s.mu, releases the lock and calls the repository, like RenewLease: no service-wide
+// lock is held across the repository call. The repository decides every rejection under its row
+// locks; the service logs it with the job and attempt id, never the lease token.
+func (s *Service) DeclineAttempt(ctx context.Context, jobID, attemptID, leaseToken, workerID string, reason domain.DeclineReason) (*domain.Job, error) {
+	s.settingsMu.RLock()
+	p := storage.DeclineParams{MaxDeclines: s.maxDeclines, Cooldown: s.placementCooldown}
+	s.settingsMu.RUnlock()
+	job, err := s.repo.DeclineAttempt(ctx, jobID, attemptID, leaseToken, workerID, reason, p)
+	if err != nil {
+		switch {
+		case errors.Is(err, domain.ErrJobAlreadyTerminal), errors.Is(err, domain.ErrLeaseExpired), errors.Is(err, domain.ErrStaleAttempt),
+			errors.Is(err, domain.ErrWorkerMismatch), errors.Is(err, domain.ErrDeclineNotAllowed):
+			slog.Warn("decline rejected", "job_id", jobID, "attempt_id", attemptID, "reporting_worker", workerID, "reason", err.Error())
+		}
+		return nil, err
+	}
+	slog.Info("attempt declined", "job_id", job.ID, "attempt_id", attemptID, "worker_id", workerID, "decline_reason", string(reason), "job_state", job.State)
+	return job, nil
 }

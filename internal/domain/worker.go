@@ -27,8 +27,9 @@ type Worker struct {
 	NodeID *string `json:"node_id,omitempty"`
 
 	// ChecksResources is true when the worker makes the final resource check before it starts a job
-	// (ADR-0023 rule 3). Stored by V2-3b; the register field arrives in V2-3d2, hence json:"-".
-	ChecksResources bool `json:"-"`
+	// (ADR-0023 rule 3, Sections 7.5 and 10). The register field checks_resources, always shown in
+	// the worker list (no omitempty, like executes_concurrently): false for a worker that never sent it.
+	ChecksResources bool `json:"checks_resources"`
 
 	// LastPollAt is the time of the last poll that reached this worker while it was HEALTHY
 	// (ADR-0017 Section 2.2). nil means the worker has never polled, so it is not assignable.

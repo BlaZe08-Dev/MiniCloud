@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -264,15 +265,16 @@ func TestDomain_WorkerJSON_LegacyUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Written out by hand from the V1 field list and tags (origin/main before V2-1b).
-	const want = `{"id":"w1","version":"v1.0.0","status":"HEALTHY","total_slots":4,"available_slots":3,"supported_tasks":["echo"],"last_heartbeat_at":"2026-11-21T12:00:00Z","registered_at":"2026-11-21T12:00:00Z","executes_concurrently":true}`
+	// Written out by hand from the V1 field list and tags (origin/main before V2-1b), plus the additive
+	// checks_resources member of V2-3d2a (ADR-0023 Section 10).
+	const want = `{"id":"w1","version":"v1.0.0","status":"HEALTHY","total_slots":4,"available_slots":3,"supported_tasks":["echo"],"last_heartbeat_at":"2026-11-21T12:00:00Z","registered_at":"2026-11-21T12:00:00Z","executes_concurrently":true,"checks_resources":false}`
 	if string(got) != want {
 		t.Fatalf("legacy worker JSON changed:\n got %s\nwant %s", got, want)
 	}
 	node := "3f1c9a2e-6b7d-4e21-9c4a-0d5e8f7a1b23"
 	w.NodeID = &node
 	got, _ = json.Marshal(w)
-	wantNode := want[:len(want)-1] + `,"node_id":"` + node + `"}`
+	wantNode := strings.TrimSuffix(want, `,"checks_resources":false}`) + `,"node_id":"` + node + `","checks_resources":false}`
 	if string(got) != wantNode {
 		t.Fatalf("node worker JSON:\n got %s\nwant %s", got, wantNode)
 	}
