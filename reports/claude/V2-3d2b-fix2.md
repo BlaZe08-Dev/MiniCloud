@@ -1,5 +1,7 @@
 # V2-3d2b fix round 2 (Claude)
 
+**Round 2b (83c) [Decided: measured]:** precondition passed (`0738ff8` is an ancestor of `origin/main` `258c13a`); merged `origin/main` as `8730409`; audit probe 5a updated to the fixed behaviour in `c20aac3`. **Final `make gate` on `c20aac3`:** PASS 806 / SKIP 224 / FAIL 0, `DB COVERAGE OK: 562` (baseline on `origin/main` `258c13a`: 803 / 224 / 0 and 562). `-race -count=5 ./internal/worker/...` PASS. Part 5 mutant: KILLED. See "Round 2b" at the end; the text below is round 2 (83b) as first reported.
+
 **Branch** `agent/claude/V2-3d2b-fix2`, from `origin/main` at `94562bc` ("Merge pull request #96"). **Tip** this report's commit, on top of `7c0243a`. **Final `make gate` on `7c0243a`:** PASS 794 / SKIP 221 / FAIL 0, `DB COVERAGE OK: 559` (baseline 791 / 221 / 0 and 559; +3 new tests). **test-db** 338/0/0, **test-security** 84/0/0, **test-compat** v1.3.0 and v1.2.0 PASS, all on the first run (no flakes). **Mutants:** 8, all KILLED (M25 on 100 of 100 runs, with and without `-race`). **Old coordinator check:** F-V2-3d2b-audit-1 **not reproduced**: a worker built from `94562bc` registers and runs a job to SUCCEEDED against real `v1.3.0` and `v1.2.0` coordinators (details below). **Open questions:** 1.
 
 Labels: **[Decided]** = fixed by 83b or the orchestrator, or measured; **[Proposed]** = my choice.
@@ -106,3 +108,41 @@ My first attempt at this check failed on my own script: I appended `?search_path
 - `make test-outage` (owner only).
 - The old-coordinator check with node reporting on (`checks_resources` true, `node_id` sent): only reporting off was run, as in the audit.
 - `zz_audit_v23d2b_test.go` from the audit branch was not run here; its duplicate-attempt idea is covered by `TestWorker_Check_DuplicateAttempt_StillCounted`.
+
+## Round 2b (83c)
+
+### Precondition and merge [Decided: measured]
+
+- `git fetch origin`; `git merge-base --is-ancestor 0738ff88785e65f20ea0ca4be47cb94390dd624c origin/main` → exit 0 (`origin/main` = `258c13a`, "Merge pull request #97", the audit PR).
+- `git merge origin/main` → merge commit `8730409`, no conflicts. It brings `internal/worker/zz_audit_v23d2b_test.go`, `tests/integration/zz_audit_v23d2b_pg_test.go`, `internal/domain` audit probes and `reports/gemini/V2-3d2b-audit.md`.
+- Part 0: `postRegister` unchanged. 83c dropped the optional old-coordinator check, but I had already run it under 83b before 83c arrived. That result (section "Old-coordinator check" above: HTTP 200 on both tags) stays as reported; it agrees with Gemini's verdict (C).
+
+### Part 5: audit probe 5a [Decided: orchestrator]
+
+The only change is in `internal/worker/zz_audit_v23d2b_test.go`, subtest 5a of `TestAudit_V23d2b_Attack5_CheckedBookkeeping` (commit `c20aac3`):
+- renamed `duplicate_attempt_undercount_precise` → `duplicate_attempt_no_undercount`; the leading comment and final `t.Logf` now describe the fixed behaviour;
+- after copy 1 ends: `CheckedForTest(a) == 1`;
+- `att-other` (600 MiB, reserve 0, 1000 MiB): declines exactly once, with reason `memory` (1000 − 0 − 600 recent = 400 < 600);
+- after `<-done2`: `CheckedForTest(a) == 0`;
+- the `declines` slice is guarded by a new `declMu` (append in the handler, read in the test). The comparison is `strings.Join(declines, ",") == "memory"`, so the file's import block is unchanged [Proposed: instead of adding `slices`].
+
+`10k_attempts_no_checked_leak` and the rest of the file are unchanged. Both subtests pass under `-race`. My Item 2 test `TestWorker_Check_DuplicateAttempt_StillCounted` stays; no third copy of the scenario was added.
+
+| Mutant | Test | Result | Failing output |
+|---|---|---|---|
+| Item 2 reverted (`resource_check.go` from `94562bc`: no count; `forgetCheck` deletes on the first end) | `TestAudit_V23d2b_Attack5_CheckedBookkeeping/duplicate_attempt_no_undercount` | KILLED | `zz_audit_v23d2b_test.go:452: expected checked=1 after copy 1 ended (copy 2 still runs), got 0` |
+| same | `TestWorker_Check_DuplicateAttempt_StillCounted` | KILLED | `resource_check_fix2_test.go:45: records after the first copy ended = 0, want 1 (the second copy still runs)`; `resource_check_fix2_test.go:49: other: declines [] executions 3, want [memory] and 2 (recent demand undercounted)` |
+| restored (`git checkout`, no diff) | both | PASS | — |
+
+### Numbers [Decided: measured, one after the other]
+
+| Check | Baseline `origin/main` `258c13a` (clean worktree) | Final `c20aac3` |
+|---|---|---|
+| `make gate` | PASS 803 / SKIP 224 / FAIL 0, `DB COVERAGE OK: 562` | PASS 806 / SKIP 224 / FAIL 0, `DB COVERAGE OK: 562` |
+| `go test ./internal/worker/... -race -count=5` | — | PASS (133.1 s) |
+
++3 = the three new tests from round 2; the renamed subtest does not change the count. `make test-db`, `make test-security` and `make test-compat` were not rerun after the merge (83c asks for `make gate` and the race run only); their round 2 numbers are on `7c0243a`. `make test-outage` not run. `docs/agents/TASKS.md` and the other audit files untouched.
+
+### Open questions (Round 2b)
+
+None. Round 2 open question 1 (the audit's 400) is closed by Gemini's verdict (C); its cause is not established and is not my task.
