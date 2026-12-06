@@ -26,12 +26,19 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|---|---|---|
 | V2-3d2b | ADR-0023 slice d2b: worker side of the wire (`checks_resources`, final memory check, decline delivery and fallback, fix round 1) | Claude Code | Gemini | agent/claude/V2-3d2b | in progress (built; fix round 1 done; awaiting merge and audit) |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
+| V2-3e | ADR-0023 Section 11: `mcbench s6`, the flip-flop benchmark (harness only; the owner makes the real run) | Claude Code | Gemini | agent/claude/V2-3e | in progress (built; awaiting audit) |
 
 ### V2-3d2b — ADR-0023 slice d2b: worker side of the wire
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3d2b`, based on `origin/main` at `a9802eb`; `origin/main` merged in at `dc3e033` (V2-3d2a audit) and `242fab0` (DOC-SYNC-14). Status: in progress (built; fix round 1 done; awaiting merge and audit).
 - Goal: Part 0 (`DefaultMaxAttempts` read under `settingsMu`); `checks_resources` on every registration; the worker's final memory check (ADR-0023 Section 7.5) after renewal starts and before the executor; decline delivery with the result-delivery budget, backoff, lost-lease and shutdown rules, and one TRANSIENT `/result` when the coordinator has no decline endpoint or rejects the body; fix round 1 (other 4xx decline answers final, 400 `MALFORMED_JSON` retried, the cause of `checks_resources=false` logged, the V2-3d2a audit test gaps G5, G4b and B8); tests and mutants.
 - Out of scope: poll-time live values, an `os`/`arch` re-check, `mc` flags, macOS or Windows probes, coordinator or storage behaviour changes, migrations, docs and ADR edits (Gemini after the audit), re-registration after a probe fault.
 - Owned files: `internal/worker/**`, `internal/platform/**` (only if needed), `internal/domain/**` (Part 1), `internal/coordinator/**` (Part 0 only), `internal/api/**` (tests only), `internal/storage/postgres/wire_test.go` (test-only), `cmd/worker/**` (if wiring needs it), `tests/integration/**`, `tests/*.list` (only if needed), `docs/agents/TASKS.md`, `reports/claude/V2-3d2b.md`, `reports/claude/V2-3d2b-fix1.md`.
+
+### V2-3e — ADR-0023 Section 11: `mcbench s6`, the flip-flop benchmark
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3e`, based on `origin/main` at `0a94405`. Status: in progress (built; awaiting audit).
+- Goal: scenario `s6` in `cmd/mcbench` as designed in ADR-0023 Section 11 (OV-13): simulated nodes and workers over HTTP against the real coordinator, five memory scripts, the unplaceable run, the `-real` real-worker run, the measures and the OV-13 signals; unit tests and mutants. Dry runs only on `minicloud_claude_test`; the real run is the owner's (idle machine), and the owner decides on smoothing (OD-22).
+- Out of scope: placement, worker or coordinator changes; smoothing; ranking; macOS or Windows; a kept result file; docs outside the benchmarks README; ADR text.
+- Owned files: `cmd/mcbench/**`, `Makefile` (the `bench` comment block only), `docs/benchmarks/README.md` (the s6 section), `docs/agents/TASKS.md` (this entry), `tests/*.list` (only if needed), `reports/claude/V2-3e.md`.
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).

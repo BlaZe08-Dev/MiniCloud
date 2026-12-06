@@ -86,6 +86,7 @@ func (a *API) JobState(id string) (string, error) {
 
 // AttemptInfo is the subset of the attempts API the harness uses.
 type AttemptInfo struct {
+	ID         string     `json:"id"`
 	WorkerID   string     `json:"worker_id"`
 	State      string     `json:"state"`
 	StartedAt  time.Time  `json:"started_at"`
