@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Flip-flop benchmark `mcbench -scenario s6` (V2-3e, PR #99 `f6571a0`, audit PR #101 `25c78d1` APPROVE, ADR-0023 Section 11 & 24):** simulated 5-script memory suite, unplaceable run, and `-real` run; kept results `s6-sim-20261206-cb13a81` and `s6-real-20261206-cb13a81` recorded on `cb13a81`. Owner decision OD-22 (2026-12-06): no smoothing now; investigate and fix the head-of-line stall (`V2-3g`, planned) first.
 - **Worker side of resource-aware placement (V2-3d2b, PR #96 `94562bc`, audit PR #97 `258c13a`, ADR-0023):**
   - `checks_resources` on every registration (`true` only when attached to a node and one live probe read, bounded to `2 s` under `checkMu`, returns a non-nil memory value; logs a warning with `cause` of `probe_unavailable`, `probe_busy`, `probe_error` or `memory_unknown` when `false` while attached, never the raw error text).
   - Final memory check (`finalCheck`) after lease renewal starts and before the executor: skipped with no probe call when the job has no `memory_mb`; missing or out-of-range `resource_check` gives `probe_unknown`; `ownRecent` sums this worker's other active recorded attempts received within `telemetry_interval_ms`; a hanging probe is abandoned at `2 s` and subsequent checks fail fast until it returns.
@@ -24,9 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **OV-12 edge on `POST /v1/jobs` (V2-3d2a):** a request that already sent a malformed `requirements` member (ignored before, since the top level tolerates unknown members) now gets `400` where it got `201`.
 
 ### Fixed
+- **`mcbench` idle-check override recording (BENCH-FIX-1, PR #102 `cb13a81`):** `idle_check` now records `"overridden"` when `-max-load` exceeds `1.0`.
 - **Duplicate delivery of one attempt id:** the worker's recent-demand record now counts copies, so it is kept while a copy still runs (V2-3d2b fix round 2, PR #98).
 - **Submit lock contention (V2-3d2b Part 0):** `POST /v1/jobs` no longer waits behind a slow poll because `DefaultMaxAttempts` reads under `settingsMu.RLock()` (`internal/coordinator/service.go`).
 - **Decline cap wiring and used-attempts counts (V2-3d2a):** `MINICLOUD_PLACEMENT_MAX_DECLINES` (`Service.SetMaxDeclines` via `applyPlacementConfig`) now reaches the coordinator service; `cmd/mc/failure.go` and `tests/internal/sectest/invariants.go` no longer count `DECLINED` attempts as used. Also includes V2-3d1 Part 0 fixes (`scripts/test-compat.sh` 64-char tag cap, `storagetest/decline.go` `waiting_since` and forced `not_before` cases).
+
+### Known limitations
+- **Head-of-line stall behind blocked demand jobs (investigated in `V2-3f-investigate`, PR #103 `b88da34`; fix `V2-3g` planned):** both candidate reads take at most `B` rows (default 50) in `created_at, id` order, so `B` blocked demand jobs hide zero-requirement jobs behind them until the blocked jobs clear or hit `MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT` (default 1 hour). Will be fixed in `V2-3g` (planned) before the V2 release.
 
 ## [1.3.0] - 2026-12-03
 
