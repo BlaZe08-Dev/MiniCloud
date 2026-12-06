@@ -158,6 +158,33 @@ func (h MemoryHeadroom) ReserveMB(totalBytes int64) int64 {
 	return ceilDiv(max(h.MinFreeReserveMB*MiB, pctBytes), MiB)
 }
 
+// maxMemoryTermMB bounds the reserve and recent inputs of MemoryFits (2^40 MiB): with available
+// bytes at most 2^63 (2^43 MiB after FloorMiB), no subtraction can wrap.
+const maxMemoryTermMB = 1 << 40
+
+// MemoryFits is the live memory test of ADR-0023 Sections 5.2 rule 5 and 7.5, the same function on the
+// coordinator (Admit) and the worker (WorkerMemoryCheck): FloorMiB(available) - reserve - recent >=
+// demand. A negative available, or a reserve or recent below 0 or above 2^40 MiB, fails (toward
+// refusal); nothing wraps.
+func MemoryFits(availableBytes, reserveMB, recentMB, demandMB int64) bool {
+	if availableBytes < 0 || reserveMB < 0 || reserveMB > maxMemoryTermMB || recentMB < 0 || recentMB > maxMemoryTermMB {
+		return false
+	}
+	return FloorMiB(availableBytes)-reserveMB-recentMB >= demandMB
+}
+
+// WorkerMemoryCheck is the worker's final check before it runs an attempt (ADR-0023 Section 7.5):
+// an unknown available value declines probe_unknown, a failed MemoryFits declines memory.
+func WorkerMemoryCheck(availableBytes *int64, reserveMB, recentMB, demandMB int64) (bool, DeclineReason) {
+	if availableBytes == nil {
+		return false, DeclineProbeUnknown
+	}
+	if !MemoryFits(*availableBytes, reserveMB, recentMB, demandMB) {
+		return false, DeclineMemory
+	}
+	return true, ""
+}
+
 // FloorMiB converts a measured byte count to MiB, rounding down (toward refusal).
 func FloorMiB(bytes int64) int64 { return bytes / MiB }
 
@@ -308,7 +335,7 @@ func Admit(in AdmissionInput) (bool, AdmissionRefusal) {
 		// Rule 5, telemetry: fresh sample with a known value, minus recent demand. Stale fails closed.
 		t := n.Telemetry
 		if t == nil || !t.ExpiresAt.After(in.Now) || t.MemoryAvailableBytes == nil ||
-			FloorMiB(*t.MemoryAvailableBytes)-reserve-n.RecentMB(t.SampledAt) < d {
+			!MemoryFits(*t.MemoryAvailableBytes, reserve, n.RecentMB(t.SampledAt), d) {
 			return false, RefusalTelemetry
 		}
 	}

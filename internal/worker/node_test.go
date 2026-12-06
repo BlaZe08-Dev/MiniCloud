@@ -394,8 +394,8 @@ func TestWorker_ReportingOff_LegacyRegistration(t *testing.T) {
 	ntWaitFor(t, "a poll", func() bool { return r.polls() >= 1 })
 	r.stop()
 
-	// The body origin/main sends, byte for byte (the version string is the build's).
-	want := fmt.Sprintf(`{"available_slots":1,"executes_concurrently":true,"id":"w1","supported_tasks":["echo","sleep","sha256_loop"],"total_slots":1,"version":%q}`, version.Version)
+	// The body origin/main sent before V2-3d2b plus "checks_resources":false, byte for byte (the version string is the build's).
+	want := fmt.Sprintf(`{"available_slots":1,"checks_resources":false,"executes_concurrently":true,"id":"w1","supported_tasks":["echo","sleep","sha256_loop"],"total_slots":1,"version":%q}`, version.Version)
 	if got := r.bodies(ntWorkReg); len(got) != 1 || got[0] != want {
 		t.Fatalf("register bodies = %q, want [%q]", got, want)
 	}

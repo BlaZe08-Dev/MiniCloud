@@ -59,3 +59,25 @@ func NodeWokenForTest(a *Agent) bool {
 		return false
 	}
 }
+
+// Test seams for the final memory check (resource_check.go).
+
+// SetCheckProbeForTest sets the probe of the final memory check (nil: none, as with reporting off).
+func SetCheckProbeForTest(a *Agent, p platform.Probe) {
+	a.checkMu.Lock()
+	defer a.checkMu.Unlock()
+	a.checkProbe = p
+}
+
+// SetNowForTest replaces the clock that stamps an assignment's receipt time (call before work).
+func SetNowForTest(a *Agent, now func() time.Time) { a.now = now }
+
+// CheckedForTest is the number of attempts recorded as having passed the check and not ended.
+func CheckedForTest(a *Agent) int {
+	a.checkMu.Lock()
+	defer a.checkMu.Unlock()
+	return len(a.checked)
+}
+
+// DetachNodeForTest clears the attached node ID, as the node goroutine does on detach.
+func DetachNodeForTest(a *Agent) { a.nodeAttached.Store(nil) }
