@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -114,6 +115,21 @@ func CheckOutDir(dir, source string) error {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return err
+	}
+	// Resolve symlinks in the nearest existing ancestor, so a link into docs/benchmarks is refused too.
+	for p, rest := abs, ""; ; {
+		r, err := filepath.EvalSymlinks(p)
+		if err == nil {
+			abs = filepath.Join(r, rest)
+			break
+		}
+		if !os.IsNotExist(err) {
+			return err
+		}
+		if filepath.Dir(p) == p {
+			break
+		}
+		p, rest = filepath.Dir(p), filepath.Join(filepath.Base(p), rest)
 	}
 	if strings.Contains(filepath.ToSlash(abs)+"/", "/docs/benchmarks/") {
 		return fmt.Errorf("refusing to write a %s under docs/benchmarks/ (%s): only real runs the owner keeps go there", source, abs)

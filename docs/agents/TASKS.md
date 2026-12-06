@@ -25,13 +25,18 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
-| BENCH-FIX-2 | Prevent `mcbench s6` output filename collisions and fix `V2-3e` audit minors F-1/F-2 | Claude Code | Gemini | agent/claude/BENCH-FIX-2 | planned (not started) |
+| BENCH-FIX-2 | Make `mcbench` safe to run and re-run: no overwritten result, SIGINT/SIGTERM cleanup, symlink-proof `-dry-run` guard (harness only) | Claude Code | Gemini | agent/claude/BENCH-FIX-2 | in progress (built; awaiting audit) |
 | V2-3g | Fix head-of-line stall via backfill read for jobs with no requirements | Claude Code | Gemini | agent/claude/V2-3g | planned (not started) |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
 - Goal: verify `v1.3.0` tag (`459ff4f`) and published release assets, reproduce the tarball checksum, update `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, and two lines in `docs/adr/0023-resource-aware-placement.md`.
 - Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (release lines and badge only), `docs/roadmap.md` (release line), `docs/agents/TASKS.md`, `docs/adr/0023-resource-aware-placement.md` (two lines), `reports/gemini/REL-6.md`.
+
+### BENCH-FIX-2 — Make `mcbench` safe to run and re-run (harness only)
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/BENCH-FIX-2`, based on `origin/main` at `b88da34`. Status: in progress (built; awaiting audit).
+- Goal: refuse a run whose result file already exists and name s6 `-real` results `s6-real-...`; on SIGINT/SIGTERM stop the coordinator and workers, remove the temporary directories and write no result; resolve symlinks in `CheckOutDir` (audit F-V2-3e-audit-1, F-V2-3e-audit-2). Nothing under `internal/**`, no change to what s1 to s6 measure.
+- Owned files: `cmd/mcbench/main.go`, `cmd/mcbench/s6.go` (`CheckOutDir` only), `cmd/mcbench/benchfix2_test.go`, `docs/agents/TASKS.md`, `reports/claude/BENCH-FIX-2.md`.
 
 ## Done
 
