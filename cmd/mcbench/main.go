@@ -1,16 +1,22 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 )
+
+// startClusterFn is startCluster; tests replace it with a fake cluster.
+var startClusterFn = startCluster
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -124,6 +130,16 @@ func run(args []string) error {
 	}
 	env.LoadBefore, env.MaxLoad, env.IdleCheck = before, *maxLoad, IdleCheckFor(*maxLoad)
 	env.StartedAt = time.Now().UTC().Format(time.RFC3339)
+	base := resultBase(*scenario, time.Now().UTC().Format("20060102"), env.Commit, s6.Real)
+	if *out != "" {
+		// Refuse before the run starts, so a long run is not wasted on a name already taken.
+		if err := checkResultFree(*out, base); err != nil {
+			return err
+		}
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	var coordExited <-chan struct{}
 
 	runID := fmt.Sprintf("mcbench%d", time.Now().Unix())
 	var nodeDirs []string
@@ -138,13 +154,17 @@ func run(args []string) error {
 				nodeDirs = append(nodeDirs, filepath.Join(stateRoot, fmt.Sprintf("w%d", i)))
 			}
 		}
-		stop, err := startCluster(*binDir, *coordURL, *dbURL, *policy, *slots, *workers, runID, nodeDirs, *nodeInterval, coordExtra)
+		stop, exited, err := startClusterFn(ctx, *binDir, *coordURL, *dbURL, *policy, *slots, *workers, runID, nodeDirs, *nodeInterval, coordExtra)
 		if stop != nil {
 			defer stop()
 		}
 		if err != nil {
 			return err
 		}
+		coordExited = exited
+	}
+	if ctx.Err() != nil {
+		return errInterrupted
 	}
 	api := NewAPI(*coordURL)
 	p := Params{M: *m, B: *b, N: *n, Polls: *polls, Claims: *claims, Warmup: *warmup, Repeats: *repeats,
@@ -156,25 +176,19 @@ func run(args []string) error {
 	}
 	var series []Series
 	var notes []string
-	switch *scenario {
-	case "s1":
-		series, notes, err = RunS1(api, p)
-	case "s2":
-		series, notes, err = RunS2(api, p)
-	case "s3":
-		series, notes, err = RunS3(api, p)
-	case "s4":
-		series, notes, err = RunS4(api, p)
-	case "s5":
-		series, notes, err = RunS5(api, p)
-	case "s6":
-		if s6.Real {
-			series, notes, err = RunS6Real(api, p)
-		} else {
-			series, notes, err = RunS6(api, p)
-		}
-	default:
-		err = fmt.Errorf("unknown scenario %q", *scenario)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		series, notes, err = runScenario(api, p, *scenario, s6.Real)
+	}()
+	// On a signal or a dead coordinator, return at once: the deferred stop and RemoveAll clean up, and
+	// the abandoned scenario goroutine ends with the process. No result is written.
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return errInterrupted
+	case <-coordExited:
+		return fmt.Errorf("the coordinator exited during the run; no result was written")
 	}
 	if err != nil {
 		return err
@@ -218,16 +232,73 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	base := fmt.Sprintf("%s-%s-%.7s", *scenario, time.Now().UTC().Format("20060102"), env.Commit)
-	if err := os.WriteFile(filepath.Join(dir, base+".json"), js, 0o644); err != nil {
+	if err := writeNew(filepath.Join(dir, base+".json"), js); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, base+".md"), []byte(res.Markdown()), 0o644); err != nil {
+	if err := writeNew(filepath.Join(dir, base+".md"), []byte(res.Markdown())); err != nil {
 		return err
 	}
 	fmt.Print(res.Markdown())
 	fmt.Println("written:", filepath.Join(dir, base+".json"))
 	return nil
+}
+
+var errInterrupted = errors.New("interrupted; the coordinator and workers were stopped and no result was written")
+
+func runScenario(api *API, p Params, scenario string, real bool) ([]Series, []string, error) {
+	switch scenario {
+	case "s1":
+		return RunS1(api, p)
+	case "s2":
+		return RunS2(api, p)
+	case "s3":
+		return RunS3(api, p)
+	case "s4":
+		return RunS4(api, p)
+	case "s5":
+		return RunS5(api, p)
+	case "s6":
+		if real {
+			return RunS6Real(api, p)
+		}
+		return RunS6(api, p)
+	}
+	return nil, nil, fmt.Errorf("unknown scenario %q", scenario)
+}
+
+// resultBase is the result file name without extension. s1 to s5 keep their old names; an s6 -real
+// run is "s6-real-..." so it never shares a name with a simulated s6 run of the same day and commit.
+func resultBase(scenario, date, commit string, real bool) string {
+	if scenario == "s6" && real {
+		scenario = "s6-real"
+	}
+	return fmt.Sprintf("%s-%s-%.7s", scenario, date, commit)
+}
+
+// checkResultFree refuses when <dir>/<base>.json or .md already exists; it never deletes or renames.
+func checkResultFree(dir, base string) error {
+	for _, ext := range []string{".json", ".md"} {
+		path := filepath.Join(dir, base+ext)
+		if _, err := os.Lstat(path); err == nil {
+			return fmt.Errorf("refusing to run: result file %s already exists (move it or use another -out)", path)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeNew writes a new file and fails if the path exists, so a result is never overwritten.
+func writeNew(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // resultSource is the "source" of the result: only a run not marked -dry-run is a "real run".
@@ -269,39 +340,49 @@ func coordinatorEnv(base []string, host, dbURL, policy string, nodeInterval time
 	return append(env, extra...)
 }
 
-// startCluster starts one coordinator and the workers; it returns a stop function.
-func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, runID string, nodeDirs []string, nodeInterval time.Duration, coordExtra []string) (func(), error) {
+// startCluster starts one coordinator and the workers. It returns a stop function and a channel that
+// is closed when the coordinator process exits. A signal (ctx done) during startup ends the wait.
+func startCluster(ctx context.Context, binDir, coordURL, dbURL, policy string, slots, workers int, runID string, nodeDirs []string, nodeInterval time.Duration, coordExtra []string) (func(), <-chan struct{}, error) {
 	u, _ := url.Parse(coordURL)
 	var procs []*exec.Cmd
+	var waited []chan struct{} // waited[i] is closed when procs[i] has exited (Wait may be called only once)
+	start := func(c *exec.Cmd) error {
+		if err := c.Start(); err != nil {
+			return err
+		}
+		w := make(chan struct{})
+		go func() { _ = c.Wait(); close(w) }()
+		procs, waited = append(procs, c), append(waited, w)
+		return nil
+	}
 	stop := func() {
 		for i := len(procs) - 1; i >= 0; i-- {
 			_ = procs[i].Process.Signal(syscall.SIGTERM)
 		}
-		for _, c := range procs {
-			done := make(chan struct{})
-			go func(c *exec.Cmd) { _ = c.Wait(); close(done) }(c)
+		for i, c := range procs {
 			select {
-			case <-done:
+			case <-waited[i]:
 			case <-time.After(5 * time.Second):
 				_ = c.Process.Kill()
+				<-waited[i]
 			}
 		}
 	}
 	coord := exec.Command(filepath.Join(binDir, "coordinator"))
 	coord.Env = coordinatorEnv(os.Environ(), u.Host, dbURL, policy, nodeInterval, coordExtra...)
-	if err := coord.Start(); err != nil {
-		return nil, err
+	if err := start(coord); err != nil {
+		return nil, nil, err
 	}
-	procs = append(procs, coord)
-	exited := make(chan struct{})
-	go func() { _ = coord.Wait(); close(exited) }()
+	exited := waited[0]
 	api := NewAPI(coordURL)
 	ready := false
 	for i := 0; i < 150 && !ready; i++ {
+		if ctx.Err() != nil {
+			return stop, exited, errInterrupted
+		}
 		select {
 		case <-exited:
-			procs = nil
-			return nil, fmt.Errorf("coordinator exited at startup; if the database is not migrated, run make db-up / the migrator for your own database first")
+			return nil, nil, fmt.Errorf("coordinator exited at startup; if the database is not migrated, run make db-up / the migrator for your own database first")
 		default:
 		}
 		if code, _, _, err := api.do("GET", "/readyz", nil); err == nil && code == 200 {
@@ -311,7 +392,7 @@ func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, ru
 		}
 	}
 	if !ready {
-		return stop, fmt.Errorf("coordinator not ready in 15s")
+		return stop, exited, fmt.Errorf("coordinator not ready in 15s")
 	}
 	for i := 0; i < workers; i++ {
 		w := exec.Command(filepath.Join(binDir, "worker"))
@@ -320,16 +401,18 @@ func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, ru
 		if len(nodeDirs) > i {
 			w.Env = append(w.Env, "MINICLOUD_NODE_REPORTING_ENABLED=true", "MINICLOUD_NODE_STATE_DIR="+nodeDirs[i])
 		}
-		if err := w.Start(); err != nil {
-			return stop, err
+		if err := start(w); err != nil {
+			return stop, exited, err
 		}
-		procs = append(procs, w)
 	}
 	for i := 0; i < 150; i++ {
+		if ctx.Err() != nil {
+			return stop, exited, errInterrupted
+		}
 		if c, err := api.WorkerCount(runID); err == nil && c >= workers {
-			return stop, nil
+			return stop, exited, nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return stop, fmt.Errorf("workers did not register in 15s")
+	return stop, exited, fmt.Errorf("workers did not register in 15s")
 }
