@@ -9,7 +9,7 @@ MiniCloud uses HTTP/1.1 with JSON payloads for both the public Client API and th
 
 - **Content-Type:** `application/json` required for all request and response bodies.
 - **Maximum Request Body Size:** 1 MiB (hard server limit via `http.MaxBytesReader`). The limit covers the whole body, including anything after the JSON value: a valid value padded past 1 MiB is rejected (C3, OD-27).
-- **Request Body Rules (C3, OD-27, [ADR 0004](adr/0004-version-boundaries-and-compatibility.md) amendment 2026-12-02):** every `/v1` request body must be exactly one JSON value (whitespace after it is allowed; a second value or any other trailing data is not) whose objects have unique member names at every depth, including inside `payload` (for example `"payload":{"a":1,"a":2}` is rejected). Names that differ only in case count as duplicates for documented fields and their nested objects (such as `hardware`), because those names still match case-insensitively; inside `payload`, which is free-form and stored byte for byte as sent, `{"a":1,"A":2}` is two different names and is accepted. Unknown fields are ignored. `POST /v1/jobs` rejects a body with invalid UTF-8 anywhere, including inside `payload` (C3b, ADR 0004 amendment 2026-12-03); valid non-ASCII text in `payload` is stored and returned byte for byte. On the other endpoints, invalid UTF-8 in a string is replaced with U+FFFD. A job stored before C3b with invalid UTF-8 in `payload` still returns those bytes. Any violation, like any other decode failure, answers 400 `MALFORMED_JSON` with the fixed message `malformed JSON request body`.
+- **Request Body Rules (C3, OD-27, [ADR 0004](adr/0004-version-boundaries-and-compatibility.md) amendment 2026-12-02):** every `/v1` request body must be exactly one JSON value (whitespace after it is allowed; a second value or any other trailing data is not) whose objects have unique member names at every depth, including inside `payload` (for example `"payload":{"a":1,"a":2}` is rejected). Names that differ only in case count as duplicates for documented fields and their nested objects (such as `hardware` or `requirements`), because those names still match case-insensitively with Unicode simple folding via `json.DefaultOptionsV1()` (known v1 behaviour, `F-V2-3d2a-audit-1`: e.g. `{"o\u017f":"linux"}` is accepted as `os`); inside `payload`, which is free-form and stored byte for byte as sent, `{"a":1,"A":2}` is two different names and is accepted. Unknown fields are ignored at the top level (but rejected inside `requirements`). `POST /v1/jobs` rejects a body with invalid UTF-8 anywhere, including inside `payload` (C3b, ADR 0004 amendment 2026-12-03); valid non-ASCII text in `payload` is stored and returned byte for byte. On the other endpoints, invalid UTF-8 in a string is replaced with U+FFFD. A job stored before C3b with invalid UTF-8 in `payload` still returns those bytes. Any violation, like any other decode failure, answers 400 `MALFORMED_JSON` with the fixed message `malformed JSON request body`.
 - **Maximum Task Payload Size:** 64 KiB.
 - **Maximum Task Output Size:** 64 KiB (clamped via `ClampText`).
 - **Maximum Attempt Error Text Size:** 10 KiB (10,240 bytes clamped via `ClampText`).
@@ -75,7 +75,23 @@ Submits a computational job for asynchronous execution.
 The 201 body carries the four assignment fields of Section 3.2 at their unset values (ADR-0017 Section 5.1, note 5c-2.4): `assigned_worker_id` `null`, `assignment_expires_at` `null`, `assignment_lapses` `0`, `assignment_fallback_reason` `null`. It never carries the internal `assigned_at`.
 
 **Errors:**
-- `400 Bad Request`: `UNKNOWN_TASK_TYPE`, `PAYLOAD_TOO_LARGE`, `INVALID_TIMEOUT`.
+- `400 Bad Request`: `UNKNOWN_TASK_TYPE`, `PAYLOAD_TOO_LARGE`, `INVALID_TIMEOUT`, `MALFORMED_JSON`, `INVALID_REQUEST`.
+
+**Placement `requirements` (V2-3d2a, [ADR-0023](adr/0023-resource-aware-placement.md), `[Decided]`):**
+Submit accepts an optional `requirements` object (`memory_mb` integer in MiB, `1`..`2147483647`; `os` and `arch` strings matching `^[a-z0-9_]{1,32}$`; an empty `{}` is valid and stored as no requirements). `requirements` is decoded in two passes (`decodeRequirements`): pass 1 is tolerant of unknown members (wrong type, duplicate name or invalid UTF-8 gives `400 MALFORMED_JSON`), and pass 2 rejects unknown members (`400 INVALID_REQUEST`, `"requirements has an unknown member; known members are memory_mb, os and arch"`). `Requirements.Validate` gives `400 INVALID_REQUEST` for range, `os` and `arch`; `memory_mb` while the coordinator memory settings are unset is `400 INVALID_REQUEST` (nothing written). Note: the worker half (`V2-3d2b`) is not yet shipped, so today no worker sends `checks_resources: true` and demand jobs are held back as unplaceable until `V2-3d2b` ships.
+
+Example (201 with `unplaceable`, real output):
+```json
+POST /v1/jobs {"task_type":"echo","payload":{"message":"x"},"max_attempts":5,"requirements":{"memory_mb":100000}}
+201 {"id":"job_1_c54f835cdd1d","task_type":"echo","payload":{"message":"x"},"state":"QUEUED","priority":0,"max_attempts":5,"timeout_seconds":60,"created_at":"2026-12-01T12:00:01Z","updated_at":"...","assigned_worker_id":null,"assignment_expires_at":null,"assignment_lapses":0,"assignment_fallback_reason":null,"requirements":{"memory_mb":100000},"unplaceable":{"reason":"memory","detail":"needs 100000 MiB; largest matching node offers 3072 MiB after its reserve","since":"2026-12-01T12:00:01Z","fails_at":"2026-12-01T13:00:01Z"}}
+```
+A holdable job's reply has `requirements` and no `unplaceable`; a job without requirements has neither member. Error examples:
+```text
+{"requirements":{"memroy_mb":5}}   400 {"error":{"code":"INVALID_REQUEST","message":"requirements has an unknown member; known members are memory_mb, os and arch"}}
+{"requirements":{"memory_mb":"x"}} 400 {"error":{"code":"MALFORMED_JSON","message":"malformed JSON request body"}}
+{"requirements":{"memory_mb":0}}   400 INVALID_REQUEST (range, os, arch: Requirements.Validate)
+memory_mb with memory settings unset 400 INVALID_REQUEST
+```
 
 ---
 
@@ -115,6 +131,13 @@ Fetches current state, timestamps, and latest attempt summary.
 
 The internal reservation time (`assigned_at`) is not part of the view.
 
+**Placement fields (V2-3d2a, [ADR-0023](adr/0023-resource-aware-placement.md), `[Decided]`):** the job view (`JobResponse`) adds two optional (`omitempty`) members; a job without placement data serializes byte-identically to before.
+
+| Field | Type | Value |
+|---|---|---|
+| `requirements` | object (omitted when unset) | `{memory_mb, os, arch}` (each `omitempty`). |
+| `unplaceable` | object (omitted when unset) | `{reason, detail, since, fails_at}`. Shown only for `QUEUED`, `RETRYING` or `FAILED` when both unplaceable columns are set (`unplaceable_since` and `unplaceable_reason`). `fails_at` equals `since` plus the `MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT` in force now, and is omitted when the limit is `0` and on `FAILED` jobs. `unplaceable.detail` is served on the public job routes (bounded: at most 4 OS or arch values and 1 memory figure; no `node_id`). |
+
 **Errors:**
 - `404 Not Found`: `JOB_NOT_FOUND`.
 
@@ -144,7 +167,7 @@ Returns the complete attempt history for a job.
 
 Every attempt object has exactly these fields: `id`, `job_id`, `attempt_no`, `worker_id`, `state`, `started_at`, `exit_code`, `output`, plus `lease_expires_at`, `finished_at`, `error` and `error_class` when set (`omitempty`). Lease material is never returned: neither `lease_token_hash` nor `lease_token` appears in any attempt response (OD-28, ADR-0014 amendment). The raw lease token goes only to the claiming worker in the poll reply.
 
-On failed, lost, or timed-out attempts, the attempt object also exposes `error_class` (`"PERMANENT"`, `"TRANSIENT"`, `"UNKNOWN"`, or `"LEASE_EXPIRED"`). For successful attempts (`exit_code == 0`), `error_class` is omitted (`omitempty`).
+On failed, lost, or timed-out attempts, the attempt object also exposes `error_class` (`"PERMANENT"`, `"TRANSIENT"`, `"UNKNOWN"`, or `"LEASE_EXPIRED"`). For successful attempts (`exit_code == 0`), `error_class` is omitted (`omitempty`). A declined attempt has `"state":"DECLINED","exit_code":0,"output":"","error":"declined: memory"` (or `"declined: probe_unknown"`) and no `error_class` (`[Decided]`).
 
 ---
 
@@ -206,12 +229,13 @@ Returns all registered workers with health status and available capacity.
       "last_heartbeat_at": "2026-10-19T22:00:10Z",
       "registered_at": "2026-10-19T21:55:00Z",
       "executes_concurrently": true,
+      "checks_resources": false,
       "node_id": null
     }
   ]
 }
 ```
-(`node_id` is included as a string or `null` when the coordinator is local-only, and omitted otherwise.)
+(`checks_resources` is always present in both local-only and non-local-only shapes (`[Decided]`); `node_id` is included as a string or `null` when the coordinator is local-only, and omitted otherwise.)
 
 ---
 
@@ -238,6 +262,8 @@ Invoked when a worker starts up.
 ```
 
 `executes_concurrently` (optional boolean, additive since V2-0b, [ADR-0020](adr/0020-round-robin-real-slots.md) Section 2.6): `true` means the worker executes up to `total_slots` attempts at once, so the `round_robin` pass may reserve it up to `total_slots` jobs (at most 8 live reservations). Absent or `false` means one assignable slot, which is what the v1.0.0 and V2-0 workers, which do not send it, get. A non-boolean value is rejected with 400 `MALFORMED_JSON`. Each registration rewrites the stored value. `GET /v1/workers` shows it.
+
+`checks_resources` (optional boolean, additive since V2-3d2a, [ADR-0023](adr/0023-resource-aware-placement.md), `[Decided]`): absent, `null` and `false` are stored `false`; a non-boolean is rejected with `400 MALFORMED_JSON`; re-registering without it resets it to `false`. `GET /v1/workers` always includes it. A worker with `checks_resources: true` and no `node_id` never receives a demand job under either `fifo_pull` or `round_robin`. Note: the worker half (`V2-3d2b`) is not yet shipped, so today no worker sends `checks_resources: true`.
 
 **Response (200 OK):**
 ```json
@@ -513,6 +539,13 @@ Every 200 poll response carries `assignment.policy`, the path that claimed the j
 ```
 (Other assignment keys as above, omitted here.)
 
+*Placement fields (V2-3d2a, [ADR-0023](adr/0023-resource-aware-placement.md), `[Decided]`)*:
+For a job with `memory_mb`, the assignment adds `requirements` (`{memory_mb, os, arch}`) and `resource_check` (`{memory_reserve_mb, telemetry_interval_ms}`):
+```json
+...,"policy":"fifo_pull","requirements":{"memory_mb":512,"os":"linux"},"resource_check":{"memory_reserve_mb":1024,"telemetry_interval_ms":10000}
+```
+A job with only `os` or `arch`, or no requirements, omits both members (byte-identical to before).
+
 *Worker Execution Timeout Clamping (SEC-012)*:
 The worker clamps the coordinator-supplied `timeout_seconds` to `[1, 86400]` seconds (`MaxExecutionTimeoutSeconds = coordinator.MaxTimeoutSeconds`). If `timeout_seconds` exceeds 86400 s or integer overflow bounds, it is clamped to 86400 s (24 hours). If `timeout_seconds` is less than 1, it is clamped to 1 s (tasks must have a bounded positive execution deadline). A warning is logged whenever clamping occurs. The worker bounds the poll response size and escapes path IDs.
 
@@ -543,6 +576,7 @@ When processing attempt results (`POST /result`) and lease renewals (`POST /rene
 | 4 | Reporting worker ID does not match assigned worker | 403 Forbidden | `WORKER_MISMATCH` | No | Final: Worker halts execution, does not report result |
 | 5 | Reporting worker does not exist | 404 Not Found | `WORKER_NOT_FOUND` | No | Final: Worker halts execution, does not report result |
 | 6 | Target job does not exist | 404 Not Found | `JOB_NOT_FOUND` | No | Final: Worker halts execution, does not report result |
+| — | Decline not allowed (`POST /decline` on a job without `memory_mb` demand) | 409 Conflict | `DECLINE_NOT_ALLOWED` | No | Final: Worker does not decline zero-demand jobs |
 
 *Note on Diagnostic Events and Renewal Rejections*: Renewal rejections (`POST /renew`) write no event to `job_events` under any circumstance (confirmed by code reading in `internal/storage/postgres/leases.go` func `RenewLease` and `internal/storage/inmemory.go` func `RenewLease`); diagnostic events (`DIAGNOSTIC_LATE_RESULT`) are written exclusively on result commits (`POST /result`). An unknown attempt ID on renew under a real job returns 409 `STALE_ATTEMPT_REJECTED` (Priority 3), not 404 `ATTEMPT_NOT_FOUND`, exactly as for commit (orchestrator decision; see `docs/phase4-plan.md` section "Orchestrator decisions recorded for Phase 4 implementation" and test `TestAPI_RenewLease_SuccessAndStaleRejection`). Row 6 (`JOB_NOT_FOUND`) applies only when the target job itself does not exist.
 
@@ -648,3 +682,29 @@ Opt-in: with `MINICLOUD_NODE_REPORTING_ENABLED` not `true` the worker sends no n
 | `MINICLOUD_NODE_HARDWARE_MIN_INTERVAL` | removed | present at all, the coordinator refuses to start; the error names the two settings above |
 
 Out-of-range or unparsable values are startup errors naming the key. The contract version stays `1`.
+
+---
+
+## 8. Placement Decline Endpoint (V2-3d2a, [ADR-0023](adr/0023-resource-aware-placement.md))
+
+### 8.1 `POST /v1/jobs/{job_id}/attempts/{attempt_id}/decline` — Decline Attempt `[Decided]`
+
+Always served (not local-only gated). Used by a worker whose final pre-execution check refuses a demand job (`memory` or `probe_unknown`). Note: the worker-side caller (`V2-3d2b`) is not yet shipped.
+
+**Request:**
+```json
+{
+  "lease_token": "lease_sec_991823...",
+  "worker_id": "worker-1",
+  "reason": "memory"
+}
+```
+Allowed `reason` values: `"memory"` or `"probe_unknown"`.
+
+**Response (200 OK):** returns the job view of Section 3.2 (`QUEUED`, `FAILED` on `declined_cap`, or `CANCELLED` if `CANCEL_REQUESTED`).
+
+**Errors:**
+- `400 Bad Request`: `INVALID_REQUEST` (invalid `job_id`/`attempt_id`/`worker_id`, empty or unknown `reason`, NUL) or `MALFORMED_JSON`.
+- `403 Forbidden`: `WORKER_MISMATCH` (`worker_id` does not match the assigned worker).
+- `404 Not Found`: `JOB_NOT_FOUND`.
+- `409 Conflict`: `JOB_ALREADY_TERMINAL`, `LEASE_EXPIRED`, `STALE_ATTEMPT_REJECTED` (including an unknown `attempt_id` of an existing job, as `/result`), `DECLINE_NOT_ALLOWED` (job has no `memory_mb` demand).
