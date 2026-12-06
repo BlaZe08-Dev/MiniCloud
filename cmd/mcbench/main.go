@@ -40,7 +40,7 @@ func run(args []string) error {
 	task := fs.String("task", "sleep", "S1/S4 task: echo, sleep, sha256_loop")
 	sleepMs := fs.Int("sleep-ms", 200, "sleep task duration")
 	iters := fs.Int("iterations", 200000, "sha256_loop iterations (S3 and sha256 S1/S4)")
-	maxLoad := fs.Float64("max-load", 1.0, "abort when the 1-minute load average exceeds this")
+	maxLoad := fs.Float64("max-load", DefaultMaxLoad, "abort when the 1-minute load average exceeds this")
 	nodeInterval := fs.Duration("node-interval", 0, "s5 MINICLOUD_NODE_TELEMETRY_INTERVAL for the coordinator, which assigns it to every node (required for s5, no default)")
 	duration := fs.Duration("duration", 0, "s5 run length")
 	poll := fs.Duration("poll", 0, "s5 how often GET /v1/nodes/{id} is read; at most -node-interval/10")
@@ -122,7 +122,7 @@ func run(args []string) error {
 	if !*start {
 		env.PolicySource = "declared by --policy; not verified on the targeted coordinator"
 	}
-	env.LoadBefore, env.MaxLoad, env.IdleCheck = before, *maxLoad, "passed"
+	env.LoadBefore, env.MaxLoad, env.IdleCheck = before, *maxLoad, IdleCheckFor(*maxLoad)
 	env.StartedAt = time.Now().UTC().Format(time.RFC3339)
 
 	runID := fmt.Sprintf("mcbench%d", time.Now().Unix())
