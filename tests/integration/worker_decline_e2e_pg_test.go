@@ -25,16 +25,28 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// wdProbe is a fake node probe: a 4 GiB linux/amd64 node whose telemetry reports avail (nil: unknown).
-type wdProbe struct{ avail *int64 }
+// wdProbe is a fake node probe: a 4 GiB linux/amd64 node. Telemetry reports the values of avail in
+// turn and then repeats the last one (nil: unknown).
+type wdProbe struct {
+	mu    sync.Mutex
+	avail []*int64
+}
 
-func (p wdProbe) Hardware(context.Context) (domain.NodeHardware, error) {
+func newWDProbe(avail ...*int64) *wdProbe { return &wdProbe{avail: avail} }
+
+func (p *wdProbe) Hardware(context.Context) (domain.NodeHardware, error) {
 	total := int64(4 << 30)
 	return domain.NodeHardware{OS: "linux", Arch: "amd64", MemoryTotalBytes: &total}, nil
 }
 
-func (p wdProbe) Telemetry(context.Context) (domain.NodeTelemetry, error) {
-	return domain.NodeTelemetry{MemoryAvailableBytes: p.avail}, nil
+func (p *wdProbe) Telemetry(context.Context) (domain.NodeTelemetry, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	v := p.avail[0]
+	if len(p.avail) > 1 {
+		p.avail = p.avail[1:]
+	}
+	return domain.NodeTelemetry{MemoryAvailableBytes: v}, nil
 }
 
 func wdBytes(mib int64) *int64 { v := mib << 20; return &v }
@@ -82,8 +94,8 @@ func wdStartAgent(t *testing.T, url, id, stateDir string, nodeProbe, checkProbe 
 // TestPostgresWorkerDecline_EndToEnd (ADR-0023 Section 7.5, V2-3d2b): a real coordinator on PostgreSQL
 // and real workers with fake probes. The coordinator's sample admits the demand job on node A, but A's
 // final check sees too little (memory) or nothing (probe_unknown) and declines without running it.
-// memory: A's whole node is cooled down and a worker on node B runs the job to COMPLETED as attempt 2
-// with one used attempt. probe_unknown: only worker A is cooled down; another worker on node A is
+// memory: A's whole node is cooled down and a worker on node B runs it as attempt 2 (COMPLETED; the job
+// SUCCEEDED) with one used attempt. probe_unknown: only worker A is cooled down; another worker on node A is
 // offered the job.
 func TestPostgresWorkerDecline_EndToEnd(t *testing.T) {
 	cases := []struct {
@@ -103,7 +115,7 @@ func TestPostgresWorkerDecline_EndToEnd(t *testing.T) {
 			defer ts.Close()
 			h := &wdHTTP{t: t, url: ts.URL}
 
-			stopA := wdStartAgent(t, ts.URL, "wa", filepath.Join(t.TempDir(), "a"), wdProbe{wdBytes(4096)}, wdProbe{c.check})
+			stopA := wdStartAgent(t, ts.URL, "wa", filepath.Join(t.TempDir(), "a"), newWDProbe(wdBytes(4096)), newWDProbe(wdBytes(4096), c.check))
 			defer stopA()
 			nodeA := h.waitWorkerNode("wa")
 			h.waitTelemetry(nodeA)
@@ -111,7 +123,7 @@ func TestPostgresWorkerDecline_EndToEnd(t *testing.T) {
 			id := h.must(201, "POST", "/v1/jobs", `{"task_type":"echo","payload":{"message":"hello-v23d2b"},"requirements":{"memory_mb":512}}`)["id"].(string)
 			var atts []any
 			nrWait(t, "worker A's decline", func() bool {
-				atts = h.must(200, "GET", "/v1/jobs/"+id+"/attempts", "")["attempts"].([]any)
+				atts = h.attempts(id)
 				return len(atts) == 1 && atts[0].(map[string]any)["state"] == "DECLINED"
 			})
 			if e := atts[0].(map[string]any)["error"]; e != "declined: "+c.reason {
@@ -125,7 +137,7 @@ func TestPostgresWorkerDecline_EndToEnd(t *testing.T) {
 			}
 			// Worker A keeps polling (every 200 ms) during the cool-down and is not offered the job.
 			time.Sleep(time.Second)
-			if n := len(h.must(200, "GET", "/v1/jobs/"+id+"/attempts", "")["attempts"].([]any)); n != 1 {
+			if n := len(h.attempts(id)); n != 1 {
 				t.Fatalf("worker A was offered the job again during the cool-down: %d attempts", n)
 			}
 
@@ -144,13 +156,15 @@ func TestPostgresWorkerDecline_EndToEnd(t *testing.T) {
 				t.Fatalf("worker wa2 on the cooled-down node A: %d %v, want 204", st, body)
 			}
 
-			stopB := wdStartAgent(t, ts.URL, "wb", filepath.Join(t.TempDir(), "b"), wdProbe{wdBytes(4096)}, wdProbe{wdBytes(4096)})
+			stopB := wdStartAgent(t, ts.URL, "wb", filepath.Join(t.TempDir(), "b"), newWDProbe(wdBytes(4096)), newWDProbe(wdBytes(4096)))
 			defer stopB()
-			nrWait(t, "the job to complete on worker B", func() bool {
-				return h.must(200, "GET", "/v1/jobs/"+id, "")["state"] == "COMPLETED"
-			})
-			atts = h.must(200, "GET", "/v1/jobs/"+id+"/attempts", "")["attempts"].([]any)
-			if len(atts) != 2 || atts[0].(map[string]any)["state"] != "DECLINED" || atts[1].(map[string]any)["attempt_no"] != float64(2) ||
+			h.waitWorkerNode("wb")
+			waitErr := wdWait(func() bool { return h.must(200, "GET", "/v1/jobs/"+id, "")["state"] == "SUCCEEDED" })
+			if waitErr {
+				t.Fatalf("the job did not succeed on worker B: job %v attempts %v workers %v", h.must(200, "GET", "/v1/jobs/"+id, ""), h.attempts(id), h.must(200, "GET", "/v1/workers", ""))
+			}
+			atts = h.attempts(id)
+			if len(atts) != 2 || atts[0].(map[string]any)["state"] != "DECLINED" || atts[1].(map[string]any)["attempt_no"] != float64(2) || atts[1].(map[string]any)["state"] != "COMPLETED" ||
 				atts[1].(map[string]any)["worker_id"] != "wb" {
 				t.Fatalf("attempts %v, want DECLINED then attempt 2 on wb", atts)
 			}
@@ -185,6 +199,13 @@ func (h *wdHTTP) do(method, path, body string) (int, map[string]any) {
 		m = map[string]any{"raw": string(raw)}
 	}
 	return resp.StatusCode, m
+}
+
+// attempts is the job's attempt list (the reply holds null before the first attempt).
+func (h *wdHTTP) attempts(jobID string) []any {
+	h.t.Helper()
+	a, _ := h.must(200, "GET", "/v1/jobs/"+jobID+"/attempts", "")["attempts"].([]any)
+	return a
 }
 
 func (h *wdHTTP) must(want int, method, path, body string) map[string]any {
@@ -235,4 +256,16 @@ func wdEvents(t *testing.T, pool *pgxpool.Pool, jobID string) string {
 		evs = append(evs, e)
 	}
 	return strings.Join(evs, ",")
+}
+
+// wdWait is nrWait that returns true on timeout instead of failing, so the caller can print state.
+func wdWait(cond func() bool) bool {
+	deadline := time.Now().Add(15 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
 }
