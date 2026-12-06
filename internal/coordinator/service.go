@@ -119,7 +119,10 @@ type Service struct {
 	nodeMaxCount          int
 	nodeTelemetryInterval time.Duration
 
-	// Placement settings (placement.go, ADR-0023 V2-3c). Guarded by s.mu.
+	// Placement settings (placement.go, ADR-0023 V2-3c). Written under s.mu then settingsMu; read under
+	// s.mu (poll, pass, sweeper) or under settingsMu alone (request paths that never took s.mu: the job
+	// view, submit, decline).
+	settingsMu         sync.RWMutex
 	placementMemory    domain.MemoryHeadroom
 	placementCooldown  time.Duration
 	unplaceableTimeout time.Duration
@@ -280,9 +283,9 @@ func (s *Service) SubmitJobWithRequirements(ctx context.Context, taskType string
 			return nil, err
 		}
 		if req.MemoryMB != nil {
-			s.mu.Lock()
+			s.settingsMu.RLock()
 			configured := s.placementMemory.Configured
-			s.mu.Unlock()
+			s.settingsMu.RUnlock()
 			if !configured {
 				return nil, fmt.Errorf("%w: requirements.memory_mb needs the coordinator memory settings (MINICLOUD_RESOURCE_MEMORY_*), which are not configured", domain.ErrInvalidRequest)
 			}

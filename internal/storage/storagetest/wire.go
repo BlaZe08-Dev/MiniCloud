@@ -3,11 +3,14 @@ package storagetest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,6 +43,25 @@ type harnessClock struct {
 
 func (c harnessClock) Now() time.Time { return c.h.Now(c.t).Add(*c.extra) }
 
+// nodeFailRepo is the Service's view of the repository, with a switch that fails the node read the poll
+// makes after a claim. Only the Service sees it; the harness keeps the bare repository.
+type nodeFailRepo struct {
+	storage.Repository
+	fail atomic.Bool
+}
+
+func (r *nodeFailRepo) GetNode(ctx context.Context, id string) (*domain.NodeView, error) {
+	if r.fail.Load() {
+		return nil, errors.New("simulated node read failure")
+	}
+	return r.Repository.GetNode(ctx, id)
+}
+
+// SetPlacementSettings forwards, so the Service's settings reach the repository.
+func (r *nodeFailRepo) SetPlacementSettings(s storage.PlacementSettings) {
+	r.Repository.(storage.PlacementConfigurable).SetPlacementSettings(s)
+}
+
 type wire struct {
 	t    *testing.T
 	h    PlacementHarness
@@ -48,6 +70,7 @@ type wire struct {
 	node string
 	// extra is the total advanced, read by the service clock.
 	extra *time.Duration
+	nf    *nodeFailRepo
 }
 
 // advance moves the repository clock and the service clock.
@@ -63,7 +86,8 @@ func (w *wire) advance(d time.Duration) {
 func wireSetup(t *testing.T, nh func(t *testing.T) PlacementHarness, policy string, timeout time.Duration, withNode bool) *wire {
 	t.Helper()
 	h := nh(t)
-	svc := coordinator.NewService(h.Repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), AssignTestWorkerTimeout)
+	nf := &nodeFailRepo{Repository: h.Repo}
+	svc := coordinator.NewService(nf, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), AssignTestWorkerTimeout)
 	extra := new(time.Duration)
 	svc.SetClock(harnessClock{t, h, extra})
 	svc.SetPlacementSettings(placeHeadroom, wireCooldown, timeout)
@@ -74,7 +98,7 @@ func wireSetup(t *testing.T, nh func(t *testing.T) PlacementHarness, policy stri
 	}
 	ts := httptest.NewServer(api.NewServer("127.0.0.1:0", svc, api.WithLocalOnly(true)).Handler())
 	t.Cleanup(ts.Close)
-	w := &wire{t: t, h: h, svc: svc, url: ts.URL, extra: extra}
+	w := &wire{t: t, h: h, svc: svc, url: ts.URL, extra: extra, nf: nf}
 	if withNode {
 		w.node = admNode(t, h, 1, "linux", "amd64", 4096, 4096)
 		admWorker(t, h, "w_a1", &w.node, true, 1, true)
@@ -348,6 +372,40 @@ var WireCases = []DeclineCase{
 	}},
 	{"Poll_ResourceCheck_round_robin", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
 		wirePoll(t, nh, domain.DispatchPolicyRoundRobin)
+	}},
+	{"Poll_NodeReadFails_SweeperReclaimsTheUndeliveredAttempt", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
+		w := wireSetup(t, nh, "", wireTimeout, true)
+		_, created := w.submit(`{"memory_mb":512}`)
+		id := created["id"].(string)
+		w.nf.fail.Store(true)
+		st, m, raw := w.do("POST", "/v1/workers/w_a1/poll", "{}")
+		w.nf.fail.Store(false)
+		if st != 500 || sub(m, "error")["code"] != "INTERNAL_ERROR" || strings.Contains(raw, "simulated") {
+			t.Fatalf("poll with a failing node read: %d %s, want a bare 500", st, raw)
+		}
+		// The claim committed: RUNNING with one RUNNING attempt nobody holds.
+		atts, err := w.h.Repo.ListAttemptsByJob(context.Background(), id)
+		if err != nil || len(atts) != 1 || atts[0].State != domain.AttemptRunning || w.get(id)["state"] != "RUNNING" {
+			t.Fatalf("after the failed poll: %d attempts (%v), job %v; want one RUNNING attempt", len(atts), err, w.get(id)["state"])
+		}
+		// After the lease expires the sweep marks it LOST and the normal retry rules apply.
+		w.advance(24 * time.Hour)
+		backoff := func(int) time.Duration { return 10 * time.Second }
+		if _, err := w.h.Repo.SweepExpiredLeases(context.Background(), domain.SweepParams{Limit: 10, Backoff: backoff}); err != nil {
+			t.Fatal(err)
+		}
+		a := placeAttempt(t, w.h, atts[0].ID)
+		if a.State != domain.AttemptLost || a.ErrorClass != domain.ClassLeaseExpired {
+			t.Fatalf("attempt %s class %q, want LOST LEASE_EXPIRED", a.State, a.ErrorClass)
+		}
+		if got := w.get(id)["state"]; got != "RETRYING" {
+			t.Fatalf("job %v after the sweep, want RETRYING (max_attempts 5)", got)
+		}
+		evs := w.events(id)
+		want := []domain.JobEventType{domain.JobEventSubmitted, domain.JobEventQueued, domain.JobEventDispatched, domain.JobEventLeaseExpired, domain.JobEventRetrying}
+		if !reflect.DeepEqual(evs, want) {
+			t.Fatalf("events %v, want %v", evs, want)
+		}
 	}},
 	{"Decline_Success", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
 		for _, reason := range []string{"memory", "probe_unknown"} {

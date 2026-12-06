@@ -22,9 +22,11 @@ import (
 func (s *Service) SetPlacementSettings(mem domain.MemoryHeadroom, cooldown, unplaceableTimeout time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.settingsMu.Lock()
 	s.placementMemory = mem
 	s.placementCooldown = cooldown
 	s.unplaceableTimeout = unplaceableTimeout
+	s.settingsMu.Unlock()
 	s.pushPlacementLocked()
 }
 
@@ -73,14 +75,16 @@ func (s *Service) SetMaxDeclines(n int) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
 	s.maxDeclines = n
 	return nil
 }
 
 // UnplaceableTimeout is the placement time limit in force now (0: none); the job view derives fails_at.
 func (s *Service) UnplaceableTimeout() time.Duration {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.settingsMu.RLock()
+	defer s.settingsMu.RUnlock()
 	return s.unplaceableTimeout
 }
 
@@ -89,9 +93,9 @@ func (s *Service) UnplaceableTimeout() time.Duration {
 // lock is held across the repository call. The repository decides every rejection under its row
 // locks; the service logs it with the job and attempt id, never the lease token.
 func (s *Service) DeclineAttempt(ctx context.Context, jobID, attemptID, leaseToken, workerID string, reason domain.DeclineReason) (*domain.Job, error) {
-	s.mu.Lock()
+	s.settingsMu.RLock()
 	p := storage.DeclineParams{MaxDeclines: s.maxDeclines, Cooldown: s.placementCooldown}
-	s.mu.Unlock()
+	s.settingsMu.RUnlock()
 	job, err := s.repo.DeclineAttempt(ctx, jobID, attemptID, leaseToken, workerID, reason, p)
 	if err != nil {
 		switch {

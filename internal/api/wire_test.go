@@ -38,3 +38,7 @@ func TestAPI_Decline_CooldownVisibleThroughPoll(t *testing.T) {
 func TestAPI_Decline_Rejections(t *testing.T)           { runWire(t, "Decline_Rejections") }
 func TestAPI_Decline_ReplayAfterTerminal(t *testing.T)  { runWire(t, "Decline_ReplayAfterTerminal") }
 func TestAPI_Decline_ZeroDemandNotAllowed(t *testing.T) { runWire(t, "Decline_ZeroDemandNotAllowed") }
+
+func TestService_PollNodeReadFails_SweeperReclaimsTheUndeliveredAttempt(t *testing.T) {
+	runWire(t, "Poll_NodeReadFails_SweeperReclaimsTheUndeliveredAttempt")
+}

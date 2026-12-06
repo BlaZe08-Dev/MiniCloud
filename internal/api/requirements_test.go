@@ -416,3 +416,143 @@ func TestAPI_Decline_RefusedBeforeTheRepository(t *testing.T) {
 		t.Fatalf("a valid body: status %d, repository calls %d, want 404 (unknown job) and 1", st, repo.calls.Load())
 	}
 }
+
+// lockSpyRepo blocks DispatchNextJob (PollWork holds the service lock across it) until released, and
+// counts DeclineAttempt calls.
+type lockSpyRepo struct {
+	storage.Repository
+	entered, release chan struct{}
+	declines         atomic.Int64
+}
+
+func (r *lockSpyRepo) SetPlacementSettings(s storage.PlacementSettings) {
+	r.Repository.(storage.PlacementConfigurable).SetPlacementSettings(s)
+}
+
+func (r *lockSpyRepo) DispatchNextJob(ctx context.Context, workerID string) (*domain.Job, *domain.Attempt, error) {
+	close(r.entered)
+	<-r.release
+	return nil, nil, domain.ErrNoQueuedJobs
+}
+
+func (r *lockSpyRepo) DeclineAttempt(ctx context.Context, jobID, attemptID, token, workerID string, reason domain.DeclineReason, p storage.DeclineParams) (*domain.Job, error) {
+	r.declines.Add(1)
+	return r.Repository.DeclineAttempt(ctx, jobID, attemptID, token, workerID, reason, p)
+}
+
+// TestService_JobViewAndDecline_DoNotWaitOnTheServiceLock: while a poll holds s.mu inside a repository
+// call, the job view (GET and the 201 reply) and a decline still answer within a second. A path that did
+// not take s.mu before V2-3d2a must not take it now.
+func TestService_JobViewAndDecline_DoNotWaitOnTheServiceLock(t *testing.T) {
+	repo := &lockSpyRepo{Repository: storage.NewInMemoryRepository(), entered: make(chan struct{}), release: make(chan struct{})}
+	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), time.Hour)
+	svc.SetPlacementSettings(domain.MemoryHeadroom{Configured: true, MinFreeReserveMB: 1024}, time.Minute, 90*time.Minute)
+	ts := httptest.NewServer(api.NewServer("127.0.0.1:0", svc).Handler())
+	defer ts.Close()
+	e := &reqEnv{ts: ts, svc: svc}
+	client := &http.Client{Timeout: time.Second}
+	post := func(path, body string) (int, string) {
+		resp, err := client.Post(ts.URL+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("POST %s did not answer within 1s (waiting on the service lock?): %v", path, err)
+		}
+		return resp.StatusCode, readAll(t, resp)
+	}
+	if st, b := e.post(t, "/v1/workers/register", `{"id":"w1","version":"v","total_slots":1,"supported_tasks":["echo"]}`); st != 200 {
+		t.Fatalf("register: %d %s", st, b)
+	}
+	st, b := e.post(t, "/v1/jobs", submitBody(`{"memory_mb":512}`))
+	if st != 201 {
+		t.Fatalf("submit: %d %s", st, b)
+	}
+	var job struct{ ID string }
+	_ = json.Unmarshal([]byte(b), &job)
+
+	pollDone := make(chan struct{})
+	go func() {
+		defer close(pollDone)
+		resp, err := http.Post(ts.URL+"/v1/workers/w1/poll", "application/json", strings.NewReader(`{}`))
+		if err == nil {
+			resp.Body.Close()
+		}
+	}()
+	<-repo.entered // the poll now holds s.mu inside the repository
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(repo.release)
+			<-pollDone
+		}
+	}
+	defer release()
+
+	resp, err := client.Get(ts.URL + "/v1/jobs/" + job.ID)
+	if err != nil {
+		t.Fatalf("GET job did not answer within 1s: %v", err)
+	}
+	view := readAll(t, resp)
+	var v struct {
+		Unplaceable struct {
+			Since   time.Time `json:"since"`
+			FailsAt time.Time `json:"fails_at"`
+		}
+	}
+	if err := json.Unmarshal([]byte(view), &v); err != nil || resp.StatusCode != 200 || !v.Unplaceable.FailsAt.Equal(v.Unplaceable.Since.Add(90*time.Minute)) {
+		t.Fatalf("GET job: %d %s (fails_at must be since + 90m)", resp.StatusCode, view)
+	}
+	// The submit service path (memory check, repository write) and the view of its reply. The HTTP
+	// handler also calls DefaultMaxAttempts, which already took s.mu on the base b7016e3, so this
+	// part calls the service directly.
+	type res struct {
+		job *domain.Job
+		err error
+	}
+	sub := make(chan res, 1)
+	go func() {
+		m := int64(512)
+		j, err := svc.SubmitJobWithRequirements(context.Background(), "echo", []byte(`{"message":"x"}`), 60, 3, &domain.Requirements{MemoryMB: &m})
+		sub <- res{j, err}
+	}()
+	select {
+	case r := <-sub:
+		if r.err != nil || r.job.UnplaceableReason == nil {
+			t.Fatalf("submit during the blocked poll: %v %+v", r.err, r.job)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("SubmitJobWithRequirements did not return within 1s (waiting on the service lock?)")
+	}
+	if svc.UnplaceableTimeout() != 90*time.Minute { // the getter the 201 view calls
+		t.Fatal("UnplaceableTimeout")
+	}
+	// A decline reaches the repository (it rejects the unknown attempt) without waiting for the lock.
+	post("/v1/jobs/"+job.ID+"/attempts/att_other/decline", `{"lease_token":"t","worker_id":"w1","reason":"memory"}`)
+	if repo.declines.Load() != 1 {
+		t.Fatalf("the decline did not reach the repository: %d calls", repo.declines.Load())
+	}
+	release()
+}
+
+// TestService_PlacementSettings_ConcurrentReadWrite: the settings the request paths read under
+// settingsMu are written under it too; run with -race (a write without settingsMu is a data race).
+func TestService_PlacementSettings_ConcurrentReadWrite(t *testing.T) {
+	repo := storage.NewInMemoryRepository()
+	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), time.Hour)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 500; i++ {
+			if err := svc.SetMaxDeclines(1 + i%20); err != nil {
+				t.Error(err)
+			}
+			svc.SetPlacementSettings(domain.MemoryHeadroom{Configured: true, MinFreeReserveMB: 1}, time.Minute, time.Duration(1+i%5)*time.Hour)
+		}
+	}()
+	m := int64(1)
+	for i := 0; i < 500; i++ {
+		_ = svc.UnplaceableTimeout()
+		_, _ = svc.SubmitJobWithRequirements(context.Background(), "echo", []byte(`{"message":"x"}`), 60, 3, &domain.Requirements{MemoryMB: &m})
+		_, _ = svc.DeclineAttempt(context.Background(), "job_x", "att_x", "t", "w", domain.DeclineMemory)
+	}
+	<-done
+}

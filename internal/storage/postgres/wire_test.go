@@ -48,3 +48,7 @@ func TestPostgres_Wire_Decline_ReplayAfterTerminal(t *testing.T) {
 func TestPostgres_Wire_Decline_ZeroDemandNotAllowed(t *testing.T) {
 	runWire(t, "Decline_ZeroDemandNotAllowed")
 }
+
+func TestPostgres_Wire_PollNodeReadFails_SweeperReclaimsTheUndeliveredAttempt(t *testing.T) {
+	runWire(t, "Poll_NodeReadFails_SweeperReclaimsTheUndeliveredAttempt")
+}
