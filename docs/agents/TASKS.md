@@ -26,7 +26,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|---|---|---|
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | BENCH-FIX-2 | Make `mcbench` safe to run and re-run: no overwritten result, SIGINT/SIGTERM cleanup, symlink-proof `-dry-run` guard (harness only) | Claude Code | Gemini | agent/claude/BENCH-FIX-2 | in progress (built; awaiting audit) |
-| V2-3g | Fix head-of-line stall via backfill read for jobs with no requirements | Claude Code | Gemini | agent/claude/V2-3g | planned (not started) |
+| V2-3g | Fix the head-of-line stall: one backfill read for jobs with no requirements behind a full blocked window | Claude Code | Gemini | agent/claude/V2-3g | in progress (built; awaiting audit) |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
@@ -37,6 +37,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/BENCH-FIX-2`, based on `origin/main` at `b88da34`. Status: in progress (built; awaiting audit).
 - Goal: refuse a run whose result file already exists and name s6 `-real` results `s6-real-...`; on SIGINT/SIGTERM stop the coordinator and workers, remove the temporary directories and write no result; resolve symlinks in `CheckOutDir` (audit F-V2-3e-audit-1, F-V2-3e-audit-2). Nothing under `internal/**`, no change to what s1 to s6 measure.
 - Owned files: `cmd/mcbench/main.go`, `cmd/mcbench/s6.go` (`CheckOutDir` only), `cmd/mcbench/benchfix2_test.go`, `docs/agents/TASKS.md`, `reports/claude/BENCH-FIX-2.md`.
+
+### V2-3g — Backfill read for jobs with no requirements (head-of-line stall)
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3g`, based on `origin/main` at `64a11cf`. Status: in progress (built; awaiting audit).
+- Goal: when the bounded candidate read (round-robin pass per task type, `fifo_pull` claim scan, both fallback arms) returns exactly B rows and nothing in it can be reserved or claimed, run one second read with the same filters and order plus `req_memory_mb IS NULL AND req_os IS NULL AND req_arch IS NULL`, `LIMIT B`, and take the first job that passes the same rules (decision: V2-3f-investigate, ADR-0023 Section 3.5, option A). Demand jobs, including os-only and arch-only jobs, keep the existing limit. No new setting, index or migration.
+- Owned files: `internal/storage/postgres/assignment.go` and its tests (`backfill_test.go`, `export_test.go`; the V2-3f probe `zz_investigate_v23f_test.go` is retired), `internal/storage/inmemory_assignment.go` and `internal/storage/inmemory_backfill_test.go` (the in-memory repository has the same window), `docs/agents/TASKS.md`, `reports/claude/V2-3g.md`.
 
 ## Done
 
