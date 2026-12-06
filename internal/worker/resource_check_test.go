@@ -490,40 +490,47 @@ func TestWorker_Decline_Delivery(t *testing.T) {
 		{413, "", ""},
 		{422, "UNPROCESSABLE", ""},
 	}
+	// Each id is path-escaped on its own (fix round 2, F-2): a slash, a space and a percent sign.
+	ids := []struct{ job, att, path string }{
+		{"job/1", "att/1", "/v1/jobs/job%2F1/attempts/att%2F1/decline"},
+		{"job 1%", "att 1%", "/v1/jobs/job%201%25/attempts/att%201%25/decline"},
+	}
 	for _, c := range cases {
-		t.Run(fmt.Sprintf("%d_%s", c.status, c.code), func(t *testing.T) {
-			r := newCRig(t, nil, 1)
-			r.coord.decline = func(int) (int, string) { return c.status, c.code }
-			asg := dasg("att/1", mem(1), rcOK) // probe_unknown: no probe
-			asg.JobID = "job 1"
-			// Stepped, not synchronous: a retried final answer shows up as extra requests, not a hang.
-			r.stepUntil(r.runAsync(context.Background(), asg), 50*time.Millisecond)
-			ds := r.coord.of("decline")
-			if len(ds) != 1 || r.spy.calls.Load() != 0 {
-				t.Fatalf("declines %d executions %d, want 1 and 0", len(ds), r.spy.calls.Load())
-			}
-			if ds[0].path != "/v1/jobs/job%201/attempts/att%2F1/decline" {
-				t.Fatalf("decline path %q", ds[0].path)
-			}
-			want := map[string]any{"lease_token": "tok-att/1", "worker_id": "w1", "reason": "probe_unknown"}
-			if fmt.Sprint(ds[0].body) != fmt.Sprint(want) {
-				t.Fatalf("decline body %v, want %v", ds[0].body, want)
-			}
-			res := r.coord.of("result")
-			if c.fallback == "" {
-				if len(res) != 0 {
-					t.Fatalf("results %d after a final decline answer, want 0", len(res))
+		for i, id := range ids {
+			t.Run(fmt.Sprintf("%d_%s/ids%d", c.status, c.code, i), func(t *testing.T) {
+				r := newCRig(t, nil, 1)
+				r.coord.decline = func(int) (int, string) { return c.status, c.code }
+				asg := dasg(id.att, mem(1), rcOK) // probe_unknown: no probe
+				asg.JobID = id.job
+				// Stepped, not synchronous: a retried final answer shows up as extra requests, not a hang.
+				r.stepUntil(r.runAsync(context.Background(), asg), 50*time.Millisecond)
+				ds := r.coord.of("decline")
+				if len(ds) != 1 || r.spy.calls.Load() != 0 {
+					t.Fatalf("declines %d executions %d, want 1 and 0", len(ds), r.spy.calls.Load())
 				}
-				return
-			}
-			if len(res) != 1 {
-				t.Fatalf("results %d, want exactly 1", len(res))
-			}
-			b := res[0].body
-			if b["error_classification"] != "TRANSIENT" || b["exit_code"] != float64(1) || b["output"] != "" || b["error"] != c.fallback || b["lease_token"] != "tok-att/1" {
-				t.Fatalf("fallback result body %v", b)
-			}
-		})
+				if ds[0].path != id.path {
+					t.Fatalf("decline path %q, want %q", ds[0].path, id.path)
+				}
+				want := map[string]any{"lease_token": "tok-" + id.att, "worker_id": "w1", "reason": "probe_unknown"}
+				if fmt.Sprint(ds[0].body) != fmt.Sprint(want) {
+					t.Fatalf("decline body %v, want %v", ds[0].body, want)
+				}
+				res := r.coord.of("result")
+				if c.fallback == "" {
+					if len(res) != 0 {
+						t.Fatalf("results %d after a final decline answer, want 0", len(res))
+					}
+					return
+				}
+				if len(res) != 1 {
+					t.Fatalf("results %d, want exactly 1", len(res))
+				}
+				b := res[0].body
+				if b["error_classification"] != "TRANSIENT" || b["exit_code"] != float64(1) || b["output"] != "" || b["error"] != c.fallback || b["lease_token"] != "tok-"+id.att {
+					t.Fatalf("fallback result body %v", b)
+				}
+			})
+		}
 	}
 }
 

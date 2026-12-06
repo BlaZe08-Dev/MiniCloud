@@ -390,15 +390,18 @@ func TestAudit_V23d2b_Attack4_ProbeMisbehaviour(t *testing.T) {
 
 // Attack 5: checked bookkeeping (duplicate attempt id undercount + 10,000 attempts).
 func TestAudit_V23d2b_Attack5_CheckedBookkeeping(t *testing.T) {
-	// 5a: Same attempt id delivered twice at once -> when copy 1 ends, forgetCheck deletes the single
-	// map entry while copy 2 is still running, causing an undercount for a concurrent attempt.
-	t.Run("duplicate_attempt_undercount_precise", func(t *testing.T) {
+	// 5a: Same attempt id delivered twice at once -> when copy 1 ends, the record stays while copy 2
+	// still runs (fix round 2, F-3), so a concurrent attempt still counts att-dup's demand and declines.
+	t.Run("duplicate_attempt_no_undercount", func(t *testing.T) {
+		var declMu sync.Mutex
 		var declines []string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasSuffix(r.URL.Path, "/decline") {
 				var b map[string]string
 				_ = json.NewDecoder(r.Body).Decode(&b)
+				declMu.Lock()
 				declines = append(declines, b["reason"])
+				declMu.Unlock()
 			}
 			w.WriteHeader(http.StatusOK)
 		}))
@@ -445,10 +448,10 @@ func TestAudit_V23d2b_Attack5_CheckedBookkeeping(t *testing.T) {
 		// End copy 1 while copy 2 is still running.
 		close(ch1)
 		<-done1
-		if got := worker.CheckedForTest(a); got != 0 {
-			t.Fatalf("expected checked=0 after copy 1 ended (known undercount), got %d", got)
+		if got := worker.CheckedForTest(a); got != 1 {
+			t.Fatalf("expected checked=1 after copy 1 ended (copy 2 still runs), got %d", got)
 		}
-		// Now att-other arrives while copy 2 is still running: 1000 - 0 >= 600 passes (undercount!).
+		// Now att-other arrives while copy 2 is still running: 1000 - 0 - 600 recent = 400 < 600 declines.
 		asgOther := &coordinator.WorkAssignment{
 			JobID: "j2", AttemptID: "att-other", LeaseToken: "tok", TaskType: "spy",
 			Payload: json.RawMessage(`{}`), TimeoutSeconds: 10,
@@ -456,12 +459,18 @@ func TestAudit_V23d2b_Attack5_CheckedBookkeeping(t *testing.T) {
 			ResourceCheck: &coordinator.ResourceCheck{MemoryReserveMB: 0, TelemetryIntervalMS: 10000},
 		}
 		a.ExecuteAndReport(context.Background(), asgOther)
+		declMu.Lock()
+		got := strings.Join(declines, ",")
+		declMu.Unlock()
+		if got != "memory" {
+			t.Fatalf("declines=%v, want exactly [memory]", got)
+		}
 		close(ch2)
 		<-done2
-		if len(declines) != 0 {
-			t.Fatalf("unexpected declines=%v", declines)
+		if got := worker.CheckedForTest(a); got != 0 {
+			t.Fatalf("expected checked=0 after both copies ended, got %d", got)
 		}
-		t.Logf("Attack 5a confirmed: copy 1 finishing deleted att-dup while copy 2 was running; att-other saw recent_mib=0 and ran")
+		t.Logf("Attack 5a: att-dup's record outlived copy 1; att-other counted its 600 MiB as recent and declined memory once; no record left after copy 2")
 	})
 
 	// 5b: 10,000 attempts with mixed exit paths leave checked empty.

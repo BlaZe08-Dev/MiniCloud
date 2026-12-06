@@ -25,6 +25,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
+| V2-3e | ADR-0023 Section 11: `mcbench s6`, the flip-flop benchmark (harness only; the owner makes the real run) | Claude Code | Gemini | agent/claude/V2-3e | in progress (built; awaiting audit) |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
@@ -35,7 +36,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Merged in |
 |---|---|---|
-| V2-3d2b | ADR-0023 slice d2b: worker side of the wire (`checks_resources`, final memory check, decline delivery and fallback, fix round 1) | PR #96, merge commit 94562bc, audit PR #97, merge commit 258c13a (PASS with minor follow-ups); builder: Claude Code; auditor: Gemini; fix round 2 is pending on `agent/claude/V2-3d2b-fix2` |
+| V2-3d2b | ADR-0023 slice d2b: worker side of the wire (`checks_resources`, final memory check, decline delivery and fallback, fix round 1) | PR #96, merge commit 94562bc, audit PR #97, merge commit 258c13a (PASS with minor follow-ups); builder: Claude Code; auditor: Gemini; fix round 2: PR #98, merge commit 0a94405 |
 | V2-3d2a | ADR-0023 slice d2a: coordinator side of the wire | PR #93, merge commit a9802eb, audit PR #94, merge commit dc3e033 (PASS with findings); builder: Claude Code; auditor: Gemini |
 | V2-3d1 | ADR-0023 slice 4: decline in storage | PR #90, merge commit 8472e1e, audit PR #91, merge commit 522d8f2 (PASS with findings); builder: Claude Code; auditor: Gemini |
 | V2-3c | ADR-0023 slice 3: admission and unplaceable jobs | PR #87, merge commit efcfb7b, audit PR #88, merge commit 1d16453 (PASS with findings); builder: Claude Code; auditor: Gemini |

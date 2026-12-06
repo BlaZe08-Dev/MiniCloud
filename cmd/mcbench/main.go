@@ -21,7 +21,7 @@ func main() {
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("mcbench", flag.ContinueOnError)
-	scenario := fs.String("scenario", "s1", "s1, s2, s3, s4, s5")
+	scenario := fs.String("scenario", "s1", "s1, s2, s3, s4, s5, s6")
 	dbURL := fs.String("db-url", os.Getenv("MINICLOUD_TEST_DATABASE_URL"), "own database URL (127.0.0.1:5433 only)")
 	allowedDB := fs.String("allowed-db", "", "the only database name this run may use (required)")
 	start := fs.Bool("start", true, "start coordinator and workers from -bin-dir; false targets -coordinator-url")
@@ -47,6 +47,24 @@ func run(args []string) error {
 	load := fs.String("load", "none", "s5 load: none or jobs (sleep jobs, uses -sleep-ms and -load-rate)")
 	loadRate := fs.Float64("load-rate", 0, "s5 -load jobs: at most this many sleep jobs submitted per second")
 	out := fs.String("out", "", "output directory (default: a new temporary directory)")
+	// s6 (V2-3e, ADR-0023 Section 11). Every default is a Proposed placeholder, not measured.
+	s6 := S6Config{}
+	fs.IntVar(&s6.Nodes, "nodes", 3, "s6 simulated nodes, one worker each (with -real: real workers)")
+	fs.Int64Var(&s6.NodeMemMB, "node-mem-mb", 4096, "s6 memory_total_bytes of each simulated node, in MiB")
+	fs.Int64Var(&s6.ReserveMinMB, "reserve-min-mb", 256, "s6 MINICLOUD_RESOURCE_MEMORY_MIN_FREE_RESERVE_MB")
+	fs.Int64Var(&s6.ReservePct, "reserve-pct", 10, "s6 MINICLOUD_RESOURCE_MEMORY_RESERVE_PERCENT")
+	fs.Int64Var(&s6.JobMB, "job-mb", 512, "s6 memory_mb of the demand jobs")
+	fs.IntVar(&s6.JobMs, "job-ms", 2000, "s6 how long a simulated worker holds an assignment before reporting success")
+	fs.Float64Var(&s6.SubmitRate, "submit-rate", 2, "s6 demand jobs per second (and as many zero-demand control jobs)")
+	fs.StringVar(&s6.Script, "script", "all", "s6 script: 1 to 5 or all")
+	fs.DurationVar(&s6.ScriptDuration, "script-duration", 120*time.Second, "s6 length of each script (at least 3 x -node-interval)")
+	fs.Int64Var(&s6.Seed, "seed", 1, "s6 seed of the scripted noise")
+	refMB := fs.Int64("ref-mb", 0, "s6 reference demand for verdict flips (default: -job-mb)")
+	fs.IntVar(&s6.NeverFit, "never-fit", 5, "s6 never-fitting jobs of the unplaceable run (0: no unplaceable run)")
+	fs.DurationVar(&s6.UnplaceableTimeout, "unplaceable-timeout", time.Minute, "s6 MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT")
+	fs.Int64Var(&s6.EdgeAmpMB, "edge-amp-mb", 128, "s6 script 3 amplitude around reserve + job demand, in MiB")
+	fs.BoolVar(&s6.Real, "real", false, "s6 real-worker run instead of the scripts")
+	dryRun := fs.Bool("dry-run", false, "mark the result a dry run (not a result); refused under docs/benchmarks/")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -61,6 +79,30 @@ func run(args []string) error {
 	}
 	if *scenario == "s2" {
 		*workers = 0
+	}
+	source := resultSource(*dryRun)
+	if *out != "" {
+		if err := CheckOutDir(*out, source); err != nil {
+			return err
+		}
+	}
+	var coordExtra []string
+	if *scenario == "s6" {
+		s6.Interval = *nodeInterval
+		if s6.RefMB = *refMB; s6.RefMB == 0 {
+			s6.RefMB = s6.JobMB
+		}
+		if !*start {
+			return fmt.Errorf("s6 needs -start (the coordinator must be started with the memory settings)")
+		}
+		if err := CheckS6Flags(s6); err != nil {
+			return err
+		}
+		*workers = 0 // the simulated workers are played over HTTP
+		if s6.Real {
+			*workers = s6.Nodes
+		}
+		coordExtra = s6CoordinatorEnv(s6)
 	}
 	if *scenario == "s5" {
 		if !*start || *workers < 1 {
@@ -87,7 +129,7 @@ func run(args []string) error {
 	var nodeDirs []string
 	if *start {
 		stateRoot := ""
-		if *scenario == "s5" {
+		if *scenario == "s5" || (*scenario == "s6" && s6.Real) {
 			if stateRoot, err = os.MkdirTemp("", "mcbench-nodes-"); err != nil {
 				return err
 			}
@@ -96,7 +138,7 @@ func run(args []string) error {
 				nodeDirs = append(nodeDirs, filepath.Join(stateRoot, fmt.Sprintf("w%d", i)))
 			}
 		}
-		stop, err := startCluster(*binDir, *coordURL, *dbURL, *policy, *slots, *workers, runID, nodeDirs, *nodeInterval)
+		stop, err := startCluster(*binDir, *coordURL, *dbURL, *policy, *slots, *workers, runID, nodeDirs, *nodeInterval, coordExtra)
 		if stop != nil {
 			defer stop()
 		}
@@ -107,7 +149,8 @@ func run(args []string) error {
 	api := NewAPI(*coordURL)
 	p := Params{M: *m, B: *b, N: *n, Polls: *polls, Claims: *claims, Warmup: *warmup, Repeats: *repeats,
 		Task: *task, SleepMs: *sleepMs, Iterations: *iters, Workers: *workers, ProbeID: runID + "-probe",
-		Slots: *slots, NodeDirs: nodeDirs, Duration: *duration, Poll: *poll, Load: *load, LoadRate: *loadRate, Raw: map[string]any{}}
+		Slots: *slots, NodeDirs: nodeDirs, Duration: *duration, Poll: *poll, Load: *load, LoadRate: *loadRate, Raw: map[string]any{},
+		RunID: runID, S6: s6}
 	if *scenario == "s3" {
 		p.Task = "sha256_loop"
 	}
@@ -124,6 +167,12 @@ func run(args []string) error {
 		series, notes, err = RunS4(api, p)
 	case "s5":
 		series, notes, err = RunS5(api, p)
+	case "s6":
+		if s6.Real {
+			series, notes, err = RunS6Real(api, p)
+		} else {
+			series, notes, err = RunS6(api, p)
+		}
 	default:
 		err = fmt.Errorf("unknown scenario %q", *scenario)
 	}
@@ -135,7 +184,7 @@ func run(args []string) error {
 		after = LoadAvg{-1, -1, -1}
 	}
 	env.LoadAfter = after
-	res := &Result{SchemaVersion: 1, Scenario: *scenario, Source: "real run", Command: "mcbench " + redact(strings.Join(args, " ")),
+	res := &Result{SchemaVersion: 1, Scenario: *scenario, Source: source, Command: "mcbench " + redact(strings.Join(args, " ")),
 		Params: map[string]any{"policy": *policy, "slots": *slots, "workers": *workers, "m": *m, "b": *b, "n": *n, "polls": *polls,
 			"claims": *claims, "warmup": *warmup, "repeats": *repeats, "task": p.Task, "sleep_ms": *sleepMs, "iterations": *iters},
 		Env: env, Series: series, Notes: notes}
@@ -143,6 +192,19 @@ func run(args []string) error {
 		res.Params["node_interval"], res.Params["duration"], res.Params["poll"] = nodeInterval.String(), duration.String(), poll.String()
 		res.Params["load"], res.Params["load_rate"] = *load, *loadRate
 		res.Raw = p.Raw
+	}
+	if *scenario == "s6" {
+		for k, v := range map[string]any{"nodes": s6.Nodes, "node_mem_mb": s6.NodeMemMB, "node_interval": s6.Interval.String(),
+			"reserve_min_mb": s6.ReserveMinMB, "reserve_pct": s6.ReservePct, "reserve_mb": s6.ReserveMB(), "job_mb": s6.JobMB,
+			"job_ms": s6.JobMs, "submit_rate": s6.SubmitRate, "script": s6.Script, "script_duration": s6.ScriptDuration.String(),
+			"seed": s6.Seed, "ref_mb": s6.RefMB, "never_fit": s6.NeverFit, "unplaceable_timeout": s6.UnplaceableTimeout.String(),
+			"edge_amp_mb": s6.EdgeAmpMB, "real": s6.Real, "decline_cooldown": s6.Cooldown().String()} {
+			res.Params[k] = v
+		}
+		res.Raw = p.Raw
+		if !s6.Real {
+			res.Env.Workers, res.Env.PolicySource = s6.Nodes, res.Env.PolicySource+"; workers simulated over HTTP"
+		}
 	}
 	res.Finish(time.Now())
 	dir := *out
@@ -168,6 +230,14 @@ func run(args []string) error {
 	return nil
 }
 
+// resultSource is the "source" of the result: only a run not marked -dry-run is a "real run".
+func resultSource(dryRun bool) string {
+	if dryRun {
+		return "dry run"
+	}
+	return "real run"
+}
+
 func redact(s string) string {
 	fields := strings.Fields(s)
 	for i, f := range fields {
@@ -189,17 +259,18 @@ func redact(s string) string {
 // coordinatorEnv is the coordinator process environment. Since NODE-HARDEN the coordinator assigns the
 // telemetry interval to every node (the worker ignores the key), so s5's -node-interval goes here; zero
 // (scenarios other than s5) leaves the coordinator default.
-func coordinatorEnv(base []string, host, dbURL, policy string, nodeInterval time.Duration) []string {
+// extra (s6 only) is appended last, so s1 to s5 get exactly the environment they had before s6.
+func coordinatorEnv(base []string, host, dbURL, policy string, nodeInterval time.Duration, extra ...string) []string {
 	env := append(base[:len(base):len(base)], "MINICLOUD_HTTP_ADDR="+host, "MINICLOUD_STORAGE_DRIVER=postgres",
 		"MINICLOUD_DATABASE_URL="+dbURL, "MINICLOUD_DISPATCH_POLICY="+policy)
 	if nodeInterval > 0 {
 		env = append(env, "MINICLOUD_NODE_TELEMETRY_INTERVAL="+nodeInterval.String())
 	}
-	return env
+	return append(env, extra...)
 }
 
 // startCluster starts one coordinator and the workers; it returns a stop function.
-func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, runID string, nodeDirs []string, nodeInterval time.Duration) (func(), error) {
+func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, runID string, nodeDirs []string, nodeInterval time.Duration, coordExtra []string) (func(), error) {
 	u, _ := url.Parse(coordURL)
 	var procs []*exec.Cmd
 	stop := func() {
@@ -217,7 +288,7 @@ func startCluster(binDir, coordURL, dbURL, policy string, slots, workers int, ru
 		}
 	}
 	coord := exec.Command(filepath.Join(binDir, "coordinator"))
-	coord.Env = coordinatorEnv(os.Environ(), u.Host, dbURL, policy, nodeInterval)
+	coord.Env = coordinatorEnv(os.Environ(), u.Host, dbURL, policy, nodeInterval, coordExtra...)
 	if err := coord.Start(); err != nil {
 		return nil, err
 	}
