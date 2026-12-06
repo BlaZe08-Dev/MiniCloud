@@ -62,6 +62,35 @@ func (r *nodeFailRepo) SetPlacementSettings(s storage.PlacementSettings) {
 	r.Repository.(storage.PlacementConfigurable).SetPlacementSettings(s)
 }
 
+// The wrapper must keep every optional interface the Service asserts on its repository.
+func (r *nodeFailRepo) RecordPoll(ctx context.Context, id string) error {
+	return r.Repository.(storage.AssignmentRepository).RecordPoll(ctx, id)
+}
+
+func (r *nodeFailRepo) AssignQueuedJobs(ctx context.Context, p storage.AssignParams) (storage.AssignResult, error) {
+	return r.Repository.(storage.AssignmentRepository).AssignQueuedJobs(ctx, p)
+}
+
+func (r *nodeFailRepo) ClaimForPoll(ctx context.Context, id string, o storage.ClaimOptions) (*storage.AssignedClaim, error) {
+	return r.Repository.(storage.AssignmentRepository).ClaimForPoll(ctx, id, o)
+}
+
+func (r *nodeFailRepo) AssignmentPassState(ctx context.Context) (time.Time, error) {
+	return r.Repository.(storage.AssignmentRepository).AssignmentPassState(ctx)
+}
+
+func (r *nodeFailRepo) AssignmentPassStale(ctx context.Context, d time.Duration) (bool, error) {
+	return r.Repository.(storage.AssignmentPassStaleness).AssignmentPassStale(ctx, d)
+}
+
+func (r *nodeFailRepo) MarkUnplaceable(ctx context.Context, p storage.UnplaceableParams) (storage.UnplaceableResult, error) {
+	return r.Repository.(storage.UnplaceableRepository).MarkUnplaceable(ctx, p)
+}
+
+func (r *nodeFailRepo) FailUnplaceable(ctx context.Context, p storage.UnplaceableParams) (storage.UnplaceableResult, error) {
+	return r.Repository.(storage.UnplaceableRepository).FailUnplaceable(ctx, p)
+}
+
 type wire struct {
 	t    *testing.T
 	h    PlacementHarness
