@@ -387,6 +387,7 @@ func (r *simRun) record(a s6Assign) {
 
 // s6Script is everything one script (or the unplaceable run) produced.
 type s6Script struct {
+	ID          int
 	Name        string
 	Nodes       []*simNode
 	Jobs        []s6Job
@@ -403,7 +404,7 @@ type s6Script struct {
 // is left and stops.
 func runSim(a *API, cfg S6Config, sc Script, workers []string, slots int, unplaceable bool) (*s6Script, error) {
 	r := &simRun{a: a, cfg: cfg, sc: sc, slots: slots, stop: make(chan struct{})}
-	out := &s6Script{WorkerNodes: map[string]int{}}
+	out := &s6Script{ID: sc.ID, WorkerNodes: map[string]int{}}
 	for i := 0; i < cfg.Nodes; i++ {
 		n := &simNode{idx: i, id: newUUID(), worker: workers[i], held: newHeldSet()}
 		iv, err := a.RegisterNode(n.id, cfg.NodeMemMB*domain.MiB)
@@ -632,6 +633,16 @@ func analyseScript(a *API, cfg S6Config, out *s6Script, label string) ([]Series,
 		if x.CapFail {
 			st.CapFails++
 		}
+	}
+	if out.ID == 5 {
+		// Declines while the last sample is still fresh: from the stop of a node's reports to 3 intervals later.
+		sc, inWindow := Script{ID: 5, Cfg: cfg}, 0
+		for _, x := range out.Assigns {
+			if at := ms(sc.StepAt(x.Node)); x.Declined && x.AtMS >= at && x.AtMS < at+3*ms(cfg.Interval) {
+				inWindow++
+			}
+		}
+		notes = append(notes, fmt.Sprintf("%s: %d declines between a node's last report and 3 intervals later (the sample still fresh), of %d declines.", label, inWindow, st.Declines))
 	}
 	usable := make([]int64, cfg.Nodes)
 	for i := range usable {

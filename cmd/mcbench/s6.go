@@ -181,8 +181,9 @@ func (s Script) AvailMB(node int, t time.Duration) int64 {
 	case 5:
 		v = base
 		if at := s.StepAt(node); t >= at {
-			// falls from base to the reserve over 3 intervals, the time the last sample stays fresh
-			fall := float64(t-at) / float64(3*s.Cfg.Interval)
+			// falls from base to the reserve within one interval, so it is below reserve + job for most
+			// of the 3 intervals the last sample stays fresh
+			fall := float64(t-at) / float64(s.Cfg.Interval)
 			v = max(r, base-int64(fall*float64(base-r)))
 		}
 	}

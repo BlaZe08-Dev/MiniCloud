@@ -176,8 +176,10 @@ func TestS6Script_TelemetryLagsLive(t *testing.T) {
 	if !s5.Posts(0, last) || s5.Posts(0, last+1) {
 		t.Fatalf("script 5 reports: %v %v", s5.Posts(0, last), s5.Posts(0, last+1))
 	}
-	if s5.AvailMB(0, s5.StepAt(0)+3*c.Interval) != c.ReserveMB() || s5.AvailMB(0, s5.StepAt(0)+c.Interval) >= s5.BaseMB() {
-		t.Fatal("script 5 live value does not fall")
+	// The live value reaches the reserve one interval after the stop, while the last sample is fresh.
+	if s5.AvailMB(0, s5.StepAt(0)+c.Interval) != c.ReserveMB() || s5.AvailMB(0, s5.StepAt(0)+c.Interval/2) >= s5.BaseMB() ||
+		s5.AvailMB(0, s5.StepAt(0)+3*c.Interval) != c.ReserveMB() {
+		t.Fatal("script 5 live value does not fall to the reserve within one interval")
 	}
 }
 
