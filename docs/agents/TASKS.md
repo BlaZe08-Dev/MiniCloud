@@ -159,7 +159,7 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 ### V2-3f-investigate — Investigate s6 head-of-line stall, FAILED jobs, ADR-0023 limits, and 503 poll errors
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V2-3f-investigate`, based on `origin/main` at `cb13a81`. Status: done: PR #103, merge commit b88da34.
 - Goal: answer Q1–Q5 on the `mcbench -scenario s6` head-of-line stall, FAILED jobs in scripts 3 and 5, ADR-0023 Section 3.5/3.6/6.1/A18, normal-user reachability, and 503 `NO_WORKERS_AVAILABLE` poll errors without modifying production code.
-- Owned files: `internal/storage/postgres/zz_investigate_v23f_test.go`, `docs/agents/TASKS.md`, `reports/gemini/V2-3f-investigate.md`.
+- Owned files: internal/storage/postgres/zz_investigate_v23f_test.go (removed by V2-3g; its cases now live in `internal/storage/postgres/backfill_test.go`), `docs/agents/TASKS.md`, `reports/gemini/V2-3f-investigate.md`.
 
 ### V2-3e — ADR-0023 Section 11: `mcbench s6`, the flip-flop benchmark
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3e`, based on `origin/main` at `0a94405`. Status: done: PR #99, merge commit f6571a0, audit PR #101, merge commit 25c78d1 (APPROVE; findings F-V2-3e-audit-1 and -2 Minor deferred to BENCH-FIX-2, -3 and -4 Info accepted).
