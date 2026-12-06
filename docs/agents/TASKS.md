@@ -26,6 +26,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|---|---|---|
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | BENCH-FIX-2 | Make `mcbench` safe to run and re-run: no overwritten result, SIGINT/SIGTERM cleanup, symlink-proof `-dry-run` guard (harness only) | Claude Code | Gemini | agent/claude/BENCH-FIX-2 | in progress (built; awaiting audit) |
+| BENCH-FIX-2-audit | Audit BENCH-FIX-2 with real binaries, race tests, and mutation proofs | Gemini | — | agent/gemini/BENCH-FIX-2-audit | in progress (auditing; verdict APPROVE) |
 | V2-3g | Fix head-of-line stall via backfill read for jobs with no requirements | Claude Code | Gemini | agent/claude/V2-3g | planned (not started) |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
@@ -37,6 +38,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/BENCH-FIX-2`, based on `origin/main` at `b88da34`. Status: in progress (built; awaiting audit).
 - Goal: refuse a run whose result file already exists and name s6 `-real` results `s6-real-...`; on SIGINT/SIGTERM stop the coordinator and workers, remove the temporary directories and write no result; resolve symlinks in `CheckOutDir` (audit F-V2-3e-audit-1, F-V2-3e-audit-2). Nothing under `internal/**`, no change to what s1 to s6 measure.
 - Owned files: `cmd/mcbench/main.go`, `cmd/mcbench/s6.go` (`CheckOutDir` only), `cmd/mcbench/benchfix2_test.go`, `docs/agents/TASKS.md`, `reports/claude/BENCH-FIX-2.md`.
+
+### BENCH-FIX-2-audit — Audit BENCH-FIX-2 with real binaries, race tests, and mutation proofs
+- Auditor: Gemini. Branch: `agent/gemini/BENCH-FIX-2-audit`, based on `origin/main` at `64a11cf`. Status: in progress (auditing; verdict APPROVE).
+- Goal: verify BENCH-FIX-2 scope, real-binary signal/kill/overwrite/symlink behaviour, race safety, builder honesty/gate/mutants, and add `cmd/mcbench/zz_audit_benchfix2_test.go`.
+- Owned files: `cmd/mcbench/zz_audit_benchfix2_test.go`, `docs/agents/TASKS.md`, `reports/gemini/BENCH-FIX-2-audit.md`.
 
 ## Done
 
