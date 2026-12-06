@@ -25,39 +25,26 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
-| BENCH-FIX-2 | Make `mcbench` safe to run and re-run: no overwritten result, SIGINT/SIGTERM cleanup, symlink-proof `-dry-run` guard (harness only) | Claude Code | Gemini | agent/claude/BENCH-FIX-2 | in progress (built; awaiting audit) |
-| BENCH-FIX-2-audit | Audit BENCH-FIX-2 with real binaries, race tests, and mutation proofs | Gemini | — | agent/gemini/BENCH-FIX-2-audit | in progress (auditing; verdict APPROVE) |
-| V2-3g | Fix the head-of-line stall: one backfill read for jobs with no requirements behind a full blocked window | Claude Code | Gemini | agent/claude/V2-3g | in progress (built; awaiting audit) |
-| V2-3g-audit | Audit V2-3g backfill read with PostgreSQL/in-memory parity, concurrency, deep-backlog EXPLAIN, and mutation proofs | Gemini | — | agent/gemini/V2-3g-audit | in progress (auditing; verdict APPROVE WITH FINDINGS) |
+| DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
 - Goal: verify `v1.3.0` tag (`459ff4f`) and published release assets, reproduce the tarball checksum, update `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, and two lines in `docs/adr/0023-resource-aware-placement.md`.
 - Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (release lines and badge only), `docs/roadmap.md` (release line), `docs/agents/TASKS.md`, `docs/adr/0023-resource-aware-placement.md` (two lines), `reports/gemini/REL-6.md`.
 
-### BENCH-FIX-2 — Make `mcbench` safe to run and re-run (harness only)
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/BENCH-FIX-2`, based on `origin/main` at `b88da34`. Status: in progress (built; awaiting audit).
-- Goal: refuse a run whose result file already exists and name s6 `-real` results `s6-real-...`; on SIGINT/SIGTERM stop the coordinator and workers, remove the temporary directories and write no result; resolve symlinks in `CheckOutDir` (audit F-V2-3e-audit-1, F-V2-3e-audit-2). Nothing under `internal/**`, no change to what s1 to s6 measure.
-- Owned files: `cmd/mcbench/main.go`, `cmd/mcbench/s6.go` (`CheckOutDir` only), `cmd/mcbench/benchfix2_test.go`, `docs/agents/TASKS.md`, `reports/claude/BENCH-FIX-2.md`.
-
-### BENCH-FIX-2-audit — Audit BENCH-FIX-2 with real binaries, race tests, and mutation proofs
-- Auditor: Gemini. Branch: `agent/gemini/BENCH-FIX-2-audit`, based on `origin/main` at `64a11cf`. Status: in progress (auditing; verdict APPROVE).
-- Goal: verify BENCH-FIX-2 scope, real-binary signal/kill/overwrite/symlink behaviour, race safety, builder honesty/gate/mutants, and add `cmd/mcbench/zz_audit_benchfix2_test.go`.
-- Owned files: `cmd/mcbench/zz_audit_benchfix2_test.go`, `docs/agents/TASKS.md`, `reports/gemini/BENCH-FIX-2-audit.md`.
-
-### V2-3g — Backfill read for jobs with no requirements (head-of-line stall)
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3g`, based on `origin/main` at `64a11cf`. Status: in progress (built; awaiting audit).
-- Goal: when the bounded candidate read (round-robin pass per task type, `fifo_pull` claim scan, both fallback arms) returns exactly B rows and nothing in it can be reserved or claimed, run one second read with the same filters and order plus `req_memory_mb IS NULL AND req_os IS NULL AND req_arch IS NULL`, `LIMIT B`, and take the first job that passes the same rules (decision: V2-3f-investigate, ADR-0023 Section 3.5, option A). Demand jobs, including os-only and arch-only jobs, keep the existing limit. No new setting, index or migration.
-- Owned files: `internal/storage/postgres/assignment.go` and its tests (`backfill_test.go`, `export_test.go`; the V2-3f probe `zz_investigate_v23f_test.go` is retired), `internal/storage/inmemory_assignment.go` and `internal/storage/inmemory_backfill_test.go` (the in-memory repository has the same window), `docs/agents/TASKS.md`, `reports/claude/V2-3g.md`.
-
-### V2-3g-audit — Audit V2-3g backfill read (head-of-line stall)
-- Auditor: Gemini. Branch: `agent/gemini/V2-3g-audit`, based on `origin/main` at `133fcc4`. Status: in progress (auditing; verdict APPROVE WITH FINDINGS).
-- Goal: verify V2-3g scope, builder claims/gates/mutants, order/starvation, `SKIP LOCKED` trigger edge, node-lock timeout path, `repeatsAfter` drain, lock hold, 5k/50k deep-backlog `EXPLAIN (ANALYZE, BUFFERS)`, in-memory lapse-arm parity, lifecycle/guards, concurrency, and M18.
-- Owned files: `internal/storage/postgres/zz_audit_v23g_test.go`, `internal/storage/zz_audit_v23g_test.go`, `docs/agents/TASKS.md`, `reports/gemini/V2-3g-audit.md`.
+### DOC-SYNC-17 — Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-17`, based on `origin/main` at `62ef868`. Status: in progress.
+- Goal: copy kept after-fix `s6` result files (`docs/benchmarks/s6-sim-20261206-62ef868.*`), update `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/agents/TASKS.md`, `docs/benchmarks/README.md`, and `docs/agents/handoffs/V2-2.md` with PRs #105–#108, after-fix `s6` results, and orchestrator decisions.
+- Owned files: `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/agents/TASKS.md`, `docs/benchmarks/README.md`, `docs/agents/handoffs/V2-2.md`, `docs/benchmarks/s6-sim-20261206-62ef868.json`, `docs/benchmarks/s6-sim-20261206-62ef868.md`, `reports/gemini/DOC-SYNC-17.md`.
 
 ## Done
 
 | ID | Title | Merged in |
+|---|---|---|
+| V2-3g-audit | Audit V2-3g backfill read with PostgreSQL/in-memory parity, concurrency, deep-backlog EXPLAIN, and mutation proofs | PR #108, merge commit 62ef868 (APPROVE WITH FINDINGS); auditor: Gemini |
+| V2-3g | Fix the head-of-line stall: one backfill read for jobs with no requirements behind a full blocked window | PR #107, merge commit 133fcc4; builder: Claude Code; auditor: Gemini |
+| BENCH-FIX-2-audit | Audit BENCH-FIX-2 with real binaries, race tests, and mutation proofs | PR #106, merge commit 921af73 (APPROVE); auditor: Gemini |
+| BENCH-FIX-2 | Make `mcbench` safe to run and re-run: no overwritten result, SIGINT/SIGTERM cleanup, symlink-proof `-dry-run` guard (harness only) | PR #105, merge commit 64a11cf; builder: Claude Code; auditor: Gemini |
 |---|---|---|
 | V2-3f-investigate | Investigate s6 head-of-line stall, FAILED jobs, ADR-0023 limits, and 503 poll errors (investigation only) | PR #103, merge commit b88da34; builder: Gemini; auditor: orchestrator review |
 | BENCH-FIX-1 | `mcbench` records `idle_check: "overridden"` for `-max-load` above 1.0 | PR #102, merge commit cb13a81; builder: Claude Code; auditor: orchestrator review |
@@ -166,7 +153,27 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line). V2-3d2a moved here by DOC-SYNC-14 (text unchanged, except the status line).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line). V2-3d2a moved here by DOC-SYNC-14 (text unchanged, except the status line). BENCH-FIX-2, BENCH-FIX-2-audit, V2-3g, and V2-3g-audit moved here by DOC-SYNC-17 (text unchanged, except the status lines).
+
+### V2-3g-audit — Audit V2-3g backfill read (head-of-line stall)
+- Auditor: Gemini. Branch: `agent/gemini/V2-3g-audit`, based on `origin/main` at `133fcc4`. Status: done: PR #108, merge commit 62ef868 (APPROVE WITH FINDINGS).
+- Goal: verify V2-3g scope, builder claims/gates/mutants, order/starvation, `SKIP LOCKED` trigger edge, node-lock timeout path, `repeatsAfter` drain, lock hold, 5k/50k deep-backlog `EXPLAIN (ANALYZE, BUFFERS)`, in-memory lapse-arm parity, lifecycle/guards, concurrency, and M18.
+- Owned files: `internal/storage/postgres/zz_audit_v23g_test.go`, `internal/storage/zz_audit_v23g_test.go`, `docs/agents/TASKS.md`, `reports/gemini/V2-3g-audit.md`.
+
+### V2-3g — Backfill read for jobs with no requirements (head-of-line stall)
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3g`, based on `origin/main` at `64a11cf`. Status: done: PR #107, merge commit 133fcc4, audit PR #108, merge commit 62ef868 (APPROVE WITH FINDINGS).
+- Goal: when the bounded candidate read (round-robin pass per task type, `fifo_pull` claim scan, both fallback arms) returns exactly B rows and nothing in it can be reserved or claimed, run one second read with the same filters and order plus `req_memory_mb IS NULL AND req_os IS NULL AND req_arch IS NULL`, `LIMIT B`, and take the first job that passes the same rules (decision: V2-3f-investigate, ADR-0023 Section 3.5, option A). Demand jobs, including os-only and arch-only jobs, keep the existing limit. No new setting, index or migration.
+- Owned files: `internal/storage/postgres/assignment.go` and its tests (`backfill_test.go`, `export_test.go`; the V2-3f probe `zz_investigate_v23f_test.go` is retired), `internal/storage/inmemory_assignment.go` and `internal/storage/inmemory_backfill_test.go` (the in-memory repository has the same window), `docs/agents/TASKS.md`, `reports/claude/V2-3g.md`.
+
+### BENCH-FIX-2-audit — Audit BENCH-FIX-2 with real binaries, race tests, and mutation proofs
+- Auditor: Gemini. Branch: `agent/gemini/BENCH-FIX-2-audit`, based on `origin/main` at `64a11cf`. Status: done: PR #106, merge commit 921af73 (APPROVE).
+- Goal: verify BENCH-FIX-2 scope, real-binary signal/kill/overwrite/symlink behaviour, race safety, builder honesty/gate/mutants, and add `cmd/mcbench/zz_audit_benchfix2_test.go`.
+- Owned files: `cmd/mcbench/zz_audit_benchfix2_test.go`, `docs/agents/TASKS.md`, `reports/gemini/BENCH-FIX-2-audit.md`.
+
+### BENCH-FIX-2 — Make `mcbench` safe to run and re-run (harness only)
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/BENCH-FIX-2`, based on `origin/main` at `b88da34`. Status: done: PR #105, merge commit 64a11cf, audit PR #106, merge commit 921af73 (APPROVE).
+- Goal: refuse a run whose result file already exists and name s6 `-real` results `s6-real-...`; on SIGINT/SIGTERM stop the coordinator and workers, remove the temporary directories and write no result; resolve symlinks in `CheckOutDir` (audit F-V2-3e-audit-1, F-V2-3e-audit-2). Nothing under `internal/**`, no change to what s1 to s6 measure.
+- Owned files: `cmd/mcbench/main.go`, `cmd/mcbench/s6.go` (`CheckOutDir` only), `cmd/mcbench/benchfix2_test.go`, `docs/agents/TASKS.md`, `reports/claude/BENCH-FIX-2.md`.
 
 ### V2-3f-investigate — Investigate s6 head-of-line stall, FAILED jobs, ADR-0023 limits, and 503 poll errors
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V2-3f-investigate`, based on `origin/main` at `cb13a81`. Status: done: PR #103, merge commit b88da34.
