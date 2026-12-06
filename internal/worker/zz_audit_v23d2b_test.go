@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -837,3 +839,82 @@ func TestAudit_V23d2b_Attack15_ZeroValueAgentSeams(t *testing.T) {
 }
 
 func ptrInt64(v int64) *int64 { return &v }
+
+// Attack 11: Real worker register body against v1.3.0 decoder options (DefaultOptionsV1, no duplicate names, unknown members ignored).
+func TestAudit_V23d2b_Attack11_RegisterBodyWithV130Decoder(t *testing.T) {
+	type v130RegisterRequest struct {
+		ID                   string          `json:"id"`
+		Version              string          `json:"version"`
+		TotalSlots           int             `json:"total_slots"`
+		AvailableSlots       int             `json:"available_slots"`
+		SupportedTasks       []string        `json:"supported_tasks"`
+		ExecutesConcurrently *bool           `json:"executes_concurrently"`
+		RawNodeID            json.RawMessage `json:"node_id"`
+	}
+
+	for _, tc := range []struct {
+		name  string
+		probe platform.Probe
+	}{
+		{name: "checks_resources_false", probe: &memProbe{err: errors.New("unavailable")}},
+		{name: "checks_resources_true", probe: &memProbe{avail: availMiB(1000)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var registered atomic.Bool
+			var gotBody []byte
+			var bodyMu sync.Mutex
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/workers/register":
+					raw, err := io.ReadAll(r.Body)
+					if err != nil {
+						http.Error(w, err.Error(), http.StatusBadRequest)
+						return
+					}
+					bodyMu.Lock()
+					gotBody = raw
+					bodyMu.Unlock()
+
+					var req v130RegisterRequest
+					if err := jsonv2.UnmarshalRead(bytes.NewReader(raw), &req, json.DefaultOptionsV1(), jsontext.AllowDuplicateNames(false)); err != nil {
+						w.WriteHeader(http.StatusBadRequest)
+						_, _ = fmt.Fprintf(w, `{"error":{"code":"MALFORMED_JSON","message":%q}}`, err.Error())
+						return
+					}
+					if req.ID != "w-audit" {
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					registered.Store(true)
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"heartbeat_interval_seconds":2,"status":"REGISTERED"}`))
+				case "/v1/workers/w-audit/poll":
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					w.WriteHeader(http.StatusOK)
+				}
+			}))
+			defer srv.Close()
+
+			a := newAuditAgent(srv.URL, 1, &spyTask{}, tc.probe, nil, nil)
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			defer cancel()
+			if err := a.Run(ctx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("a.Run: %v", err)
+			}
+			if !registered.Load() {
+				bodyMu.Lock()
+				b := string(gotBody)
+				bodyMu.Unlock()
+				t.Fatalf("worker failed to register; body=%s", b)
+			}
+			bodyMu.Lock()
+			b := string(gotBody)
+			bodyMu.Unlock()
+			if !strings.Contains(b, `"checks_resources"`) {
+				t.Fatalf("expected checks_resources in register body, got %s", b)
+			}
+		})
+	}
+}
