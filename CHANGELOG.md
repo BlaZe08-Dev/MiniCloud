@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **OV-12 edge on `POST /v1/jobs` (V2-3d2a):** a request that already sent a malformed `requirements` member (ignored before, since the top level tolerates unknown members) now gets `400` where it got `201`.
 
 ### Fixed
+- **Duplicate delivery of one attempt id:** the worker's recent-demand record now counts copies, so it is kept while a copy still runs (V2-3d2b fix round 2, PR #98).
 - **Submit lock contention (V2-3d2b Part 0):** `POST /v1/jobs` no longer waits behind a slow poll because `DefaultMaxAttempts` reads under `settingsMu.RLock()` (`internal/coordinator/service.go`).
 - **Decline cap wiring and used-attempts counts (V2-3d2a):** `MINICLOUD_PLACEMENT_MAX_DECLINES` (`Service.SetMaxDeclines` via `applyPlacementConfig`) now reaches the coordinator service; `cmd/mc/failure.go` and `tests/internal/sectest/invariants.go` no longer count `DECLINED` attempts as used. Also includes V2-3d1 Part 0 fixes (`scripts/test-compat.sh` 64-char tag cap, `storagetest/decline.go` `waiting_since` and forced `not_before` cases).
 
