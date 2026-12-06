@@ -188,6 +188,8 @@ clean:
 # minicloud_test is always refused. The database must already be migrated (mcbench never migrates).
 # Usage: make bench SCENARIO=s1 BENCH_OUT=docs/benchmarks BENCH_ARGS="-policy fifo_pull"
 # Close other work first: mcbench aborts above a 1-minute load average of 1.0 (-max-load).
+# s6 (flip-flop, ADR-0023 Section 11) needs -node-interval; add -dry-run for a run that is not a result:
+#   make bench SCENARIO=s6 BENCH_OUT=<dir outside the repository> BENCH_ARGS="-node-interval 2s"
 BENCH_ALLOWED_DB ?= minicloud_claude_test
 SCENARIO ?= s1
 bench: build
