@@ -26,11 +26,13 @@ const (
 	maxCheckIntervalMS = int64(time.Hour / time.Millisecond)
 )
 
-// checkRecord is one attempt of this worker that passed the check: its demand and the receipt time
-// of its assignment. The record lives until the attempt ends.
+// checkRecord is one attempt of this worker that passed the check: its demand, the receipt time of
+// its assignment and how many copies of it run (the same attempt can be delivered twice). The record
+// lives until the last copy ends.
 type checkRecord struct {
 	demandMB int64
 	at       time.Time
+	copies   int
 }
 
 // checkOutcome is the result of the final check and the numbers the decline log carries.
@@ -151,15 +153,25 @@ func (a *Agent) finalCheck(ctx context.Context, asg *coordinator.WorkAssignment,
 	}
 	out.ok, out.reason = domain.WorkerMemoryCheck(avail, out.reserveMB, out.recentMB, out.demMB)
 	if out.ok {
-		a.checked[asg.AttemptID] = checkRecord{demandMB: out.demMB, at: receivedAt}
+		// A second copy of a running attempt keeps one demand and adds a copy.
+		a.checked[asg.AttemptID] = checkRecord{demandMB: out.demMB, at: receivedAt, copies: a.checked[asg.AttemptID].copies + 1}
 	}
 	return out, false
 }
 
-// forgetCheck removes the attempt's record when the attempt ends (a no-op when there is none).
+// forgetCheck ends one copy of the attempt and removes its record when no copy is left (a no-op
+// when there is none).
 func (a *Agent) forgetCheck(attemptID string) {
 	a.checkMu.Lock()
 	defer a.checkMu.Unlock()
+	r, ok := a.checked[attemptID]
+	if !ok {
+		return
+	}
+	if r.copies--; r.copies > 0 {
+		a.checked[attemptID] = r
+		return
+	}
 	delete(a.checked, attemptID)
 }
 
