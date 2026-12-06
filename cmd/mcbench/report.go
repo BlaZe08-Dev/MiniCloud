@@ -34,6 +34,18 @@ type Environment struct {
 	Missing      []string `json:"missing,omitempty"`
 }
 
+// DefaultMaxLoad is the -max-load default (ADR-0021 Section 3 rule 4).
+const DefaultMaxLoad = 1.0
+
+// IdleCheckFor is the idle_check value: a -max-load raised above the default is recorded
+// as "overridden" (ADR-0021 Section 3 rule 4); the load check itself is unchanged.
+func IdleCheckFor(maxLoad float64) string {
+	if maxLoad > DefaultMaxLoad {
+		return "overridden"
+	}
+	return "passed"
+}
+
 // Validate lists every field that is empty or unknown.
 func (e *Environment) Validate() []string {
 	var m []string

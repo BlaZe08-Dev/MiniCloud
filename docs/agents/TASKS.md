@@ -27,6 +27,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V2-3d2b | ADR-0023 slice d2b: worker side of the wire (`checks_resources`, final memory check, decline delivery and fallback, fix round 1) | Claude Code | Gemini | agent/claude/V2-3d2b | in progress (built; fix round 1 done; awaiting merge and audit) |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | V2-3e | ADR-0023 Section 11: `mcbench s6`, the flip-flop benchmark (harness only; the owner makes the real run) | Claude Code | Gemini | agent/claude/V2-3e | in progress (built; awaiting audit) |
+| BENCH-FIX-1 | `mcbench` `idle_check` is "overridden" for a raised `-max-load` (ADR-0021 Section 3 rule 4) | Claude Code | orchestrator review | agent/claude/BENCH-FIX-1 | in progress (built; awaiting review) |
 
 ### V2-3d2b — ADR-0023 slice d2b: worker side of the wire
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3d2b`, based on `origin/main` at `a9802eb`; `origin/main` merged in at `dc3e033` (V2-3d2a audit) and `242fab0` (DOC-SYNC-14). Status: in progress (built; fix round 1 done; awaiting merge and audit).
@@ -39,6 +40,12 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: scenario `s6` in `cmd/mcbench` as designed in ADR-0023 Section 11 (OV-13): simulated nodes and workers over HTTP against the real coordinator, five memory scripts, the unplaceable run, the `-real` real-worker run, the measures and the OV-13 signals; unit tests and mutants. Dry runs only on `minicloud_claude_test`; the real run is the owner's (idle machine), and the owner decides on smoothing (OD-22).
 - Out of scope: placement, worker or coordinator changes; smoothing; ranking; macOS or Windows; a kept result file; docs outside the benchmarks README; ADR text.
 - Owned files: `cmd/mcbench/**`, `Makefile` (the `bench` comment block only), `docs/benchmarks/README.md` (the s6 section), `docs/agents/TASKS.md` (this entry), `tests/*.list` (only if needed), `reports/claude/V2-3e.md`.
+
+### BENCH-FIX-1 — `idle_check` is always "passed"
+- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/BENCH-FIX-1`, based on `origin/main` at `f6571a0`. Status: in progress (built; awaiting review).
+- Goal: `idle_check` is "overridden" when `-max-load` is above the default `DefaultMaxLoad` (1.0, also the flag default) and "passed" otherwise; the load check is unchanged; tests and mutants; kept results checked.
+- Out of scope: anything under `internal/**`; s6 behaviour beyond this field; editing kept result files; running a kept benchmark.
+- Owned files: `cmd/mcbench/main.go`, `cmd/mcbench/report.go`, `cmd/mcbench/*_test.go`, `docs/benchmarks/README.md`, `docs/agents/TASKS.md` (this entry), `reports/claude/BENCH-FIX-1.md`.
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
