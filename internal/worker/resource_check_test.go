@@ -579,25 +579,40 @@ func TestWorker_Decline_BudgetExpiryStops(t *testing.T) {
 	}
 }
 
-// TestWorker_Decline_LostLeaseSendsNothing: once a renewal says the lease is lost, no decline (and no
-// result) is sent. Run under -race -count=50.
+// TestWorker_Decline_LostLeaseSendsNothing: once a renewal says the lease is lost, the worker stops
+// declining (and sends no result). The fake clock stops when the renewal arrives, so no backoff timer
+// can fire again: at most the one decline already in flight may follow the renewal, the worker must
+// return by itself, and nothing is sent after that. Run under -race -count=50.
 func TestWorker_Decline_LostLeaseSendsNothing(t *testing.T) {
 	r := newCRig(t, nil, 1)
 	r.coord.decline = func(int) (int, string) { return http.StatusServiceUnavailable, "" }
 	r.coord.renew = func(int) (int, string) { return http.StatusConflict, "LEASE_EXPIRED" }
-	r.stepUntil(r.runAsync(context.Background(), dasg("a1", mem(1), rcOK)), 500*time.Millisecond)
+	done := r.runAsync(context.Background(), dasg("a1", mem(1), rcOK))
+	waitFor(t, "the renewal", func() bool {
+		if r.coord.count("renew") > 0 {
+			return true
+		}
+		r.clk.Advance(500 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
+		return false
+	})
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the worker kept declining after the lease was lost: %d declines", r.coord.count("decline"))
+	}
 	reqs := r.coord.all()
 	lost := slices.IndexFunc(reqs, func(q creq) bool { return q.kind == "renew" })
-	if lost < 0 {
-		t.Fatal("no renewal was sent")
-	}
+	after := 0
 	for _, q := range reqs[lost+1:] {
-		if q.kind == "decline" || q.kind == "result" {
-			t.Fatalf("a %s was sent after the lease was lost: %v", q.kind, reqs)
+		if q.kind == "decline" {
+			after++
 		}
 	}
-	if r.coord.count("result") != 0 || r.spy.calls.Load() != 0 {
-		t.Fatal("result or execution after a decline")
+	time.Sleep(20 * time.Millisecond)
+	if after > 1 || len(r.coord.all()) != len(reqs) || r.coord.count("result") != 0 || r.spy.calls.Load() != 0 {
+		t.Fatalf("declines after the lost renewal %d (at most 1 in flight), requests %d then %d, results %d, executions %d",
+			after, len(reqs), len(r.coord.all()), r.coord.count("result"), r.spy.calls.Load())
 	}
 }
 
