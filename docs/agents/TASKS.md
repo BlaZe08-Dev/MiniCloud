@@ -45,7 +45,6 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V2-3g | Fix the head-of-line stall: one backfill read for jobs with no requirements behind a full blocked window | PR #107, merge commit 133fcc4; builder: Claude Code; auditor: Gemini |
 | BENCH-FIX-2-audit | Audit BENCH-FIX-2 with real binaries, race tests, and mutation proofs | PR #106, merge commit 921af73 (APPROVE); auditor: Gemini |
 | BENCH-FIX-2 | Make `mcbench` safe to run and re-run: no overwritten result, SIGINT/SIGTERM cleanup, symlink-proof `-dry-run` guard (harness only) | PR #105, merge commit 64a11cf; builder: Claude Code; auditor: Gemini |
-|---|---|---|
 | V2-3f-investigate | Investigate s6 head-of-line stall, FAILED jobs, ADR-0023 limits, and 503 poll errors (investigation only) | PR #103, merge commit b88da34; builder: Gemini; auditor: orchestrator review |
 | BENCH-FIX-1 | `mcbench` records `idle_check: "overridden"` for `-max-load` above 1.0 | PR #102, merge commit cb13a81; builder: Claude Code; auditor: orchestrator review |
 | V2-3e | ADR-0023 Section 11: `mcbench s6`, the flip-flop benchmark (harness only; owner ran on cb13a81) | PR #99, merge commit f6571a0, audit PR #101, merge commit 25c78d1 (APPROVE); builder: Claude Code; auditor: Gemini |
@@ -537,6 +536,7 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - [Owner-approved 2026-12-03, queued, not started] C4 part 2 (V2-2b): run the `make bench-db` matrix on an idle machine and record the results in `docs/benchmarks/`; the hold-time option for part 2 ((a), (b) or (c), `reports/claude/C4-PART1.md`) is the owner's decision. Gemini audits the results.
 - [Taken by NODE-HARDEN] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
 - [Fixed by FLAKY-3, merge commit `b97c07c`] `TestLocalCore_MultiProcessIntegration` (`tests/integration/local_core_test.go`, test-only) ran under `fifo_pull`, which does not promise spreading work; it now waits until both workers have polled and starts the queue with two 1 s sleep jobs (22/50 failures under CPU load before fix, 0/50 after).
+- [Proposed, candidate for FLAKY-5] `TestAudit_V23d2b_Attack13_BudgetAndFallbackRenewal` (`internal/worker/zz_audit_v23d2b_test.go`, pre-existing flake seen during DOC-SYNC-17): failed once in `make gate` on an uncommitted docs-only tree (`declines=1 results=2 renews=0`, `PASS 854 SKIP 229 FAIL 1`), passed on an isolated rerun (`0.04s`) and in the next full `make gate`; cause not investigated.
 - [Proposed] `TestCoordinator_AssignmentLoop_SubmitBurstAddsOneRound` (`internal/coordinator/assignment_fix1_test.go:157`) uses a 200 ms sleep as a negative check; replace it with a deterministic wait if it ever fails.
 - [Taken by NODE-HARDEN] Unicode format characters (for example U+202E, U+200B) are accepted in node display_name (allowed by ADR-0022 section 9); mc text output and logs escape them, mc JSON output and the API return them raw. Decide when mc nodes or V3 is designed. Source: reports/gemini/V2-1e-audit.md.
 
