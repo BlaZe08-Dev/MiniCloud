@@ -57,3 +57,29 @@ ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
 ok:     DB COVERAGE OK: 562 database skips, each in exactly one target
 PASS 803 SKIP 224 FAIL 0
 ```
+
+## Round 2
+
+- **Base merged:** `origin/main` at `f6571a0` (includes V2-3d2b fix round 2 PR #98 `0a94405` and V2-3e PR #99 `f6571a0`; merge commit `edd4f42`, work tip `b3348c4`). V2-3e is not described beyond "built" (unaudited).
+- **Changes (6 files):**
+  1. `docs/adr/0023-resource-aware-placement.md` (Section 23):
+     - Updated the "Old coordinators (`v1.3.0`, `v1.2.0`)" bullet to cite both `reports/gemini/V2-3d2b-audit.md` (HTTP 200 register) and `reports/claude/V2-3d2b-fix2.md` (`echo` job to `SUCCEEDED` on both tags).
+     - Updated the "Audit result" bullet to end with `(merged: see the fix round 2 bullet)`.
+     - Replaced the "Pending (not merged)" bullet with "Fix round 2 (`reports/claude/V2-3d2b-fix2.md`, PR #98, merge `0a94405`) [Decided: orchestrator, 2026-12-06; shipped in V2-3d2b fix round 2]" covering `F-V2-3d2b-audit-2`, `F-V2-3d2b-audit-3`, `M25`, and Claude's reported numbers (`806/224/0`, `DB COVERAGE OK: 562` at `c20aac3`; `338/0/0`, `84/0/0`, `make test-compat` pass at `7c0243a`).
+  2. `docs/agents/TASKS.md`: resolved merge conflict keeping `V2-3e` in Active (not re-adding `V2-3d2b` to Active) and updated the `V2-3d2b` Done row to `fix round 2: PR #98, merge commit 0a94405`.
+  3. `docs/PROJECT_STATE.md`: updated "Current milestone" and "Current implementation task" to record fix round 2 merged (`0a94405`) and `V2-3e` (`mcbench s6`, built), a release, `V2-4` and the V2 gate remaining; prepended the `0a94405` baseline (`806/224/0`, `562`, `341/0/0`, `84/0/0` at `d7f859d` with `git diff --stat d7f859d 0a94405 -- tests/*.list tests/integration` empty, `make test-compat` pass at `7c0243a`, outage `3/0/0`) ahead of `258c13a`.
+  4. `README.md` and `docs/roadmap.md`: removed `V2-3d2b fix round 2` from the remaining lists; left `V2-3e` as remaining.
+  5. `CHANGELOG.md`: added the `[Unreleased]` Fixed bullet for duplicate delivery of one attempt id (V2-3d2b fix round 2, PR #98).
+- **Gate output (`make gate` on `b3348c4`):**
+
+```
+EXIT=0
+ok:     go version go1.27.4
+ok:     gofmt -l .
+ok:     go vet ./...
+ok:     go build ./...
+ok:     make test-docs
+ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+ok:     DB COVERAGE OK: 562 database skips, each in exactly one target
+PASS 821 SKIP 224 FAIL 0
+```
