@@ -404,6 +404,28 @@ func TestBackfill_V23g_RulesStillApply(t *testing.T) {
 			t.Fatalf("DispatchNextJob: %v, want ErrWorkerUnhealthy", err)
 		}
 	})
+	t.Run("pass_early_exit_no_backfill", func(t *testing.T) {
+		// A full holdable window (heartbeat fresh), but no eligible worker (poll stale): the pass takes
+		// its early exit and does not run the backfill read.
+		x := newHOL(t, 50)
+		x.worker("w_1", "sleep")
+		x.blocked(50, false)
+		x.submit("j_zero", "sleep", nil)
+		if _, err := x.pool.Exec(x.ctx, `UPDATE workers SET last_poll_at = clock_timestamp() - interval '1 minute'`); err != nil {
+			t.Fatal(err)
+		}
+		x.tr.Reset()
+		res, err := x.repo.AssignQueuedJobs(x.ctx, x.params())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.CandidatesRead["sleep"] != 50 || x.assigned("j_zero") != nil {
+			t.Fatalf("read %d, j_zero reserved %v; want a full window of 50 and no reservation", res.CandidatesRead["sleep"], x.assigned("j_zero"))
+		}
+		if got := x.backfills(); got != 0 {
+			t.Fatalf("%d backfill reads after the early exit, want 0", got)
+		}
+	})
 	t.Run("no_free_slot", func(t *testing.T) {
 		x := newHOL(t, 50)
 		x.slots = 1
