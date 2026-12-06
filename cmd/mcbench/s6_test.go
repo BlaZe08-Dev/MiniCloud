@@ -401,14 +401,19 @@ func TestS6Worker_CapFailureFromDeclineReply(t *testing.T) {
 // recorded sample's verdict is computed from it.
 func TestS6Telemetry_PostsScriptedReport(t *testing.T) {
 	r, f, n := s6FakeRun(t, 4, "QUEUED")
-	k := int(r.sc.StepAt(0)/r.cfg.Interval) + 1
-	r.a.Now = func() time.Time { return t0.Add(time.Duration(k)*r.cfg.Interval + 300*time.Millisecond) }
+	n.idx = 1 // node 1's dip starts between reports k and k+1
+	k := int(r.sc.StepAt(1) / r.cfg.Interval)
+	sent := t0.Add(time.Duration(k)*r.cfg.Interval + 900*time.Millisecond) // after the dip started
+	r.a.Now = func() time.Time { return sent }
+	if r.sc.Live(1, sent.Sub(t0)) == r.sc.Telemetry(1, k) {
+		t.Fatal("test setup: the live value must differ from report k")
+	}
 	r.postSample(n, "sess", k)
-	if len(f.posts) != 1 || f.posts[0]["seq"] != float64(k+1) || f.posts[0]["memory_available_bytes"] != float64(r.sc.Telemetry(0, k)) {
-		t.Fatalf("post %v, want seq %d value %d", f.posts, k+1, r.sc.Telemetry(0, k))
+	if len(f.posts) != 1 || f.posts[0]["seq"] != float64(k+1) || f.posts[0]["memory_available_bytes"] != float64(r.sc.Telemetry(1, k)) {
+		t.Fatalf("post %v, want seq %d value %d", f.posts, k+1, r.sc.Telemetry(1, k))
 	}
 	s := n.samples[0]
-	if s.Posted != r.sc.Telemetry(0, k) || s.Verdict != Verdict(s, 4096, 410, 512) || len(r.errs) != 0 {
+	if s.Posted != r.sc.Telemetry(1, k) || s.Verdict != Verdict(s, 4096, 410, 512) || len(r.errs) != 0 {
 		t.Fatalf("sample %+v errs %v", s, r.errs)
 	}
 }
