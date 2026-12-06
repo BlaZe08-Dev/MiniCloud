@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -98,6 +99,11 @@ func wdStartAgent(t *testing.T, url, id, stateDir string, nodeProbe, checkProbe 
 // SUCCEEDED) with one used attempt. probe_unknown: only worker A is cooled down; another worker on node A is
 // offered the job.
 func TestPostgresWorkerDecline_EndToEnd(t *testing.T) {
+	// Skip here, not inside the subtests, so the gate shows one SKIP (not a PASS) and the DB coverage
+	// check counts this test once.
+	if os.Getenv("MINICLOUD_TEST_DATABASE_URL") == "" {
+		t.Skip("skipping postgres integration test: MINICLOUD_TEST_DATABASE_URL is unset")
+	}
 	cases := []struct {
 		name   string
 		check  *int64 // what worker A's final check sees
