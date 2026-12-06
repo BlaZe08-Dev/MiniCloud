@@ -441,7 +441,7 @@ func (r *lockSpyRepo) DeclineAttempt(ctx context.Context, jobID, attemptID, toke
 }
 
 // TestService_JobViewAndDecline_DoNotWaitOnTheServiceLock: while a poll holds s.mu inside a repository
-// call, the job view (GET and the 201 reply) and a decline still answer within a second. A path that did
+// call, the job view (GET and the 201 reply), POST /v1/jobs and a decline still answer within a second. A path that did
 // not take s.mu before V2-3d2a must not take it now.
 func TestService_JobViewAndDecline_DoNotWaitOnTheServiceLock(t *testing.T) {
 	repo := &lockSpyRepo{Repository: storage.NewInMemoryRepository(), entered: make(chan struct{}), release: make(chan struct{})}
@@ -501,9 +501,7 @@ func TestService_JobViewAndDecline_DoNotWaitOnTheServiceLock(t *testing.T) {
 	if err := json.Unmarshal([]byte(view), &v); err != nil || resp.StatusCode != 200 || !v.Unplaceable.FailsAt.Equal(v.Unplaceable.Since.Add(90*time.Minute)) {
 		t.Fatalf("GET job: %d %s (fails_at must be since + 90m)", resp.StatusCode, view)
 	}
-	// The submit service path (memory check, repository write) and the view of its reply. The HTTP
-	// handler also calls DefaultMaxAttempts, which already took s.mu on the base b7016e3, so this
-	// part calls the service directly.
+	// The submit service path (memory check, repository write) and the view of its reply.
 	type res struct {
 		job *domain.Job
 		err error
@@ -524,6 +522,11 @@ func TestService_JobViewAndDecline_DoNotWaitOnTheServiceLock(t *testing.T) {
 	}
 	if svc.UnplaceableTimeout() != 90*time.Minute { // the getter the 201 view calls
 		t.Fatal("UnplaceableTimeout")
+	}
+	// POST /v1/jobs over HTTP: the handler reads DefaultMaxAttempts on every request, which since
+	// V2-3d2b reads under settingsMu, not s.mu.
+	if st, b := post("/v1/jobs", submitBody(`{"memory_mb":512}`)); st != 201 {
+		t.Fatalf("HTTP submit during the blocked poll: %d %s", st, b)
 	}
 	// A decline reaches the repository (it rejects the unknown attempt) without waiting for the lock.
 	post("/v1/jobs/"+job.ID+"/attempts/att_other/decline", `{"lease_token":"t","worker_id":"w1","reason":"memory"}`)

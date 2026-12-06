@@ -80,7 +80,7 @@ type Service struct {
 	leaseDuration time.Duration
 
 	// defaultMaxAttempts applies to a job submitted without max_attempts
-	// (MINICLOUD_DEFAULT_MAX_ATTEMPTS).
+	// (MINICLOUD_DEFAULT_MAX_ATTEMPTS). Written under s.mu then settingsMu, read under settingsMu.
 	defaultMaxAttempts int
 
 	// Dispatch policy and round-robin settings (assignment.go). The zero policy is fifo_pull;
@@ -199,14 +199,17 @@ func (s *Service) SetDefaultMaxAttempts(n int) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
 	s.defaultMaxAttempts = n
 	return nil
 }
 
-// DefaultMaxAttempts returns the max_attempts applied to a job submitted without one.
+// DefaultMaxAttempts returns the max_attempts applied to a job submitted without one. POST /v1/jobs
+// calls it on every request, so it reads under settingsMu alone and never waits behind a poll on s.mu.
 func (s *Service) DefaultMaxAttempts() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.settingsMu.RLock()
+	defer s.settingsMu.RUnlock()
 	return s.defaultMaxAttempts
 }
 
