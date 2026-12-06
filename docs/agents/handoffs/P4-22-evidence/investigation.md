@@ -38,7 +38,7 @@ Confirmed by code reading. "DB detail" = database host, port, user, database nam
 | Site | Error source | Can carry DB detail? |
 |---|---|---|
 | `internal/coordinator/assignment_loop.go:75` "assignment pass failed" | `AssignQueuedJobs` (pool) | yes: host, port, user, db name (executed above) |
-| `internal/coordinator/assignment.go:245` "assignment pass refresh failed" | `AssignQueuedJobs` on the poll path | yes, same error shape |
+| `internal/coordinator/assignment.go:241` "assignment pass refresh failed" | `AssignQueuedJobs` on the poll path | yes, same error shape |
 | `internal/coordinator/sweeper.go:119` "lease sweeper tick failed" | `repo.Now`, `SweepExpiredLeases` | yes (executed above); all policies |
 | `internal/api/handlers.go:114` "database outage or connection failure" | any repo error via the service | yes: user, db name survive `sanitizeError` (executed above); non-IPv4 host survives |
 | `internal/api/handlers.go:158` "internal server error" | any unmapped repo error | yes, same; PgError message text |
@@ -51,7 +51,7 @@ Confirmed by code reading. "DB detail" = database host, port, user, database nam
 | `cmd/coordinator/main.go:122,195` config / configure errors | config package, service setters | no: fixed text from our own validation |
 | `cmd/coordinator/main.go:171` embedded migrations | embed FS | no |
 | `cmd/coordinator/main.go:208,223` http server / shutdown | net listen, ctx | coordinator's own bind address only (legitimate, already logged at start) |
-| `internal/coordinator/service.go:547` "lease renewal rejected" `reason` | only reached for the four domain sentinels; their text is fixed (mapPgError returns sentinels without raw text) | no |
+| `internal/coordinator/service.go:586` "lease renewal rejected" `reason` | only reached for the four domain sentinels; their text is fixed (mapPgError returns sentinels without raw text) | no |
 | `cmd/migrate/main.go:53` "failed to connect to postgres" | `pgx.Connect` | yes: host, port, user, db name |
 | `cmd/migrate/main.go:61` "migration failed" | migrator (wraps PgError and connect errors with the migration name) | yes |
 | `cmd/migrate/main.go:41,44` | flag deprecation, missing URL | no |

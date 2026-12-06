@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Coordinator side of resource-aware placement wire (V2-3d2a, PR #93 `a9802eb`, audit PR #94 `dc3e033`, ADR-0023):**
+  - `requirements` (`memory_mb`, `os`, `arch`) on `POST /v1/jobs`, decoded in two passes (`400 MALFORMED_JSON` for wrong type, duplicate name or invalid UTF-8; `400 INVALID_REQUEST` for unknown members, range/`os`/`arch` validation, or `memory_mb` when memory settings are unset).
+  - Job view members `requirements` and `unplaceable` (`{reason, detail, since, fails_at}`) on `POST /v1/jobs` (201), `GET /v1/jobs/{id}` and the decline reply (`unplaceable` shown only for `QUEUED`, `RETRYING` or `FAILED`; `fails_at` omitted when the limit is `0` and on `FAILED` jobs).
+  - `checks_resources` on `POST /v1/workers/register` (absent/`null`/`false` stored `false`, non-boolean `400 MALFORMED_JSON`, re-registering without it resets to `false`) and always present in `GET /v1/workers`.
+  - Poll assignment members `requirements` and `resource_check` (`{memory_reserve_mb, telemetry_interval_ms}`) for jobs with `memory_mb`.
+  - `POST /v1/jobs/{id}/attempts/{attempt_id}/decline` (`memory`, `probe_unknown`) and error code `409 DECLINE_NOT_ALLOWED` (job has no `memory_mb` demand).
+
+### Changed
+- **OV-12 edge on `POST /v1/jobs` (V2-3d2a):** a request that already sent a malformed `requirements` member (ignored before, since the top level tolerates unknown members) now gets `400` where it got `201`.
+
+### Fixed
+- **Decline cap wiring and used-attempts counts (V2-3d2a):** `MINICLOUD_PLACEMENT_MAX_DECLINES` (`Service.SetMaxDeclines` via `applyPlacementConfig`) now reaches the coordinator service; `cmd/mc/failure.go` and `tests/internal/sectest/invariants.go` no longer count `DECLINED` attempts as used. Also includes V2-3d1 Part 0 fixes (`scripts/test-compat.sh` 64-char tag cap, `storagetest/decline.go` `waiting_since` and forced `not_before` cases).
+
 ## [1.3.0] - 2026-12-03
 
 MiniCloud v1.3.0 is a minor release of security fixes in the `/v1` HTTP API: attempt listings no longer return `lease_token_hash` (C1), request bodies must be exactly one JSON value with unique member names (C3), and `POST /v1/jobs` rejects invalid UTF-8 (C3b). Each is a narrow, owner-approved exception to the additive-only `/v1` rule (ADR-0004 amendments 2026-12-01, 2026-12-02 and 2026-12-03). It also tightens the quality gates (GATE-1, GATE-2), adds a measurement-only coordinator database harness (C4) and records the accepted V2-3 placement design (ADR-0023, design only). No database migration: the schema stays at `000008`.
