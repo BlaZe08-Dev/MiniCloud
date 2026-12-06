@@ -491,7 +491,8 @@ func TestWorker_Decline_Delivery(t *testing.T) {
 			r.coord.decline = func(int) (int, string) { return c.status, c.code }
 			asg := dasg("att/1", mem(1), rcOK) // probe_unknown: no probe
 			asg.JobID = "job 1"
-			r.agent.ExecuteAndReport(context.Background(), asg)
+			// Stepped, not synchronous: a retried final answer shows up as extra requests, not a hang.
+			r.stepUntil(r.runAsync(context.Background(), asg), 50*time.Millisecond)
 			ds := r.coord.of("decline")
 			if len(ds) != 1 || r.spy.calls.Load() != 0 {
 				t.Fatalf("declines %d executions %d, want 1 and 0", len(ds), r.spy.calls.Load())
