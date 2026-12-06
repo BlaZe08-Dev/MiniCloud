@@ -507,9 +507,10 @@ func TestAudit_V23e_Attack7_CountersEdgeInputs(t *testing.T) {
 	if f, sp := CountFlips([]S6Sample{{AtMS: 0, Verdict: true}, {AtMS: 999, Verdict: false}}, 1000); f != 0 || sp != 0 {
 		t.Fatalf("warmup-only CountFlips = %d, %v", f, sp)
 	}
-	// Flip on warm-up boundary: AtMS == 1000 is kept (not < warmMS), AtMS == 0 is warm-up, so no flip counted between 0 and 1000!
-	if f, sp := CountFlips([]S6Sample{{AtMS: 0, Verdict: true}, {AtMS: 1000, Verdict: false}}, 1000); f != 0 || sp != 0 {
-		t.Fatalf("boundary CountFlips = %d, %v", f, sp)
+	// Flip on warm-up boundary: AtMS == 1000 is kept (not < warmMS), AtMS == 0 is warm-up,
+	// so 0->1000 is not counted, while 1000->2000 is 1 flip over 1000ms.
+	if f, sp := CountFlips([]S6Sample{{AtMS: 0, Verdict: true}, {AtMS: 1000, Verdict: false}, {AtMS: 2000, Verdict: true}}, 1000); f != 1 || sp != 1000 {
+		t.Fatalf("boundary CountFlips = %d, %v, want 1, 1000", f, sp)
 	}
 	// Unknown eligibility '?' and placement before first report
 	byNode := [][]S6Sample{{{AtMS: 500, Verdict: true}}, {{AtMS: 500, Verdict: false}}}
