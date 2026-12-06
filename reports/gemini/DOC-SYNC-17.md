@@ -55,3 +55,17 @@ Docs and kept benchmark result files only. No production or test code was modifi
 ## Not verified
 
 - `make test-db`, `make test-security`, `make test-compat`, and `make test-outage` were not run (docs-only task; no Go or SQL file was changed).
+
+
+## Fix round 1 (2026-12-06)
+
+- Work tip for fix round 1: `0cdd766`.
+- **`docs/agents/TASKS.md`:** Removed the stray second header separator (`|---|---|---|`) between `BENCH-FIX-2` and `V2-3f-investigate` in the Done table, and added `TestAudit_V23d2b_Attack13_BudgetAndFallbackRenewal` (`internal/worker/zz_audit_v23d2b_test.go`) as a `[Proposed, candidate for FLAKY-5]` item in `## Not started, not approved`.
+  ```
+  $ grep -n '^|---' docs/agents/TASKS.md
+  14:|---|---|---|
+  26:|---|---|---|---|---|---|
+  43:|---|---|---|
+  ```
+  (One separator per table: Reserved shared touch points, Active, Done.)
+- **`docs/PROJECT_STATE.md` & `docs/roadmap.md`:** Recorded `TestAudit_V23d2b_Attack13_BudgetAndFallbackRenewal` (`internal/worker/zz_audit_v23d2b_test.go`) under `Known flakes` in `docs/PROJECT_STATE.md` (failed once in `make gate` on an uncommitted docs-only tree with `declines=1 results=2 renews=0`, `PASS 854 SKIP 229 FAIL 1`; passed on an isolated rerun in `0.04s` and in the next full `make gate`; cause not investigated; candidate for `FLAKY-5` `[Proposed]`), and noted the candidate wherever `FLAKY-5` is named in `docs/PROJECT_STATE.md` and `docs/roadmap.md`.
