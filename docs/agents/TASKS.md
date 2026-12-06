@@ -24,14 +24,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| V2-3d2b | ADR-0023 slice d2b: worker side of the wire (`checks_resources`, final memory check, decline delivery and fallback, fix round 1) | Claude Code | Gemini | agent/claude/V2-3d2b | in progress (built; fix round 1 done; awaiting merge and audit) |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
-
-### V2-3d2b — ADR-0023 slice d2b: worker side of the wire
-- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3d2b`, based on `origin/main` at `a9802eb`; `origin/main` merged in at `dc3e033` (V2-3d2a audit) and `242fab0` (DOC-SYNC-14). Status: in progress (built; fix round 1 done; awaiting merge and audit).
-- Goal: Part 0 (`DefaultMaxAttempts` read under `settingsMu`); `checks_resources` on every registration; the worker's final memory check (ADR-0023 Section 7.5) after renewal starts and before the executor; decline delivery with the result-delivery budget, backoff, lost-lease and shutdown rules, and one TRANSIENT `/result` when the coordinator has no decline endpoint or rejects the body; fix round 1 (other 4xx decline answers final, 400 `MALFORMED_JSON` retried, the cause of `checks_resources=false` logged, the V2-3d2a audit test gaps G5, G4b and B8); tests and mutants.
-- Out of scope: poll-time live values, an `os`/`arch` re-check, `mc` flags, macOS or Windows probes, coordinator or storage behaviour changes, migrations, docs and ADR edits (Gemini after the audit), re-registration after a probe fault.
-- Owned files: `internal/worker/**`, `internal/platform/**` (only if needed), `internal/domain/**` (Part 1), `internal/coordinator/**` (Part 0 only), `internal/api/**` (tests only), `internal/storage/postgres/wire_test.go` (test-only), `cmd/worker/**` (if wiring needs it), `tests/integration/**`, `tests/*.list` (only if needed), `docs/agents/TASKS.md`, `reports/claude/V2-3d2b.md`, `reports/claude/V2-3d2b-fix1.md`.
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
@@ -42,6 +35,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Merged in |
 |---|---|---|
+| V2-3d2b | ADR-0023 slice d2b: worker side of the wire (`checks_resources`, final memory check, decline delivery and fallback, fix round 1) | PR #96, merge commit 94562bc, audit PR #97, merge commit 258c13a (PASS with minor follow-ups); builder: Claude Code; auditor: Gemini; fix round 2 is pending on `agent/claude/V2-3d2b-fix2` |
 | V2-3d2a | ADR-0023 slice d2a: coordinator side of the wire | PR #93, merge commit a9802eb, audit PR #94, merge commit dc3e033 (PASS with findings); builder: Claude Code; auditor: Gemini |
 | V2-3d1 | ADR-0023 slice 4: decline in storage | PR #90, merge commit 8472e1e, audit PR #91, merge commit 522d8f2 (PASS with findings); builder: Claude Code; auditor: Gemini |
 | V2-3c | ADR-0023 slice 3: admission and unplaceable jobs | PR #87, merge commit efcfb7b, audit PR #88, merge commit 1d16453 (PASS with findings); builder: Claude Code; auditor: Gemini |

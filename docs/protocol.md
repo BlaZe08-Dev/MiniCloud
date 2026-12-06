@@ -78,7 +78,7 @@ The 201 body carries the four assignment fields of Section 3.2 at their unset va
 - `400 Bad Request`: `UNKNOWN_TASK_TYPE`, `PAYLOAD_TOO_LARGE`, `INVALID_TIMEOUT`, `MALFORMED_JSON`, `INVALID_REQUEST`.
 
 **Placement `requirements` (V2-3d2a, [ADR-0023](adr/0023-resource-aware-placement.md), `[Decided]`):**
-Submit accepts an optional `requirements` object (`memory_mb` integer in MiB, `1`..`2147483647`; `os` and `arch` strings matching `^[a-z0-9_]{1,32}$`; an empty `{}` is valid and stored as no requirements). `requirements` is decoded in two passes (`decodeRequirements`): pass 1 is tolerant of unknown members (wrong type, duplicate name or invalid UTF-8 gives `400 MALFORMED_JSON`), and pass 2 rejects unknown members (`400 INVALID_REQUEST`, `"requirements has an unknown member; known members are memory_mb, os and arch"`). `Requirements.Validate` gives `400 INVALID_REQUEST` for range, `os` and `arch`; `memory_mb` while the coordinator memory settings are unset is `400 INVALID_REQUEST` (nothing written). Note: the worker half (`V2-3d2b`) is not yet shipped, so today no worker sends `checks_resources: true` and demand jobs are held back as unplaceable until `V2-3d2b` ships.
+Submit accepts an optional `requirements` object (`memory_mb` integer in MiB, `1`..`2147483647`; `os` and `arch` strings matching `^[a-z0-9_]{1,32}$`; an empty `{}` is valid and stored as no requirements). `requirements` is decoded in two passes (`decodeRequirements`): pass 1 is tolerant of unknown members (wrong type, duplicate name or invalid UTF-8 gives `400 MALFORMED_JSON`), and pass 2 rejects unknown members (`400 INVALID_REQUEST`, `"requirements has an unknown member; known members are memory_mb, os and arch"`). `Requirements.Validate` gives `400 INVALID_REQUEST` for range, `os` and `arch`; `memory_mb` while the coordinator memory settings are unset is `400 INVALID_REQUEST` (nothing written). A worker with `checks_resources: true` and an attached `node_id` receives demand jobs and performs the final check (Section 8.2).
 
 Example (201 with `unplaceable`, real output):
 ```json
@@ -263,7 +263,7 @@ Invoked when a worker starts up.
 
 `executes_concurrently` (optional boolean, additive since V2-0b, [ADR-0020](adr/0020-round-robin-real-slots.md) Section 2.6): `true` means the worker executes up to `total_slots` attempts at once, so the `round_robin` pass may reserve it up to `total_slots` jobs (at most 8 live reservations). Absent or `false` means one assignable slot, which is what the v1.0.0 and V2-0 workers, which do not send it, get. A non-boolean value is rejected with 400 `MALFORMED_JSON`. Each registration rewrites the stored value. `GET /v1/workers` shows it.
 
-`checks_resources` (optional boolean, additive since V2-3d2a, [ADR-0023](adr/0023-resource-aware-placement.md), `[Decided]`): absent, `null` and `false` are stored `false`; a non-boolean is rejected with `400 MALFORMED_JSON`; re-registering without it resets it to `false`. `GET /v1/workers` always includes it. A worker with `checks_resources: true` and no `node_id` never receives a demand job under either `fifo_pull` or `round_robin`. Note: the worker half (`V2-3d2b`) is not yet shipped, so today no worker sends `checks_resources: true`.
+`checks_resources` (optional boolean, additive since V2-3d2a, [ADR-0023](adr/0023-resource-aware-placement.md), `[Decided]`): absent, `null` and `false` are stored `false`; a non-boolean is rejected with `400 MALFORMED_JSON`; re-registering without it resets it to `false`. `GET /v1/workers` always includes it. A worker with `checks_resources: true` and no `node_id` never receives a demand job under either `fifo_pull` or `round_robin`. See Section 8.2 for how the worker computes `checks_resources` and handles the final check and decline delivery.
 
 **Response (200 OK):**
 ```json
@@ -576,7 +576,7 @@ When processing attempt results (`POST /result`) and lease renewals (`POST /rene
 | 4 | Reporting worker ID does not match assigned worker | 403 Forbidden | `WORKER_MISMATCH` | No | Final: Worker halts execution, does not report result |
 | 5 | Reporting worker does not exist | 404 Not Found | `WORKER_NOT_FOUND` | No | Final: Worker halts execution, does not report result |
 | 6 | Target job does not exist | 404 Not Found | `JOB_NOT_FOUND` | No | Final: Worker halts execution, does not report result |
-| — | Decline not allowed (`POST /decline` on a job without `memory_mb` demand) | 409 Conflict | `DECLINE_NOT_ALLOWED` | No | Final: Worker does not decline zero-demand jobs |
+| — | Decline not allowed (`POST /decline` on a job without `memory_mb` demand, or `memory` decline by an attempt with no `node_id`) | 409 Conflict | `DECLINE_NOT_ALLOWED` | No | Final: Worker does not decline zero-demand jobs |
 
 *Note on Diagnostic Events and Renewal Rejections*: Renewal rejections (`POST /renew`) write no event to `job_events` under any circumstance (confirmed by code reading in `internal/storage/postgres/leases.go` func `RenewLease` and `internal/storage/inmemory.go` func `RenewLease`); diagnostic events (`DIAGNOSTIC_LATE_RESULT`) are written exclusively on result commits (`POST /result`). An unknown attempt ID on renew under a real job returns 409 `STALE_ATTEMPT_REJECTED` (Priority 3), not 404 `ATTEMPT_NOT_FOUND`, exactly as for commit (orchestrator decision; see `docs/phase4-plan.md` section "Orchestrator decisions recorded for Phase 4 implementation" and test `TestAPI_RenewLease_SuccessAndStaleRejection`). Row 6 (`JOB_NOT_FOUND`) applies only when the target job itself does not exist.
 
@@ -689,7 +689,7 @@ Out-of-range or unparsable values are startup errors naming the key. The contrac
 
 ### 8.1 `POST /v1/jobs/{job_id}/attempts/{attempt_id}/decline` — Decline Attempt `[Decided]`
 
-Always served (not local-only gated). Used by a worker whose final pre-execution check refuses a demand job (`memory` or `probe_unknown`). Note: the worker-side caller (`V2-3d2b`) is not yet shipped.
+Always served (not local-only gated). Used by a worker whose final pre-execution check refuses a demand job (`memory` or `probe_unknown`). See Section 8.2 for the worker's final check and decline delivery behaviour.
 
 **Request:**
 ```json
@@ -707,4 +707,18 @@ Allowed `reason` values: `"memory"` or `"probe_unknown"`.
 - `400 Bad Request`: `INVALID_REQUEST` (invalid `job_id`/`attempt_id`/`worker_id`, empty or unknown `reason`, NUL) or `MALFORMED_JSON`.
 - `403 Forbidden`: `WORKER_MISMATCH` (`worker_id` does not match the assigned worker).
 - `404 Not Found`: `JOB_NOT_FOUND`.
-- `409 Conflict`: `JOB_ALREADY_TERMINAL`, `LEASE_EXPIRED`, `STALE_ATTEMPT_REJECTED` (including an unknown `attempt_id` of an existing job, as `/result`), `DECLINE_NOT_ALLOWED` (job has no `memory_mb` demand).
+- `409 Conflict`: `JOB_ALREADY_TERMINAL`, `LEASE_EXPIRED`, `STALE_ATTEMPT_REJECTED` (including an unknown `attempt_id` of an existing job, as `/result`), `DECLINE_NOT_ALLOWED` (job has no `memory_mb` demand, or `memory` decline by an attempt with no `node_id`).
+
+### 8.2 Worker behaviour (V2-3d2b) `[Decided]`
+
+- **Registration (`checks_resources`):** `POST /v1/workers/register` sends `"checks_resources"`. It is `true` only when the worker is attached to a node (`node_id != nil`) and one live probe read (bounded to `2 s`, under `checkMu`) returns a non-nil memory value. When it is `false` while attached, the worker logs a warning with a `cause` of `probe_unavailable`, `probe_busy`, `probe_error` or `memory_unknown`; the raw error text is never logged.
+- **Final check (`finalCheck`):** Runs after the lease renewal goroutine starts and before the executor. It is skipped, with no probe call, when the job has no `requirements.memory_mb`. A missing or out-of-range `resource_check` (`memory_reserve_mb` outside `0..2^40`, `telemetry_interval_ms` outside `1..3,600,000` ms, or `demand` below `1`) gives `probe_unknown`. Otherwise, `WorkerMemoryCheck` runs `MemoryFits(available, reserve, ownRecent, demand)`: a nil or failing probe (including a `2 s` timeout/hang) gives `probe_unknown`, and a failed `MemoryFits` gives `memory`. `ownRecent` is the summed demand of this worker's other active recorded attempts received within the last `telemetry_interval_ms`; the record is made under the same `checkMu` hold and removed on every exit path.
+- **Decline delivery (`deliverDecline`):** Reuses the result delivery budget, backoff, lost-lease and shutdown rules. The job is never run.
+
+| Coordinator answer | Worker action |
+|---|---|
+| `200 OK` | Done; return without running the job |
+| `409 Conflict`, `403 Forbidden`, or `404 Not Found` with a recognised error code | Final; return without running the job |
+| `404 Not Found` with another code, `405 Method Not Allowed`, or `400 Bad Request` other than `MALFORMED_JSON` | Emit one `TRANSIENT` failure on `/result` (exit code `1`, empty output, error `declined: coordinator has no decline endpoint` or `declined: rejected by coordinator (HTTP 400)`) |
+| `400 MALFORMED_JSON`, `5xx`, `408 Request Timeout`, `429 Too Many Requests`, or transport error | Retry with backoff until the result delivery budget expires |
+| Any other `4xx` | Final and silent (the lease expires and the job is reclaimed) |
