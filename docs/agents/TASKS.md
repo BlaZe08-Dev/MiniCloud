@@ -28,6 +28,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | BENCH-FIX-2 | Make `mcbench` safe to run and re-run: no overwritten result, SIGINT/SIGTERM cleanup, symlink-proof `-dry-run` guard (harness only) | Claude Code | Gemini | agent/claude/BENCH-FIX-2 | in progress (built; awaiting audit) |
 | BENCH-FIX-2-audit | Audit BENCH-FIX-2 with real binaries, race tests, and mutation proofs | Gemini | — | agent/gemini/BENCH-FIX-2-audit | in progress (auditing; verdict APPROVE) |
 | V2-3g | Fix the head-of-line stall: one backfill read for jobs with no requirements behind a full blocked window | Claude Code | Gemini | agent/claude/V2-3g | in progress (built; awaiting audit) |
+| V2-3g-audit | Audit V2-3g backfill read with PostgreSQL/in-memory parity, concurrency, deep-backlog EXPLAIN, and mutation proofs | Gemini | — | agent/gemini/V2-3g-audit | in progress (auditing; verdict APPROVE WITH FINDINGS) |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
@@ -48,6 +49,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3g`, based on `origin/main` at `64a11cf`. Status: in progress (built; awaiting audit).
 - Goal: when the bounded candidate read (round-robin pass per task type, `fifo_pull` claim scan, both fallback arms) returns exactly B rows and nothing in it can be reserved or claimed, run one second read with the same filters and order plus `req_memory_mb IS NULL AND req_os IS NULL AND req_arch IS NULL`, `LIMIT B`, and take the first job that passes the same rules (decision: V2-3f-investigate, ADR-0023 Section 3.5, option A). Demand jobs, including os-only and arch-only jobs, keep the existing limit. No new setting, index or migration.
 - Owned files: `internal/storage/postgres/assignment.go` and its tests (`backfill_test.go`, `export_test.go`; the V2-3f probe `zz_investigate_v23f_test.go` is retired), `internal/storage/inmemory_assignment.go` and `internal/storage/inmemory_backfill_test.go` (the in-memory repository has the same window), `docs/agents/TASKS.md`, `reports/claude/V2-3g.md`.
+
+### V2-3g-audit — Audit V2-3g backfill read (head-of-line stall)
+- Auditor: Gemini. Branch: `agent/gemini/V2-3g-audit`, based on `origin/main` at `133fcc4`. Status: in progress (auditing; verdict APPROVE WITH FINDINGS).
+- Goal: verify V2-3g scope, builder claims/gates/mutants, order/starvation, `SKIP LOCKED` trigger edge, node-lock timeout path, `repeatsAfter` drain, lock hold, 5k/50k deep-backlog `EXPLAIN (ANALYZE, BUFFERS)`, in-memory lapse-arm parity, lifecycle/guards, concurrency, and M18.
+- Owned files: `internal/storage/postgres/zz_audit_v23g_test.go`, `internal/storage/zz_audit_v23g_test.go`, `docs/agents/TASKS.md`, `reports/gemini/V2-3g-audit.md`.
 
 ## Done
 
