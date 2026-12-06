@@ -25,9 +25,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
-| V2-3e | ADR-0023 Section 11: `mcbench s6`, the flip-flop benchmark (harness only; the owner makes the real run) | Claude Code | Gemini | agent/claude/V2-3e | in progress (built; awaiting audit) |
-| V2-3f-investigate | Investigate s6 head-of-line stall, FAILED jobs, ADR-0023 limits, and 503 poll errors (investigation only) | Gemini | orchestrator review | agent/gemini/V2-3f-investigate | in progress (built; awaiting review) |
 | BENCH-FIX-2 | Make `mcbench` safe to run and re-run: no overwritten result, SIGINT/SIGTERM cleanup, symlink-proof `-dry-run` guard (harness only) | Claude Code | Gemini | agent/claude/BENCH-FIX-2 | in progress (built; awaiting audit) |
+| V2-3g | Fix head-of-line stall via backfill read for jobs with no requirements | Claude Code | Gemini | agent/claude/V2-3g | planned (not started) |
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
@@ -39,15 +38,13 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: refuse a run whose result file already exists and name s6 `-real` results `s6-real-...`; on SIGINT/SIGTERM stop the coordinator and workers, remove the temporary directories and write no result; resolve symlinks in `CheckOutDir` (audit F-V2-3e-audit-1, F-V2-3e-audit-2). Nothing under `internal/**`, no change to what s1 to s6 measure.
 - Owned files: `cmd/mcbench/main.go`, `cmd/mcbench/s6.go` (`CheckOutDir` only), `cmd/mcbench/benchfix2_test.go`, `docs/agents/TASKS.md`, `reports/claude/BENCH-FIX-2.md`.
 
-### V2-3f-investigate — Investigate s6 head-of-line stall, FAILED jobs, ADR-0023 limits, and 503 poll errors
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V2-3f-investigate`, based on `origin/main` at `cb13a81`. Status: in progress (built; awaiting review).
-- Goal: answer Q1–Q5 on the `mcbench -scenario s6` head-of-line stall, FAILED jobs in scripts 3 and 5, ADR-0023 Section 3.5/3.6/6.1/A18, normal-user reachability, and 503 `NO_WORKERS_AVAILABLE` poll errors without modifying production code.
-- Owned files: `internal/storage/postgres/zz_investigate_v23f_test.go`, `docs/agents/TASKS.md`, `reports/gemini/V2-3f-investigate.md`.
-
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| V2-3f-investigate | Investigate s6 head-of-line stall, FAILED jobs, ADR-0023 limits, and 503 poll errors (investigation only) | PR #103, merge commit b88da34; builder: Gemini; auditor: orchestrator review |
+| BENCH-FIX-1 | `mcbench` records `idle_check: "overridden"` for `-max-load` above 1.0 | PR #102, merge commit cb13a81; builder: Claude Code; auditor: orchestrator review |
+| V2-3e | ADR-0023 Section 11: `mcbench s6`, the flip-flop benchmark (harness only; owner ran on cb13a81) | PR #99, merge commit f6571a0, audit PR #101, merge commit 25c78d1 (APPROVE); builder: Claude Code; auditor: Gemini |
 | V2-3d2b | ADR-0023 slice d2b: worker side of the wire (`checks_resources`, final memory check, decline delivery and fallback, fix round 1) | PR #96, merge commit 94562bc, audit PR #97, merge commit 258c13a (PASS with minor follow-ups); builder: Claude Code; auditor: Gemini; fix round 2: PR #98, merge commit 0a94405 |
 | V2-3d2a | ADR-0023 slice d2a: coordinator side of the wire | PR #93, merge commit a9802eb, audit PR #94, merge commit dc3e033 (PASS with findings); builder: Claude Code; auditor: Gemini |
 | V2-3d1 | ADR-0023 slice 4: decline in storage | PR #90, merge commit 8472e1e, audit PR #91, merge commit 522d8f2 (PASS with findings); builder: Claude Code; auditor: Gemini |
@@ -153,6 +150,21 @@ Rows from PR #31 onward were added from `git log --merges`.
 ## Done task details
 
 Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line). V2-3d2a moved here by DOC-SYNC-14 (text unchanged, except the status line).
+
+### V2-3f-investigate — Investigate s6 head-of-line stall, FAILED jobs, ADR-0023 limits, and 503 poll errors
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V2-3f-investigate`, based on `origin/main` at `cb13a81`. Status: done: PR #103, merge commit b88da34.
+- Goal: answer Q1–Q5 on the `mcbench -scenario s6` head-of-line stall, FAILED jobs in scripts 3 and 5, ADR-0023 Section 3.5/3.6/6.1/A18, normal-user reachability, and 503 `NO_WORKERS_AVAILABLE` poll errors without modifying production code.
+- Owned files: `internal/storage/postgres/zz_investigate_v23f_test.go`, `docs/agents/TASKS.md`, `reports/gemini/V2-3f-investigate.md`.
+
+### V2-3e — ADR-0023 Section 11: `mcbench s6`, the flip-flop benchmark
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3e`, based on `origin/main` at `0a94405`. Status: done: PR #99, merge commit f6571a0, audit PR #101, merge commit 25c78d1 (APPROVE; findings F-V2-3e-audit-1 and -2 Minor deferred to BENCH-FIX-2, -3 and -4 Info accepted).
+- Goal: implement `mcbench -scenario s6` (5 simulated memory scripts, unplaceable run, and `-real` run), OV-13 signals, and ADR-0023 Section 11 metrics; owner runs on `cb13a81`.
+- Owned files: `Makefile`, `cmd/mcbench/**`, `docs/benchmarks/README.md`, `docs/agents/TASKS.md`, `reports/claude/V2-3e.md`.
+
+### V2-3d2b — ADR-0023 slice d2b: worker side of the wire
+- Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3d2b`, based on `origin/main` at `a9802eb`. Status: done: PR #96, merge commit 94562bc, audit PR #97, merge commit 258c13a (PASS with minor follow-ups), fix round 2 PR #98, merge commit 0a94405.
+- Goal: Part 0 (`DefaultMaxAttempts` lock separation), shared `domain.MemoryFits`/`WorkerMemoryCheck`, worker `checks_resources` registration, final memory check (`finalCheck`), `deliverDecline`, `SetProbeFactory`, and fix round 1/2.
+- Owned files: `internal/coordinator/service.go`, `internal/domain/placement.go`, `internal/worker/**`, `tests/integration/**`, `docs/agents/TASKS.md`, `reports/claude/V2-3d2b.md`.
 
 ### V2-3d2a — ADR-0023 slice d2a: coordinator side of the wire
 - Builder: Claude Code. Auditor: Gemini. Branch: `agent/claude/V2-3d2a`, based on `origin/main` at `b7016e3`. Status: done: PR #93, merge commit a9802eb, audit PR #94, merge commit dc3e033 (PASS with findings).
