@@ -648,7 +648,7 @@ func analyseScript(a *API, cfg S6Config, out *s6Script, label string) ([]Series,
 	for i := range usable {
 		usable[i] = cfg.UsableMB()
 	}
-	bw, bk := BalanceSpread(jt.spans, cfg.Nodes, usable, jt.first, jt.last, cfg.Interval, cfg.Interval)
+	bw, bk := BalanceSpread(jt.spans, cfg.Nodes, usable, jt.first.Add(balanceStep/2), jt.last, balanceStep, cfg.Interval)
 	rotation := "every placement pair whose eligible set did not change is counted as rotation"
 	if cfg.Nodes == 1 {
 		rotation = "one node: no rotation is possible"
@@ -666,12 +666,17 @@ func analyseScript(a *API, cfg S6Config, out *s6Script, label string) ([]Series,
 		NewSeries(pre+"verdict_flips_per_node_per_min", "flips/min", "one value per node; harness computation of rules 4 and 5 for -ref-mb with domain.MemoryFits on the telemetry as posted", nil, flipRates),
 		NewSeries(pre+"time_to_placement_demand", "ms", "first attempt started_at minus job created_at (coordinator clock)", jt.ttpDemandWarm, jt.ttpDemand),
 		NewSeries(pre+"time_to_placement_control", "ms", "first attempt started_at minus job created_at (coordinator clock)", jt.ttpControlWarm, jt.ttpControl),
-		NewSeries(pre+"balance_spread", "ratio", "per interval: max minus min across nodes of reserved / (FloorMiB(total) - reserve), from attempt spans", bw, bk),
+		NewSeries(pre+"balance_spread", "ratio", "every 100 ms: max minus min across nodes of reserved / (FloorMiB(total) - reserve), from attempt spans (coordinator clock)", bw, bk),
 	}
 	raw := map[string]any{"stats": st, "samples": byNode, "assignments": out.Assigns, "jobs": out.Jobs,
 		"placements": pl, "declines_by_reason": byReason, "leftover_cancelled": out.Leftover}
 	return series, notes, st, raw, nil
 }
+
+// balanceStep is the balance sampling step. It is fine and offset by half a step from the first
+// submit, so samples do not line up with the submit cadence (whole intervals sampled only the gaps
+// between short sha256_loop jobs in a dry run).
+const balanceStep = 100 * time.Millisecond
 
 // RunS6 runs the selected scripts, then the unplaceable run when -never-fit > 0.
 func RunS6(a *API, p Params) ([]Series, []string, error) {
@@ -834,7 +839,7 @@ func RunS6Real(a *API, p Params) ([]Series, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	bw, bk := BalanceSpread(jt.spans, len(ids), usable, jt.first, jt.last, cfg.Interval, cfg.Interval)
+	bw, bk := BalanceSpread(jt.spans, len(ids), usable, jt.first.Add(balanceStep/2), jt.last, balanceStep, cfg.Interval)
 	p.Raw["real"] = map[string]any{"jobs": jobs, "node_ids": ids, "usable_mb": usable}
 	notes := []string{
 		fmt.Sprintf("real-worker run: %d workers with node reporting on (the real MemAvailable, the real worker check), sha256_loop iterations %d, %d demand (%d MiB) and control jobs submitted at %.2f/s each for %v; %d DECLINED attempts in all; %d jobs FAILED; %d leftover jobs cancelled; %d submit errors.",
@@ -845,6 +850,6 @@ func RunS6Real(a *API, p Params) ([]Series, []string, error) {
 	return []Series{
 		NewSeries("s6_real_time_to_placement_demand", "ms", "first attempt started_at minus job created_at", jt.ttpDemandWarm, jt.ttpDemand),
 		NewSeries("s6_real_time_to_placement_control", "ms", "first attempt started_at minus job created_at", jt.ttpControlWarm, jt.ttpControl),
-		NewSeries("s6_real_balance_spread", "ratio", "per interval: max minus min across nodes of reserved / (FloorMiB(total) - reserve), from attempt spans", bw, bk),
+		NewSeries("s6_real_balance_spread", "ratio", "every 100 ms: max minus min across nodes of reserved / (FloorMiB(total) - reserve), from attempt spans (coordinator clock)", bw, bk),
 	}, notes, nil
 }
