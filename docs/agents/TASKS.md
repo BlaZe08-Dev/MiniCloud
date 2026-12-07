@@ -24,10 +24,16 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
+| V2-3h-audit | Audit V2-3h (`idx_jobs_dispatch_no_req`, migration `000010`) | Claude Code (V2-3h) | Gemini | agent/gemini/V2-3h-audit | in progress |
 | V2-3h | Add `idx_jobs_dispatch_no_req` (migration `000010`) for the V2-3g second reads | Claude Code | orchestrator review | agent/claude/V2-3h | in progress |
 | V2-3h-measure | Measure V2-3g second-read cost with finished jobs and evaluate `idx_jobs_dispatch_no_req` (measurement only) | Gemini | orchestrator review | agent/gemini/V2-3h-measure | in progress |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
+
+### V2-3h-audit — Audit V2-3h (`idx_jobs_dispatch_no_req`, migration `000010`)
+- Builder (V2-3h): Claude Code. Auditor: Gemini. Branch: `agent/gemini/V2-3h-audit`, based on `origin/main` at `f551393`. Status: in progress.
+- Goal: audit V2-3h (re-run gates, compatibility, Shape B reproduction, and >=5 mutants; run migration lock/concurrency, re-run safety, hintless planner sweep, non-regression, full-lifecycle write cost, index bloat, rollback, schema-9 coordinator check, index definition, docs, and Shape C honesty attacks).
+- Owned files: `internal/storage/postgres/zz_audit_v23h_test.go`, `docs/agents/TASKS.md` (one row and one entry for `V2-3h-audit`), `reports/gemini/V2-3h-audit.md`.
 
 ### V2-3h — Partial index for the V2-3g second reads (migration `000010`)
 - Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/V2-3h`, based on `origin/main` at `19a01e6` (contains the V2-3h-measure merge, PR #110). Status: in progress.
