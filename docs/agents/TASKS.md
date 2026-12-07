@@ -24,8 +24,14 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
+| V2-3h-measure | Measure V2-3g second-read cost with finished jobs and evaluate `idx_jobs_dispatch_no_req` (measurement only) | Gemini | orchestrator review | agent/gemini/V2-3h-measure | in progress |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
+
+### V2-3h-measure — Measure V2-3g second-read cost with finished jobs and evaluate `idx_jobs_dispatch_no_req` (measurement only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V2-3h-measure`, based on `origin/main` at `05310d7`. Status: in progress.
+- Goal: measure `passCandidateSQL`, `claimScanReadSQL`, `passBackfillSQL`, `claimScanBackfillSQL`, empty-handed `DispatchNextJob` (`fifo_pull`) and `AssignQueuedJobs` across Shapes A–D with existing indexes and Shapes B–C plus 100,000-row write cost with proposed `idx_jobs_dispatch_no_req` on `minicloud_gemini_test` only; recommend whether the index is needed.
+- Owned files: `docs/agents/TASKS.md` (one row and one entry for `V2-3h-measure`), `reports/gemini/V2-3h-measure.md`.
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
