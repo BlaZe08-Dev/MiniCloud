@@ -67,9 +67,9 @@ func TestMigration000011_UpgradeFrom000010AddsIndex(t *testing.T) {
 // TestMigration000011_FirstReadUsesIndex: with a few thousand finished jobs, some blocked demand jobs
 // and some waiting jobs without requirements, after ANALYZE, claimScanReadSQL for fifo_pull, the
 // lapse arm and the age arm plans an index scan on idx_jobs_dispatch_waiting when sequential and
-// bitmap scans are off. This fails when the index is missing or when its predicate is no longer
-// implied by the query's state filter (a changed query or a changed index), because the planner then
-// cannot pick it at all.
+// bitmap scans are off, in (created_at, id) order with no Sort. This fails when the index is missing,
+// when its predicate is no longer implied by the query's state filter (a changed query or a changed
+// index), or when the query's order no longer matches the index.
 func TestMigration000011_FirstReadUsesIndex(t *testing.T) {
 	conn, _ := setupTestSchema(t)
 	ctx := context.Background()
@@ -121,8 +121,13 @@ func TestMigration000011_FirstReadUsesIndex(t *testing.T) {
 			if err := rows.Err(); err != nil {
 				t.Fatal(err)
 			}
-			if p := strings.Join(plan, "\n"); !strings.Contains(p, "Index Scan using "+dispatchWaitingIndex+" on jobs") {
+			p := strings.Join(plan, "\n")
+			if !strings.Contains(p, "Index Scan using "+dispatchWaitingIndex+" on jobs") {
 				t.Fatalf("plan does not scan %s:\n%s", dispatchWaitingIndex, p)
+			}
+			// The index must also give the (created_at, id) order, so LIMIT stops early without a Sort.
+			if strings.Contains(p, "Sort") {
+				t.Fatalf("plan sorts instead of reading %s in order:\n%s", dispatchWaitingIndex, p)
 			}
 		})
 	}
