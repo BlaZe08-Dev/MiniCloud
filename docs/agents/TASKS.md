@@ -24,11 +24,18 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
+| V2-3i | Add `idx_jobs_dispatch_waiting` (migration `000011`) so the `fifo_pull` first read does not walk finished jobs | Claude Code | orchestrator review | agent/claude/V2-3i | in progress |
 | V2-3h-audit | Audit V2-3h (`idx_jobs_dispatch_no_req`, migration `000010`) | Claude Code (V2-3h) | Gemini | agent/gemini/V2-3h-audit | in progress |
 | V2-3h | Add `idx_jobs_dispatch_no_req` (migration `000010`) for the V2-3g second reads | Claude Code | orchestrator review | agent/claude/V2-3h | in progress |
 | V2-3h-measure | Measure V2-3g second-read cost with finished jobs and evaluate `idx_jobs_dispatch_no_req` (measurement only) | Gemini | orchestrator review | agent/gemini/V2-3h-measure | in progress |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
+
+### V2-3i — Index for the poll's first read (migration `000011`)
+- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/V2-3i`, based on `origin/main` at `86081e6` (contains the V2-3h-audit merge, PR #112). Status: in progress.
+- Goal: make `claimScanReadSQL` (the poll's first read) independent of finished-job history (decision: owner, 2026-12-08; problem: V2-3h-audit attack 4). Measure first; candidate A, `idx_jobs_dispatch_waiting ON jobs (created_at ASC, id ASC) WHERE state IN ('QUEUED','RETRYING')`, met the orchestrator rule (median at 1,000,000 finished no more than twice the median at 0 finished, at every Q), so it ships alone as forward-only migration `000011`. No query or logic change.
+- Owned files: `internal/storage/postgres/migrations/000011_dispatch_waiting_index.sql`, `internal/storage/postgres/migration_000011_test.go`, `docs/schema.md` (section 10 last line, new section 11), `docs/agents/TASKS.md` (one row and one entry for `V2-3i`), `reports/claude/V2-3i.md`.
+- Out of scope: `passCandidateSQL`, the V2-3g second reads, `idx_jobs_dispatch_no_req` (kept), ADR-0023, `docs/PROJECT_STATE.md`, `docs/roadmap.md`.
 
 ### V2-3h-audit — Audit V2-3h (`idx_jobs_dispatch_no_req`, migration `000010`)
 - Builder (V2-3h): Claude Code. Auditor: Gemini. Branch: `agent/gemini/V2-3h-audit`, based on `origin/main` at `f551393`. Status: in progress.
