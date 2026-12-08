@@ -128,6 +128,8 @@ func TestAdmission_Table(t *testing.T) {
 		{"memory decline on another node", memReq(1), telemetryBound, nil, cool(domain.DeclineMemory, "w1", "n2", live), domain.RefusalNone},
 		{"probe_unknown decline by this worker", memReq(1), telemetryBound, nil, cool(domain.DeclineProbeUnknown, "w1", "n1", live), domain.RefusalCooldown},
 		{"probe_unknown decline by another worker on the node", memReq(1), telemetryBound, nil, cool(domain.DeclineProbeUnknown, "w2", "n1", live), domain.RefusalNone},
+		{"container_unavailable decline by this worker", memReq(1), telemetryBound, nil, cool(domain.DeclineContainerUnavailable, "w1", "n1", live), domain.RefusalCooldown},
+		{"container_unavailable decline by another worker on the node", memReq(1), telemetryBound, nil, cool(domain.DeclineContainerUnavailable, "w2", "n1", live), domain.RefusalNone},
 		{"cool-down ended exactly", memReq(1), telemetryBound, nil, cool(domain.DeclineMemory, "w1", "n1", now.Add(-time.Minute)), domain.RefusalNone},
 		{"cool-down on a constraint-only job", &domain.Requirements{OS: str("linux")}, telemetryBound, nil, cool(domain.DeclineProbeUnknown, "w1", "n1", live), domain.RefusalCooldown},
 
@@ -277,7 +279,7 @@ func TestPlacement_Vocabulary(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("vocabulary = %v, want %v", got, want)
 	}
-	for r, ok := range map[domain.DeclineReason]bool{"memory": true, "probe_unknown": true, "": false, "Memory": false, "cpu": false} {
+	for r, ok := range map[domain.DeclineReason]bool{"memory": true, "probe_unknown": true, "container_unavailable": true, "": false, "Memory": false, "cpu": false, "Container_unavailable": false} {
 		if r.Valid() != ok {
 			t.Errorf("DeclineReason(%q).Valid() = %v, want %v", r, !ok, ok)
 		}

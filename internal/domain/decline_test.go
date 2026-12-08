@@ -53,7 +53,8 @@ func TestDeclineDetails_Shapes(t *testing.T) {
 			t.Errorf("%s = %v, want %v", k, d[k], v)
 		}
 	}
-	if DeclineCooldownScope(DeclineProbeUnknown) != "worker" || DeclineCooldownScope(DeclineMemory) != "node" {
+	if DeclineCooldownScope(DeclineProbeUnknown) != "worker" || DeclineCooldownScope(DeclineMemory) != "node" ||
+		DeclineCooldownScope(DeclineContainerUnavailable) != "worker" {
 		t.Error("cooldown scope")
 	}
 	if got := DeclinedDetails(&Attempt{ID: "x"}, DeclineProbeUnknown, 1, now, time.Minute, StateRunning, StateFailed)["node_id"]; got != nil {

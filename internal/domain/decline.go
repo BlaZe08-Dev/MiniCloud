@@ -41,7 +41,7 @@ func ResolveDecline(job JobState, declines, maxDeclines int) DeclineOutcome {
 }
 
 // DeclineCooldownScope is the cool-down scope of a decline reason: the whole node after memory, only
-// the declining worker after probe_unknown (OV-8).
+// the declining worker after probe_unknown (OV-8) and container_unavailable (ADR-0024 AM-1).
 func DeclineCooldownScope(r DeclineReason) string {
 	if r == DeclineMemory {
 		return "node"

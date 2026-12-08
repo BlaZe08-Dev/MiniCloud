@@ -39,6 +39,10 @@ func TestConformance_Decline_CooldownProbeUnknownBlocksOnlyTheWorker(t *testing.
 	runDeclineCase(t, "CooldownProbeUnknownBlocksOnlyTheWorker")
 }
 
+func TestConformance_Decline_CooldownContainerUnavailableBlocksOnlyTheWorker(t *testing.T) {
+	runDeclineCase(t, "CooldownContainerUnavailableBlocksOnlyTheWorker")
+}
+
 func TestConformance_Decline_CooldownWindowBoundary(t *testing.T) {
 	runDeclineCase(t, "CooldownWindowBoundary")
 }

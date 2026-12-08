@@ -679,7 +679,7 @@ func (h *Handler) HandleDecline(w http.ResponseWriter, r *http.Request) {
 	}
 	reason := domain.DeclineReason(req.Reason)
 	if !reason.Valid() {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "reason must be memory or probe_unknown")
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "reason must be memory, probe_unknown or container_unavailable")
 		return
 	}
 

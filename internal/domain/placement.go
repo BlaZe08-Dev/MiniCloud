@@ -109,10 +109,15 @@ const (
 	// DeclineProbeUnknown: the probe failed or reported no available memory. The cool-down skips
 	// only the declining worker (OV-8).
 	DeclineProbeUnknown DeclineReason = "probe_unknown"
+	// DeclineContainerUnavailable: Docker or the image is not usable on this worker (ADR-0024
+	// Section 8.2, AM-1). The cool-down skips only the declining worker, as after probe_unknown.
+	DeclineContainerUnavailable DeclineReason = "container_unavailable"
 )
 
 // Valid reports whether r is a known decline reason.
-func (r DeclineReason) Valid() bool { return r == DeclineMemory || r == DeclineProbeUnknown }
+func (r DeclineReason) Valid() bool {
+	return r == DeclineMemory || r == DeclineProbeUnknown || r == DeclineContainerUnavailable
+}
 
 // PlacementFailureReason is the JOB_FAILED reason of the three terminal placement outcomes
 // (ADR-0023 Section 6.1.7). None of them is an attempt outcome or uses a retry.
@@ -339,14 +344,14 @@ func Admit(in AdmissionInput) (bool, AdmissionRefusal) {
 			return false, RefusalTelemetry
 		}
 	}
-	// Rule 6: a live cool-down on the node (after memory) or on the worker (after probe_unknown).
+	// Rule 6: a live cool-down on the node (after memory) or on the worker (any other reason).
 	since := in.Now.Add(-in.Cooldown)
 	for _, c := range in.Declines {
 		if !c.FinishedAt.After(since) {
 			continue
 		}
 		if (c.Reason == DeclineMemory && c.NodeID == n.NodeID) ||
-			(c.Reason == DeclineProbeUnknown && c.WorkerID == in.Worker.WorkerID) {
+			(DeclineCooldownScope(c.Reason) == "worker" && c.WorkerID == in.Worker.WorkerID) {
 			return false, RefusalCooldown
 		}
 	}
