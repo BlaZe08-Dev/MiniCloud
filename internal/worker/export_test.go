@@ -91,3 +91,6 @@ func SampleMemoryForTest(ctx context.Context, a *Agent) (*int64, error) {
 
 // ErrProbeBusyForTest is errProbeBusy.
 var ErrProbeBusyForTest = errProbeBusy
+
+// QuickRepollDelaysForTest are the sleeps after the empty polls that follow a commit (WORKER-REPOLL).
+var QuickRepollDelaysForTest = quickRepollDelays

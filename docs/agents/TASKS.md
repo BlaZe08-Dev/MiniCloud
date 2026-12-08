@@ -26,6 +26,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|---|---|---|
 | REL-8 | Post-release updates for v1.4.0 (docs only) | Gemini | orchestrator review | agent/gemini/REL-8 | in progress |
 | DOC-SYNC-19 | Record RR-WAKE and TEST-HYGIENE-1, back to one Claude (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-19 | in progress |
+| WORKER-REPOLL | The worker polls again quickly right after a commit | Claude Code (claude) | Gemini | agent/claude/WORKER-REPOLL | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
@@ -36,6 +37,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-19`, based on `origin/main` at `01f06ec`. Status: in progress.
 - Goal: record AGENTS-1, RR-WAKE, RR-WAKE-audit, TEST-HYGIENE-1, TEST-HYGIENE-1-audit, and owner decision returning to one Claude Code builder plus Gemini (`claude2` worktree and database removed) across `AGENTS.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md`.
 - Owned files: `AGENTS.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/gemini/DOC-SYNC-19.md`.
+
+### WORKER-REPOLL — The worker polls again quickly right after a commit
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/WORKER-REPOLL`, based on `origin/main` at `01f06ec`. Status: in progress.
+- Goal: orchestrator option B (owner preference 2026-12-08, evidence `reports/gemini/RR-WAKE-audit.md` attack 6): after a committed result, the empty polls that follow sleep 10, 20 and 40 ms before the normal 200 ms idle interval; idle workers that did not just commit, failed polls (backoff) and `WORKER_UNHEALTHY` unchanged. No new setting, no coordinator or protocol change.
+- Owned files: `internal/worker/client.go` (the work loop), tests in `internal/worker/`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/WORKER-REPOLL.md`.
 
 ## Done
 
