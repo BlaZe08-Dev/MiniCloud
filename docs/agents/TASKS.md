@@ -36,6 +36,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1r | mcworker rootless Docker runbook and T1 test wrapper | Gemini | Claude Code (claude) | agent/gemini/V3-1r | in progress |
 | V3-1r-audit | Security audit of the mcworker wrapper, sudoers template and runbook | Gemini | Claude Code (claude) | agent/claude/V3-1r-audit | in progress |
 | V3-1a | Container payload schema, validation, joined limits, and OD-30 C guard | Gemini | Claude Code (claude) | agent/gemini/V3-1a | in progress |
+| V3-1a-audit | Audit of the container payload schema, validation, joined limits and OD-30 C guard | Gemini | Claude Code (claude) | agent/claude/V3-1a-audit | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
@@ -99,6 +100,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-1a`, based on `origin/main` at `2e785ab`. Status: in progress.
 - Goal: implement `internal/executor/container` (payload schema, `Config` allowlist, strict decoding and `Validate`, `ResolveLimits` joined check with `requirements.memory_mb`), unit tests for every rule, and OD-30 C guard tests (`tests/review/container_disabled_guard_test.go`). No Docker calls, no execution, nothing registered in production.
 - Owned files: `internal/executor/container/*.go`, `tests/review/container_disabled_guard_test.go`, `docs/agents/TASKS.md` (this row and entry), `reports/gemini/V3-1a.md`.
+
+### V3-1a-audit — Audit of the container payload schema, validation, joined limits and OD-30 C guard
+- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-1a-audit`, based on `origin/agent/gemini/V3-1a` at `f9ae347`. Status: in progress.
+- Goal: check every ADR-0024 Section 4.2 rule on both sides of each boundary, attack the strict decoder (nulls, duplicate and case-variant keys, number forms, invalid UTF-8, trailing data, 64 KiB cap), absent-vs-zero limits, the `Execute` stub, the OD-30 C guard (configuration coverage, positive control, import check), error mapping, and re-run plus extend the mutation proofs. Probes in a throwaway worktree only; no Docker, no `sudo`.
+- Owned files: `reports/claude/V3-1a-audit.md`, `docs/agents/TASKS.md` (this row and entry).
 
 ## Done
 
