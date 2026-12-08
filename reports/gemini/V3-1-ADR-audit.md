@@ -139,3 +139,82 @@ GATE PASSED (239 skipped; a skip is not a pass, AGENTS.md section 5) (full log: 
 - `make test-db`: not run (design-only task, no persistence change).
 - Attacks attempted that did NOT find issues: host-env inheritance via `-e NAME` (blocked by `NAME=VALUE` validation + minimal CLI env), `command` flag smuggling (placed after `IMAGE`), `renewLoop` stopping during container stop (`defer stopRenew()` runs after `Execute` returns).
 - Tests added: none (design review only).
+
+
+---
+
+## Fix round 1 check
+
+Task: V3-1-ADR-audit fix round 1 check (Claude branch `origin/agent/claude/V3-1-ADR` tip `c658966`, merged into `agent/gemini/V3-1-ADR-audit` at `392e4ff`)
+Branch: agent/gemini/V3-1-ADR-audit
+Work tip (last commit before this report): 392e4ff
+Date: 2026-12-08
+
+Verdict: **CHANGES REQUIRED (accept after fixes)** — all 7 original findings (`F-V3-1-ADR-audit-1` to `-7`) are fixed; 2 new **Minor** findings (`F-V3-1-ADR-audit-8`, `F-V3-1-ADR-audit-9`) are raised from the two open notes.
+
+Design review only: no ADR or production files were edited, and no Docker commands were run.
+
+### 1. Original findings status (`F-V3-1-ADR-audit-1` to `-7`)
+
+| Finding | Status | Evidence in `docs/adr/0024-docker-executor.md` |
+|---|---|---|
+| F-V3-1-ADR-audit-1 (Major — reaper race on zero `State.StartedAt`) | **Fixed** | Section 7.6 item 2: deadline base is `State.StartedAt` when started (`!= 0001-01-01T00:00:00Z`), else top-level `Created` (confirmed by P6); Section 14 row updated. |
+| F-V3-1-ADR-audit-2 (Major — minimum `memory_mb` and `tmpfs_mb` headroom) | **Fixed** | Section 4.2: `requirements.memory_mb >= 32` for `container` (citing P4: Docker refuses `< 6m`), `limits.tmpfs_mb` default lowered to `16`, cross-field rule `tmpfs_mb + 8 < requirements.memory_mb` checked by coordinator (`SubmitJobWithRequirements`) and worker; Section 6.2 and Section 11.3 updated. |
+| F-V3-1-ADR-audit-3 (Major — `State.Error` and `126`/`127` with `--init`) | **Fixed** | Section 7.5 rewritten as an ordered table separating daemon failure (`State.Status != "exited"` or `State.Error != ""`) from `docker-init` exec failure (`126`/`127` + `[FATAL tini (<pid>)] exec <command[0]> failed:` in stderr tail -> `PERMANENT`), with other `126`/`127` routed to new OD-35; Section 7.2 step 6 relies only on inspected state. |
+| F-V3-1-ADR-audit-4 (Major — `Registry.Execute` / `ExecuteAndReport` exit codes & declines) | **Fixed** | New Section 7.7 specifies additive `executor.ExitError`, `executor.DeclineError`, `executor.WithMemoryMB`/`MemoryMB`, `Registry.Execute`/`Classify` updates, `ExecuteAndReport` decline handling, and `DeclineContainerUnavailable` for V3-1b, leaving `Task` unchanged; referenced by Sections 7.2, 8.2, and 12. |
+| F-V3-1-ADR-audit-5 (Minor — `docker inspect` paths, missing 6.1 flags, rootless AppArmor) | **Fixed** | Section 6.3 step 2 now has an exact JSON path table (including `Init`, `CgroupnsMode`, `Ulimits`, `RestartPolicy.Name`, `Tmpfs`, `Config.Cmd`, and empty `Mounts`), AppArmor is moved to post-run (Section 7.2 step 6) and started canary (Section 8.1 item 7), and rootless AppArmor differences are noted in Section 8.1 item 4 and OD-32 B. |
+| F-V3-1-ADR-audit-6 (Minor — leading `-` in `image`) | **Fixed** | Section 4.2 `image` rule now rejects whitespace and any leading `-` regardless of OD-31; Section 14 row updated. |
+| F-V3-1-ADR-audit-7 (Minor — positive controls & canary labels) | **Fixed** | Section 11.2 adds `/proc/net/dev` (`lo` vs bridge `eth0`) and setuid-root + control-container `CapEff`/`NoNewPrivs` positive controls; Section 8.1 items 7–8 label the canary `io.minicloud.managed=1` and `io.minicloud.worker_id=<own ID>`, run the startup reaper before item 7 as well as at item 8, and treat missing `timeout_seconds` as 0 in the deadline reaper. |
+
+### 2. Claude's two corrections to the original audit
+
+1. **`--tmpfs` is NOT in top-level `Mounts` (only `HostConfig.Tmpfs`):** **Accepted.** Claude's P5 probe output (`reports/claude/V3-1-ADR.md`) shows `"Mounts": []`, `"HostConfig.Mounts": null`, and `"HostConfig.Tmpfs": {"/tmp": "rw,nosuid,nodev,size=8m", "/work": "rw,nosuid,nodev,size=64m,mode=1777"}`. Our earlier extrapolation from `minicloud-postgres` (which uses bind/volume mounts, not `--tmpfs`) was inaccurate.
+2. **OOM kill can end with exit code `0` (P3):** **Accepted.** Claude's P3 probe output (`reports/claude/V3-1-ADR.md`) shows `dd` inside `sh -c ...` OOM-killed (`dd_rc=137`) while PID 1 (`sh`) survived and exited `0`, producing `OOMKilled=true` and `ExitCode=0`. Checking `State.OOMKilled` before `State.ExitCode` in Section 7.5 is required.
+
+### 3. Review of new ADR sections
+
+- **Section 1.3 (Measured Docker behaviour, P1–P11):** Accurate against `reports/claude/V3-1-ADR.md` probe outputs; P8 is properly caveated as one idle machine.
+- **Section 7.5 (Ordered exit table):** Ordering is sound (Timeout -> Cancelled -> Lease lost -> `State.OOMKilled` -> Daemon failure -> `ExitCode == 0` -> `docker-init` exec failure -> other `126`/`127` per OD-35 -> other non-zero -> `Validate` -> pre-start decline).
+- **Section 7.7 (Executor and worker changes for V3-1b):** Clean, additive design; passing `requirements.memory_mb` via `WithMemoryMB`/`MemoryMB` closes a real gap. Editorial nit: `### 7.7` appears before `### 7.6` in `docs/adr/0024-docker-executor.md`.
+- **After-start AppArmor check (Sections 6.3, 7.2 step 6) & started canary (Section 8.1 item 7):** Correctly addresses P5 (`AppArmorProfile` is `""` before start). The ADR and `reports/claude/V3-1-ADR.md` FR1.5 honestly note that `AppArmorProfile` on a `docker-init` exec-failure canary is not yet measured and will be confirmed in V3-1b (falling back to a known test-image command if needed).
+- **OD-35 (Which exits 126 and 127 are PERMANENT):** Options A, B, C are fair with honest consequences; Recommendation A is well-reasoned.
+
+### 4. New findings (from Claude's two open notes)
+
+#### F-V3-1-ADR-audit-8 (Minor) — Image `ENTRYPOINT` interaction with `command` is unspecified
+- **Sections:** `docs/adr/0024-docker-executor.md` Sections 4.2, 6.1, 6.3 step 2, 7.5.
+- **Evidence (confirmed by code reading of ADR):** `docker create ... <image> <command...>` appends `command` as arguments to the image's `ENTRYPOINT` if the image defines one, rather than executing `command[0]` directly. Section 6.3 step 2 verifies `Config.Cmd` against `command` but does not check `Config.Entrypoint`, Section 6.1 does not pass `--entrypoint ""`, and Section 7.5's `docker-init` check assumes `command[0]` is what `docker-init` execs (`[FATAL tini (<pid>)] exec <command[0]> failed:`).
+- **Suggested fix:** Either pass `--entrypoint ""` in Section 6.1 and verify `Config.Entrypoint` is empty in Section 6.3 step 2 (so `command[0]` is always the executable), or explicitly state in Sections 4.2/6.1/6.3 that image `ENTRYPOINT` is preserved and `command` supplies `Cmd` arguments to it (and adjust Section 7.5's `<command[0]>` wording).
+
+#### F-V3-1-ADR-audit-9 (Minor) — Section 7.4 does not require killing/reaping hung `docker stop` (and `docker start --attach`) CLI processes
+- **Section:** `docs/adr/0024-docker-executor.md` Section 7.4.
+- **Evidence (confirmed by code reading of ADR):** Section 7.4 step 2 states "If the stop call itself has not returned within grace + 5 s: `docker kill mc-<attempt_id>`", and step 4 sets a 20 s total budget. It does not state that the hung `docker stop` child process (and `docker start --attach` if the daemon is hung) must be killed and reaped (e.g. via `exec.CommandContext` sub-budget and `cmd.Wait()`/`WaitDelay`) before proceeding or returning, nor that `docker kill` is skipped/ignored when `docker stop` already exited the container.
+- **Suggested fix:** State in Section 7.4 that `docker stop` runs under a `grace + 5 s` sub-context so Go kills and reaps the hung CLI process before running `docker kill` (skipping `docker kill` if the container is already stopped), and that `docker start --attach` is likewise cancelled/reaped within the 20 s stop budget.
+
+### 5. Gates (executed on `392e4ff`)
+
+- `make test-docs`:
+```
+go test ./tests/docs
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.728s
+```
+- `make gate`:
+```
+ok:     go version go1.27.4
+./scripts/gate.sh
+ok:     go version go1.27.4
+ok:     gofmt -l .
+ok:     go vet ./...
+ok:     go build ./...
+make test-docs
+env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+DB COVERAGE OK: 660 database skips, each in exactly one target
+PASS 875 SKIP 239 FAIL 0
+-- tail of .gate.log
+PASS
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/review	1.049s
+?   	github.com/BlaZe08-Dev/MiniCloud/tests/stress	[no test files]
+== scripts/check-db-coverage.sh .gate.log
+DB COVERAGE OK: 660 database skips, each in exactly one target
+GATE PASSED (239 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+```
