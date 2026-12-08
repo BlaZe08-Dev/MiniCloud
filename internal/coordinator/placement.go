@@ -62,6 +62,9 @@ func (s *Service) sweepUnplaceable(ctx context.Context, now time.Time, grace dom
 	if res, err := repo.FailUnplaceable(ctx, p); err != nil {
 		slog.Warn("unplaceable sweep: deadline step failed", logsafe.Err(err))
 	} else if res.Failed > 0 {
+		// A failed job drops any reservation it held (RR-WAKE). shortcut: UnplaceableResult does not
+		// count dropped reservations, so this kicks on any failure; an extra kick costs one coalesced pass.
+		s.kickAssignment()
 		slog.Warn("unplaceable sweep: jobs failed at the placement time limit", "failed", res.Failed)
 	}
 }
@@ -105,6 +108,7 @@ func (s *Service) DeclineAttempt(ctx context.Context, jobID, attemptID, leaseTok
 		}
 		return nil, err
 	}
+	s.kickAssignment() // the declined attempt's slot is free (RR-WAKE)
 	slog.Info("attempt declined", "job_id", job.ID, "attempt_id", attemptID, "worker_id", workerID, "decline_reason", string(reason), "job_state", job.State)
 	return job, nil
 }

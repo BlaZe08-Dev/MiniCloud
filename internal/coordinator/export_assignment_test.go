@@ -34,3 +34,17 @@ func (l *AssignmentLoop) SetYieldForTest(yield func(ctx context.Context, d time.
 func (l *AssignmentLoop) YieldForTest() func(ctx context.Context, d time.Duration) error {
 	return l.yield
 }
+
+// TakeAssignKickForTest drains the assignment loop's kick and reports whether one was pending, so
+// the external tests can check which paths send it (RR-WAKE).
+func (s *Service) TakeAssignKickForTest() bool {
+	select {
+	case <-s.assignKick:
+		return true
+	default:
+		return false
+	}
+}
+
+// FillAssignKickForTest leaves a kick pending, so a test can check that a further send never blocks.
+func (s *Service) FillAssignKickForTest() { s.kickAssignment() }
