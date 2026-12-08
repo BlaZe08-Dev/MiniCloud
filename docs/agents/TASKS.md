@@ -24,87 +24,12 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| REL-8 | Post-release updates for v1.4.0 (docs only) | Gemini | orchestrator review | agent/gemini/REL-8 | in progress |
-| DOC-SYNC-19 | Record RR-WAKE and TEST-HYGIENE-1, back to one Claude (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-19 | in progress |
-| WORKER-REPOLL | The worker polls again quickly right after a commit | Claude Code (claude) | Gemini | agent/claude/WORKER-REPOLL | in progress |
-| TEST-HYGIENE-2 | Close TEST-HYGIENE-1 audit follow-ups F-TH1-audit-1 and F-TH1-audit-3 (test only) | Claude Code (claude) | orchestrator choice | agent/claude/TEST-HYGIENE-2 | in progress |
-| WORKER-REPOLL-audit | Audit WORKER-REPOLL quick re-polls | — | Gemini | agent/gemini/WORKER-REPOLL-audit | in progress |
-| V3-1-ADR | Design the Docker executor, ADR-0024 (design only) | Claude Code (claude) | Gemini | agent/claude/V3-1-ADR | in progress |
-| V3-1-ADR-audit | Audit ADR-0024 Docker executor design | — | Gemini | agent/gemini/V3-1-ADR-audit | in progress |
-| TEST-HYGIENE-2-audit | Light audit of TEST-HYGIENE-2 (test only) | Claude Code (claude) | Gemini | agent/gemini/TEST-HYGIENE-2-audit | in progress |
-| V3-1-ACCEPT | Record owner answers OD-30 to OD-35 in ADR-0024 (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-1-ACCEPT | in progress |
-| V3-1r | mcworker rootless Docker runbook and T1 test wrapper | Gemini | Claude Code (claude) | agent/gemini/V3-1r | in progress |
-| V3-1r-audit | Security audit of the mcworker wrapper, sudoers template and runbook | Gemini | Claude Code (claude) | agent/claude/V3-1r-audit | in progress |
-| V3-1a | Container payload schema, validation, joined limits, and OD-30 C guard | Gemini | Claude Code (claude) | agent/gemini/V3-1a | in progress |
-| V3-1a-audit | Audit of the container payload schema, validation, joined limits and OD-30 C guard | Gemini | Claude Code (claude) | agent/claude/V3-1a-audit | in progress |
+| DOC-SYNC-20 | Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-20 | in progress |
 
-### REL-8 — Post-release updates for v1.4.0 (docs only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
-- Goal: record `v1.4.0` release facts (tag on `3a8b91b`, 2026-12-08, PR #122; owner gate counts and archive SHA-256) in `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md` (move merged tasks to Done, add REL-8), `docs/security/test-plan.md` (section 2.2 "Plain Go Load Generator" Executed), and `docs/release/RELEASE_CHECKLIST.md` (optional `-R` download verification note).
-- Owned files: `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `docs/security/test-plan.md`, `docs/release/RELEASE_CHECKLIST.md`, `reports/gemini/REL-8.md`.
-
-### DOC-SYNC-19 — Record RR-WAKE and TEST-HYGIENE-1, back to one Claude (docs only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-19`, based on `origin/main` at `01f06ec`. Status: in progress.
-- Goal: record AGENTS-1, RR-WAKE, RR-WAKE-audit, TEST-HYGIENE-1, TEST-HYGIENE-1-audit, and owner decision returning to one Claude Code builder plus Gemini (`claude2` worktree and database removed) across `AGENTS.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md`.
-- Owned files: `AGENTS.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/gemini/DOC-SYNC-19.md`.
-
-### WORKER-REPOLL — The worker polls again quickly right after a commit
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/WORKER-REPOLL`, based on `origin/main` at `01f06ec`. Status: in progress.
-- Goal: orchestrator option B (owner preference 2026-12-08, evidence `reports/gemini/RR-WAKE-audit.md` attack 6): after a committed result, the empty polls that follow sleep 10, 20 and 40 ms before the normal 200 ms idle interval; idle workers that did not just commit, failed polls (backoff) and `WORKER_UNHEALTHY` unchanged. No new setting, no coordinator or protocol change.
-- Owned files: `internal/worker/client.go` (the work loop), tests in `internal/worker/`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/WORKER-REPOLL.md`.
-
-### TEST-HYGIENE-2 — Close TEST-HYGIENE-1 audit follow-ups (test only)
-- Builder: Claude Code (`claude`). Auditor: orchestrator choice. Branch: `agent/claude/TEST-HYGIENE-2`, based on `origin/main` at `7d50f83`. Status: in progress.
-- Goal: F-TH1-audit-1 (`reports/claude/TEST-HYGIENE-1-audit.md`): a positive control for the goroutine scan in `TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob`, and a source check in `tests/review/` that keeps worker timers on the agent clock; F-TH1-audit-3: integration tests that start `coordinator` or `worker` binaries start them with `Pdeathsig` through `tests/internal/sectest`.
-- Owned files: `tests/integration/*.go` (process start code and the lease test), `tests/review/worker_clock_source_test.go`, `tests/internal/sectest/proc.go`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/TEST-HYGIENE-2.md`.
-- Out of scope: production code; non-test files in `internal/worker/` (audited in parallel).
-
-### WORKER-REPOLL-audit — Audit WORKER-REPOLL quick re-polls
-- Auditor: Gemini. Branch: `agent/gemini/WORKER-REPOLL-audit`, based on `origin/main` at `7d50f83`. Status: in progress.
-- Goal: re-run WORKER-REPOLL gates, 2 stress runs, `mcbench s1` (`round_robin` and `fifo_pull`, 12x1 and 3x4, `-dry-run`), verify >=4/7 mutants, and run attacks 1–8 (scope, re-poll safety and multi-slot burst bound, 30s idle load, saturation drain poll rate, 5/10/20 and 20/40/80 ms tuning, multi-slot in-flight 200ms sleep, shutdown + real-binary SIGTERM, `fifo_pull` slots=2 spread).
-- Owned files: `internal/worker/zz_audit_repoll_test.go` (test code only), `docs/agents/TASKS.md` (this row and entry), `reports/gemini/WORKER-REPOLL-audit.md`.
-
-### V3-1-ADR — Design the Docker executor, ADR-0024 (design only)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1-ADR`, based on `origin/main`. Status: in progress.
-- Goal: write `docs/adr/0024-docker-executor.md` (Status Proposed) for roadmap V3-1: scope and trust, the `container` task type, image policy, Docker access, isolation settings, lifecycle, fail closed, resource interplay, testing plan, slices V3-1a to V3-1e, and owner questions OD-30 to OD-34. No code, no migration, no setting; the Docker installation is not changed.
-- Owned files: `docs/adr/0024-docker-executor.md` (new), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-ADR.md`.
-- Fix round 1 (2026-12-08): F-V3-1-ADR-audit-1 to -7 fixed in the ADR, one commit each; Docker facts measured with real `busybox:1.37` containers (owner approval 2026-12-08, probes P1 to P11, new ADR Section 1.3); new owner question OD-35 (which exits 126 and 127 are PERMANENT). Report: `reports/claude/V3-1-ADR.md` section "Fix round 1".
-- Fix round 2 (2026-12-09): F-V3-1-ADR-audit-8 (`--entrypoint ""`, probe P12) and F-V3-1-ADR-audit-9 (stop path reaps hung CLI processes) fixed; Section 7.6 moved before 7.7. Report: `reports/claude/V3-1-ADR.md` section "Fix round 2".
-
-### TEST-HYGIENE-2-audit — Light audit of TEST-HYGIENE-2 (test only)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/TEST-HYGIENE-2-audit`, based on `origin/agent/claude/TEST-HYGIENE-2` (`6ef6d69`). Status: in progress.
-- Goal: light audit of `TEST-HYGIENE-2` (scope, `sectest.StartCmd` and all 21 call sites, by-hand `kill -9` child cleanup proof, mutation proofs and alias check for `worker_clock_source_test.go` and lease-test positive control, `-race -count=50` on changed non-outage tests, `make gate`, `make test-db`; `make test-outage` not run).
-- Owned files: `docs/agents/TASKS.md` (this row and entry), `reports/gemini/TEST-HYGIENE-2-audit.md`.
-
-### V3-1-ADR-audit — Audit ADR-0024 Docker executor design
-- Auditor: Gemini. Branch: `agent/gemini/V3-1-ADR-audit`, based on `origin/agent/claude/V3-1-ADR` (`7146fd5`). Status: in progress.
-- Goal: audit `docs/adr/0024-docker-executor.md` and `reports/claude/V3-1-ADR.md` (design review only, no ADR edits, read-only Docker commands only): verify E1–E10 facts against `origin/main`, machine facts against host, orchestrator review points (reaper race, smallest memory / `tmpfs_mb` default, Docker behaviour claims), and design gaps.
-- Owned files: `reports/gemini/V3-1-ADR-audit.md` (new), `docs/agents/TASKS.md` (this row and entry).
-
-### V3-1-ACCEPT — Record owner answers OD-30 to OD-35 in ADR-0024 (docs only)
-- Builder: Claude Code (`claude`). Reviewer: orchestrator review. Branch: `agent/claude/V3-1-ACCEPT`, based on `origin/main` at `ddf9688`. Status: in progress.
-- Goal: ADR-0024 Status Accepted (2026-12-09) with the owner's answers (OD-30 C, OD-31 A, OD-32 B now, OD-33 A, OD-34 A, OD-35 A); OD-30 C consequences (coordinator never registers `container` before V3-2; V3-1 tests at worker level under the `docker` tag; coordinator end-to-end run moves to V3-2); new slice V3-1r (owner runbook for the `mcworker` rootless daemon) and Section 10.3 design facts; self-check requires `rootless`; new owner question OD-36. Design and docs only.
-- Owned files: `docs/adr/0024-docker-executor.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-ACCEPT.md`.
-
-### V3-1r — mcworker rootless Docker runbook and T1 test wrapper
-- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-1r`, based on `origin/main` at `c37ee4c`. Status: in progress.
-- Goal: write the owner runbook (`docs/runbooks/mcworker-rootless-docker.md`) for setting up rootless Docker under `mcworker` (ADR-0024 Section 10.3, OD-32 B, OD-36 A), the T1 wrapper script (`scripts/mcworker/mc-test-as-mcworker`), the `sudoers` template (`scripts/mcworker/minicloud-mcworker.sudoers`), and unit/hardening tests (`tests/review/mcworker_wrapper_test.go`). Gemini writes; the owner runs the `sudo` steps.
-- Owned files: `docs/runbooks/mcworker-rootless-docker.md`, `scripts/mcworker/mc-test-as-mcworker`, `scripts/mcworker/minicloud-mcworker.sudoers`, `tests/review/mcworker_wrapper_test.go`, `docs/agents/TASKS.md` (this row and entry), `reports/gemini/V3-1r.md`.
-
-### V3-1r-audit — Security audit of the mcworker wrapper, sudoers template and runbook
-- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-1r-audit`, based on `origin/agent/gemini/V3-1r` at `1aabbc8`. Status: in progress.
-- Goal: review `scripts/mcworker/mc-test-as-mcworker`, `scripts/mcworker/minicloud-mcworker.sudoers`, `docs/runbooks/mcworker-rootless-docker.md` and `tests/review/mcworker_wrapper_test.go` against ADR-0024 Sections 6.1, 6.4, 8.1, 10.3, 12 and 14: caller-controlled input, signals and cleanup, validation-test controls, sudoers semantics, runbook correctness and undo. Static review plus bash/Go probes as the auditor's own account; no `sudo`, no account creation, no Docker commands.
-- Owned files: `reports/claude/V3-1r-audit.md`, `docs/agents/TASKS.md` (this row and entry).
-
-### V3-1a — Container payload schema, validation, joined limits, and OD-30 C guard
-- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-1a`, based on `origin/main` at `2e785ab`. Status: in progress.
-- Goal: implement `internal/executor/container` (payload schema, `Config` allowlist, strict decoding and `Validate`, `ResolveLimits` joined check with `requirements.memory_mb`), unit tests for every rule, and OD-30 C guard tests (`tests/review/container_disabled_guard_test.go`). No Docker calls, no execution, nothing registered in production.
-- Owned files: `internal/executor/container/*.go`, `tests/review/container_disabled_guard_test.go`, `docs/agents/TASKS.md` (this row and entry), `reports/gemini/V3-1a.md`.
-
-### V3-1a-audit — Audit of the container payload schema, validation, joined limits and OD-30 C guard
-- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-1a-audit`, based on `origin/agent/gemini/V3-1a` at `f9ae347`. Status: in progress.
-- Goal: check every ADR-0024 Section 4.2 rule on both sides of each boundary, attack the strict decoder (nulls, duplicate and case-variant keys, number forms, invalid UTF-8, trailing data, 64 KiB cap), absent-vs-zero limits, the `Execute` stub, the OD-30 C guard (configuration coverage, positive control, import check), error mapping, and re-run plus extend the mutation proofs. Probes in a throwaway worktree only; no Docker, no `sudo`.
-- Owned files: `reports/claude/V3-1a-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
+- Goal: record WORKER-REPOLL (PR #130 `7d50f83`, audit PR #131 `8c2bc4d`), TEST-HYGIENE-2 (PR #132 `1a96345`, audit PR #133 `bf5c537`), ADR-0024 Docker executor accepted (PRs #134 `f35ffe5`, #135 `ddf9688`, #136 `c37ee4c`; OD-30 to OD-36 answered), V3-1r (PR #137 `2e785ab`), and V3-1a (PR #138 `9a599ee`) in `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `AGENTS.md` (section 5 Docker apt `docker-ce` 29.10.1), and `docs/agents/TASKS.md` (mark OD-36 answered A in V3-1-ACCEPT, move finished tasks to Done, add DOC-SYNC-20).
+- Owned files: `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `AGENTS.md`, `docs/agents/TASKS.md`, `reports/gemini/DOC-SYNC-20.md`.
 
 ## Done
 
@@ -237,12 +162,25 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V2-1 | Node and capability model (D3) and migration 000007 (parent; ADR-0022 Accepted 2026-11-21) | all five slices merged: V2-1a to V2-1e (rows above) |
 | MOD-PATH | Rename the Go module path to match the repository (`github.com/BlaZe08-Dev/MiniCloud`) | merge commit c8cb10e; auditor: orchestrator review (owner decision 2026-11-30, no Gemini audit) |
 | FLAKY-4 | Fix `TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart` to assert at-least-once guarantees per job (test-only) | merge commit 2411342; builder: Claude Code; report: reports/claude/FLAKY-4.md |
+| REL-8 | Post-release updates for v1.4.0 (docs only) | PR #123, merge commit dfde65e; builder: Gemini; auditor: orchestrator review |
+| DOC-SYNC-19 | Record RR-WAKE and TEST-HYGIENE-1, back to one Claude (docs only) | PR #129, merge commit 8820640; builder: Gemini; auditor: orchestrator review |
+| WORKER-REPOLL | The worker polls again quickly right after a commit | PR #130, merge commit 7d50f83, audit PR #131, merge commit 8c2bc4d; builder: Claude Code (claude); auditor: Gemini |
+| WORKER-REPOLL-audit | Audit WORKER-REPOLL quick re-polls | PR #131, merge commit 8c2bc4d (APPROVE); auditor: Gemini |
+| TEST-HYGIENE-2 | Close TEST-HYGIENE-1 audit follow-ups F-TH1-audit-1 and F-TH1-audit-3 (test only) | PR #132, merge commit 1a96345, audit PR #133, merge commit bf5c537; builder: Claude Code (claude); auditor: Gemini |
+| TEST-HYGIENE-2-audit | Light audit of TEST-HYGIENE-2 (test only) | PR #133, merge commit bf5c537 (APPROVE); auditor: Gemini |
+| V3-1-ADR | Design the Docker executor, ADR-0024 (design only) | PR #134, merge commit f35ffe5, audit PR #135, merge commit ddf9688; builder: Claude Code (claude); auditor: Gemini |
+| V3-1-ADR-audit | Audit ADR-0024 Docker executor design | PR #135, merge commit ddf9688 (CHANGES REQUIRED, fixed in V3-1-ADR fix round 2); auditor: Gemini |
+| V3-1-ACCEPT | Record owner answers OD-30 to OD-36 in ADR-0024 (docs only) | PR #136, merge commit c37ee4c; builder: Claude Code (claude); auditor: orchestrator review |
+| V3-1r | mcworker rootless Docker runbook and T1 test wrapper | PR #137, merge commit 2e785ab; builder: Gemini; auditor: Claude Code (claude) (V3-1r-audit) |
+| V3-1r-audit | Security audit of the mcworker wrapper, sudoers template and runbook | merged into V3-1r (PR #137, merge commit 2e785ab); auditor: Claude Code (claude) |
+| V3-1a | Container payload schema, validation, joined limits, and OD-30 C guard | PR #138, merge commit 9a599ee; builder: Gemini; auditor: Claude Code (claude) (V3-1a-audit) |
+| V3-1a-audit | Audit of the container payload schema, validation, joined limits and OD-30 C guard | merged into V3-1a (PR #138, merge commit 9a599ee); auditor: Claude Code (claude) |
 
 Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line). V2-3d2a moved here by DOC-SYNC-14 (text unchanged, except the status line). BENCH-FIX-2, BENCH-FIX-2-audit, V2-3g, and V2-3g-audit moved here by DOC-SYNC-17 (text unchanged, except the status lines). V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, and V2-3i-audit moved here by DOC-SYNC-18 (text unchanged, except the status lines). FLAKY-5-audit, FLAKY-5, GATE-3-followups, GATE-3 and FLAKY-5-investigate moved here by REL-7 (text unchanged, except the status line). REL-7-audit, REL-7, DOC-SYNC-18, DOC-SYNC-17, and REL-6 moved here by REL-8 (text unchanged, except the status lines).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line). V2-3d2a moved here by DOC-SYNC-14 (text unchanged, except the status line). BENCH-FIX-2, BENCH-FIX-2-audit, V2-3g, and V2-3g-audit moved here by DOC-SYNC-17 (text unchanged, except the status lines). V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, and V2-3i-audit moved here by DOC-SYNC-18 (text unchanged, except the status lines). FLAKY-5-audit, FLAKY-5, GATE-3-followups, GATE-3 and FLAKY-5-investigate moved here by REL-7 (text unchanged, except the status line). REL-7-audit, REL-7, DOC-SYNC-18, DOC-SYNC-17, and REL-6 moved here by REL-8 (text unchanged, except the status lines). REL-8, DOC-SYNC-19, WORKER-REPOLL, WORKER-REPOLL-audit, TEST-HYGIENE-2, TEST-HYGIENE-2-audit, V3-1-ADR, V3-1-ADR-audit, V3-1-ACCEPT (OD-36 marked answered A), V3-1r, V3-1r-audit, V3-1a, and V3-1a-audit moved here by DOC-SYNC-20 (text unchanged, except the status lines and OD-36 note).
 
 ### REL-7-audit — Audit the v1.4.0 release preparation before the owner tags
 - Builder: Gemini (auditor of REL-7). Reviewer: orchestrator review. Branch: `agent/gemini/REL-7-audit`, based on `origin/agent/claude/REL-7` at `b4b72b4`. Status: done: PR #122, merge commit 3a8b91b; released as v1.4.0 (tag on 3a8b91b, 2026-12-08).
@@ -721,6 +659,74 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - Auditor: Claude Code (`claude`), named by the orchestrator (AGENTS.md section 7: test-only change). Branch: `agent/claude/TEST-HYGIENE-1-audit`, based on `origin/agent/claude2/TEST-HYGIENE-1` at `e269d8a`. Status: done: PR #128, merge commit 01f06ec.
 - Goal: scope, Pdeathsig design and a by-hand SIGKILL proof, old vs new for each rewritten test with one injected fault each, the late-renewal count, the stack-match caveat, `-race -count=50` per changed test, `make gate`. No 500-run batches.
 - Owned files (no test file added): `docs/agents/TASKS.md` (this row and entry), `reports/claude/TEST-HYGIENE-1-audit.md`.
+
+### REL-8 — Post-release updates for v1.4.0 (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: done: PR #123, merge commit dfde65e.
+- Goal: record `v1.4.0` release facts (tag on `3a8b91b`, 2026-12-08, PR #122; owner gate counts and archive SHA-256) in `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md` (move merged tasks to Done, add REL-8), `docs/security/test-plan.md` (section 2.2 "Plain Go Load Generator" Executed), and `docs/release/RELEASE_CHECKLIST.md` (optional `-R` download verification note).
+- Owned files: `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `docs/security/test-plan.md`, `docs/release/RELEASE_CHECKLIST.md`, `reports/gemini/REL-8.md`.
+
+### DOC-SYNC-19 — Record RR-WAKE and TEST-HYGIENE-1, back to one Claude (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-19`, based on `origin/main` at `01f06ec`. Status: done: PR #129, merge commit 8820640.
+- Goal: record AGENTS-1, RR-WAKE, RR-WAKE-audit, TEST-HYGIENE-1, TEST-HYGIENE-1-audit, and owner decision returning to one Claude Code builder plus Gemini (`claude2` worktree and database removed) across `AGENTS.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md`.
+- Owned files: `AGENTS.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/gemini/DOC-SYNC-19.md`.
+
+### WORKER-REPOLL — The worker polls again quickly right after a commit
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/WORKER-REPOLL`, based on `origin/main` at `01f06ec`. Status: done: PR #130, merge commit 7d50f83 (audit PR #131, merge commit 8c2bc4d).
+- Goal: orchestrator option B (owner preference 2026-12-08, evidence `reports/gemini/RR-WAKE-audit.md` attack 6): after a committed result, the empty polls that follow sleep 10, 20 and 40 ms before the normal 200 ms idle interval; idle workers that did not just commit, failed polls (backoff) and `WORKER_UNHEALTHY` unchanged. No new setting, no coordinator or protocol change.
+- Owned files: `internal/worker/client.go` (the work loop), tests in `internal/worker/`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/WORKER-REPOLL.md`.
+
+### WORKER-REPOLL-audit — Audit WORKER-REPOLL quick re-polls
+- Auditor: Gemini. Branch: `agent/gemini/WORKER-REPOLL-audit`, based on `origin/main` at `7d50f83`. Status: done: PR #131, merge commit 8c2bc4d (APPROVE).
+- Goal: re-run WORKER-REPOLL gates, 2 stress runs, `mcbench s1` (`round_robin` and `fifo_pull`, 12x1 and 3x4, `-dry-run`), verify >=4/7 mutants, and run attacks 1–8 (scope, re-poll safety and multi-slot burst bound, 30s idle load, saturation drain poll rate, 5/10/20 and 20/40/80 ms tuning, multi-slot in-flight 200ms sleep, shutdown + real-binary SIGTERM, `fifo_pull` slots=2 spread).
+- Owned files: `internal/worker/zz_audit_repoll_test.go` (test code only), `docs/agents/TASKS.md` (this row and entry), `reports/gemini/WORKER-REPOLL-audit.md`.
+
+### TEST-HYGIENE-2 — Close TEST-HYGIENE-1 audit follow-ups (test only)
+- Builder: Claude Code (`claude`). Auditor: orchestrator choice. Branch: `agent/claude/TEST-HYGIENE-2`, based on `origin/main` at `7d50f83`. Status: done: PR #132, merge commit 1a96345 (audit PR #133, merge commit bf5c537).
+- Goal: F-TH1-audit-1 (`reports/claude/TEST-HYGIENE-1-audit.md`): a positive control for the goroutine scan in `TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob`, and a source check in `tests/review/` that keeps worker timers on the agent clock; F-TH1-audit-3: integration tests that start `coordinator` or `worker` binaries start them with `Pdeathsig` through `tests/internal/sectest`.
+- Owned files: `tests/integration/*.go` (process start code and the lease test), `tests/review/worker_clock_source_test.go`, `tests/internal/sectest/proc.go`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/TEST-HYGIENE-2.md`.
+- Out of scope: production code; non-test files in `internal/worker/` (audited in parallel).
+
+### TEST-HYGIENE-2-audit — Light audit of TEST-HYGIENE-2 (test only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/TEST-HYGIENE-2-audit`, based on `origin/agent/claude/TEST-HYGIENE-2` (`6ef6d69`). Status: done: PR #133, merge commit bf5c537 (APPROVE).
+- Goal: light audit of `TEST-HYGIENE-2` (scope, `sectest.StartCmd` and all 21 call sites, by-hand `kill -9` child cleanup proof, mutation proofs and alias check for `worker_clock_source_test.go` and lease-test positive control, `-race -count=50` on changed non-outage tests, `make gate`, `make test-db`; `make test-outage` not run).
+- Owned files: `docs/agents/TASKS.md` (this row and entry), `reports/gemini/TEST-HYGIENE-2-audit.md`.
+
+### V3-1-ADR — Design the Docker executor, ADR-0024 (design only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1-ADR`, based on `origin/main`. Status: done: PR #134, merge commit f35ffe5 (audit PR #135, merge commit ddf9688).
+- Goal: write `docs/adr/0024-docker-executor.md` (Status Proposed) for roadmap V3-1: scope and trust, the `container` task type, image policy, Docker access, isolation settings, lifecycle, fail closed, resource interplay, testing plan, slices V3-1a to V3-1e, and owner questions OD-30 to OD-34. No code, no migration, no setting; the Docker installation is not changed.
+- Owned files: `docs/adr/0024-docker-executor.md` (new), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-ADR.md`.
+- Fix round 1 (2026-12-08): F-V3-1-ADR-audit-1 to -7 fixed in the ADR, one commit each; Docker facts measured with real `busybox:1.37` containers (owner approval 2026-12-08, probes P1 to P11, new ADR Section 1.3); new owner question OD-35 (which exits 126 and 127 are PERMANENT). Report: `reports/claude/V3-1-ADR.md` section "Fix round 1".
+- Fix round 2 (2026-12-09): F-V3-1-ADR-audit-8 (`--entrypoint ""`, probe P12) and F-V3-1-ADR-audit-9 (stop path reaps hung CLI processes) fixed; Section 7.6 moved before 7.7. Report: `reports/claude/V3-1-ADR.md` section "Fix round 2".
+
+### V3-1-ADR-audit — Audit ADR-0024 Docker executor design
+- Auditor: Gemini. Branch: `agent/gemini/V3-1-ADR-audit`, based on `origin/agent/claude/V3-1-ADR` (`7146fd5`). Status: done: PR #135, merge commit ddf9688.
+- Goal: audit `docs/adr/0024-docker-executor.md` and `reports/claude/V3-1-ADR.md` (design review only, no ADR edits, read-only Docker commands only): verify E1–E10 facts against `origin/main`, machine facts against host, orchestrator review points (reaper race, smallest memory / `tmpfs_mb` default, Docker behaviour claims), and design gaps.
+- Owned files: `reports/gemini/V3-1-ADR-audit.md` (new), `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1-ACCEPT — Record owner answers OD-30 to OD-35 in ADR-0024 (docs only)
+- Builder: Claude Code (`claude`). Reviewer: orchestrator review. Branch: `agent/claude/V3-1-ACCEPT`, based on `origin/main` at `ddf9688`. Status: done: PR #136, merge commit c37ee4c.
+- Goal: ADR-0024 Status Accepted (2026-12-09) with the owner's answers (OD-30 C, OD-31 A, OD-32 B now, OD-33 A, OD-34 A, OD-35 A); OD-30 C consequences (coordinator never registers `container` before V3-2; V3-1 tests at worker level under the `docker` tag; coordinator end-to-end run moves to V3-2); new slice V3-1r (owner runbook for the `mcworker` rootless daemon) and Section 10.3 design facts; self-check requires `rootless`; new owner question OD-36 (answered: A, NOPASSWD `sudoers` rule for the T1 wrapper). Design and docs only.
+- Owned files: `docs/adr/0024-docker-executor.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-ACCEPT.md`.
+
+### V3-1r — mcworker rootless Docker runbook and T1 test wrapper
+- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-1r`, based on `origin/main` at `c37ee4c`. Status: done: PR #137, merge commit 2e785ab.
+- Goal: write the owner runbook (`docs/runbooks/mcworker-rootless-docker.md`) for setting up rootless Docker under `mcworker` (ADR-0024 Section 10.3, OD-32 B, OD-36 A), the T1 wrapper script (`scripts/mcworker/mc-test-as-mcworker`), the `sudoers` template (`scripts/mcworker/minicloud-mcworker.sudoers`), and unit/hardening tests (`tests/review/mcworker_wrapper_test.go`). Gemini writes; the owner runs the `sudo` steps.
+- Owned files: `docs/runbooks/mcworker-rootless-docker.md`, `scripts/mcworker/mc-test-as-mcworker`, `scripts/mcworker/minicloud-mcworker.sudoers`, `tests/review/mcworker_wrapper_test.go`, `docs/agents/TASKS.md` (this row and entry), `reports/gemini/V3-1r.md`.
+
+### V3-1r-audit — Security audit of the mcworker wrapper, sudoers template and runbook
+- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-1r-audit`, based on `origin/agent/gemini/V3-1r` at `1aabbc8`. Status: done: merged into V3-1r (PR #137, merge commit 2e785ab).
+- Goal: review `scripts/mcworker/mc-test-as-mcworker`, `scripts/mcworker/minicloud-mcworker.sudoers`, `docs/runbooks/mcworker-rootless-docker.md` and `tests/review/mcworker_wrapper_test.go` against ADR-0024 Sections 6.1, 6.4, 8.1, 10.3, 12 and 14: caller-controlled input, signals and cleanup, validation-test controls, sudoers semantics, runbook correctness and undo. Static review plus bash/Go probes as the auditor's own account; no `sudo`, no account creation, no Docker commands.
+- Owned files: `reports/claude/V3-1r-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1a — Container payload schema, validation, joined limits, and OD-30 C guard
+- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-1a`, based on `origin/main` at `2e785ab`. Status: done: PR #138, merge commit 9a599ee.
+- Goal: implement `internal/executor/container` (payload schema, `Config` allowlist, strict decoding and `Validate`, `ResolveLimits` joined check with `requirements.memory_mb`), unit tests for every rule, and OD-30 C guard tests (`tests/review/container_disabled_guard_test.go`). No Docker calls, no execution, nothing registered in production.
+- Owned files: `internal/executor/container/*.go`, `tests/review/container_disabled_guard_test.go`, `docs/agents/TASKS.md` (this row and entry), `reports/gemini/V3-1a.md`.
+
+### V3-1a-audit — Audit of the container payload schema, validation, joined limits and OD-30 C guard
+- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-1a-audit`, based on `origin/agent/gemini/V3-1a` at `f9ae347`. Status: done: merged into V3-1a (PR #138, merge commit 9a599ee).
+- Goal: check every ADR-0024 Section 4.2 rule on both sides of each boundary, attack the strict decoder (nulls, duplicate and case-variant keys, number forms, invalid UTF-8, trailing data, 64 KiB cap), absent-vs-zero limits, the `Execute` stub, the OD-30 C guard (configuration coverage, positive control, import check), error mapping, and re-run plus extend the mutation proofs. Probes in a throwaway worktree only; no Docker, no `sudo`.
+- Owned files: `reports/claude/V3-1a-audit.md`, `docs/agents/TASKS.md` (this row and entry).
 
 ## Not started, not approved
 

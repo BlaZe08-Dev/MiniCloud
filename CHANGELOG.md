@@ -7,10 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **ADR-0024 Docker executor accepted (V3-1-ADR PR #134 `f35ffe5`, V3-1-ADR-audit PR #135 `ddf9688`, V3-1-ACCEPT PR #136 `c37ee4c`, [ADR-0024](docs/adr/0024-docker-executor.md)):** design for the V3-1 Docker executor, including owner answers OD-30 to OD-36. Design only: no Docker execution code, no migration, and no API change.
+- **Rootless Docker runbook and T1 test wrapper for `mcworker` (V3-1r, PR #137 `2e785ab`):** owner runbook (`docs/runbooks/mcworker-rootless-docker.md`), T1 test wrapper (`scripts/mcworker/mc-test-as-mcworker`), `sudoers` template (`scripts/mcworker/minicloud-mcworker.sudoers`), and hardening tests (`tests/review/mcworker_wrapper_test.go`).
+- **Container payload schema, validation, and OD-30 C guard (V3-1a, PR #138 `9a599ee`):** `internal/executor/container` payload schema, `Config` allowlist, strict JSON decoding, `Validate`, `ResolveLimits` joined check with `requirements.memory_mb`, and OD-30 C guard tests (`tests/review/container_disabled_guard_test.go`). Not registered in any coordinator or worker configuration; no Docker calls and no execution yet.
+
 ### Changed
+- **Worker quick re-polls after a committed result (WORKER-REPOLL, PR #130 `7d50f83`, audit PR #131 `8c2bc4d` APPROVE):** empty polls right after a committed result sleep `10 ms`, `20 ms`, and `40 ms` before returning to the `200 ms` idle interval; idle workers that did not just commit, failed polls, and `WORKER_UNHEALTHY` are unchanged. No new setting, no coordinator or protocol change.
 - **`round_robin` runs an assignment pass when a worker slot frees (RR-WAKE, PR #125 `a970e4c`, audit PR #126 `a3e88b1` APPROVE, [ADR-0017](docs/adr/0017-assignment-round-robin.md#amendment-2026-12-08-rr-wake)):** `Service.kickAssignment` wakes the assignment loop after a committed result, an accepted decline, a cancel that ends a `QUEUED` or `RETRYING` job, a lease sweeper tick that swept at least one expired attempt, or an unplaceable sweep that failed at least one job. No new setting; `fifo_pull` unchanged.
 
 ### Fixed (tests)
+- **Integration-test `Pdeathsig` wrapper and worker clock checks (TEST-HYGIENE-2, PR #132 `1a96345`, audit PR #133 `bf5c537` APPROVE):** `sectest.StartCmd` ensures integration-test `coordinator` and `worker` processes die with the test process (`Pdeathsig`), `TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob` gains a positive control for its goroutine scan, and `tests/review/worker_clock_source_test.go` checks that worker timers stay on the agent clock.
 - **Test-process cleanup and timing-sensitive tests (TEST-HYGIENE-1, PR #127 `d1a837a`, audit PR #128 `01f06ec` APPROVE WITH FINDINGS):** processes started by `tests/internal/sectest` (`StartProc`) die with the test process (`Pdeathsig`); six timing-sensitive tests (`Attack3` `renew_409_while_decline_in_flight` and `goroutine_leak_1000`, `Attack4` `returns_after_2s_abandon_then_recovers`, `Attack6` `status_matrix_200_to_599`, `Attack7`, and `TestWorkerLeaseE2E_WorkerWhoseRenewalsStopIsDeclaredLostAndAborts`) and `F-FLAKY-5-audit-1` (`TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob` goroutine check) were fixed.
 
 ## [1.4.0] - 2026-12-08
