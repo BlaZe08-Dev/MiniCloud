@@ -24,12 +24,18 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
+| V2-3i-audit | Audit V2-3i (`idx_jobs_dispatch_waiting`, migration `000011`) | Claude Code (V2-3i) | Gemini | agent/gemini/V2-3i-audit | in progress |
 | V2-3i | Add `idx_jobs_dispatch_waiting` (migration `000011`) so the `fifo_pull` first read does not walk finished jobs | Claude Code | orchestrator review | agent/claude/V2-3i | in progress |
 | V2-3h-audit | Audit V2-3h (`idx_jobs_dispatch_no_req`, migration `000010`) | Claude Code (V2-3h) | Gemini | agent/gemini/V2-3h-audit | in progress |
 | V2-3h | Add `idx_jobs_dispatch_no_req` (migration `000010`) for the V2-3g second reads | Claude Code | orchestrator review | agent/claude/V2-3h | in progress |
 | V2-3h-measure | Measure V2-3g second-read cost with finished jobs and evaluate `idx_jobs_dispatch_no_req` (measurement only) | Gemini | orchestrator review | agent/gemini/V2-3h-measure | in progress |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
+
+### V2-3i-audit — Audit V2-3i (`idx_jobs_dispatch_waiting`, migration `000011`)
+- Builder (V2-3i): Claude Code. Auditor: Gemini. Branch: `agent/gemini/V2-3i-audit`, based on `origin/main` at `3f7cdbd`. Status: in progress.
+- Goal: audit V2-3i (re-run gates, suites, compat, rule table, and >=5 mutants; run scope, hintless planner, other-query non-regression, skewed distributions, populated migration/lock, schema 9->11 upgrade, write cost/bloat, rollback, schema-10 coordinator check, docs, and builder honesty attacks).
+- Owned files: `internal/storage/postgres/zz_audit_v23i_test.go`, `docs/agents/TASKS.md` (one row and one entry for `V2-3i-audit`), `reports/gemini/V2-3i-audit.md`.
 
 ### V2-3i — Index for the poll's first read (migration `000011`)
 - Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/V2-3i`, based on `origin/main` at `86081e6` (contains the V2-3h-audit merge, PR #112). Status: in progress.
