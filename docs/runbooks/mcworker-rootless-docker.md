@@ -361,18 +361,26 @@ func TestWrapperSmoke(t *testing.T) { // temporary smoke test (does not exist in
 EOF
 
 (cd "${SMOKE_DIR}" && go test -c -o "${SMOKE_DIR}/smoke.test" .)
+
+# Positive control: running directly as owner with MC_LEAK_MARKER=1 must FAIL and report the leak.
+rc=0
+MC_LEAK_MARKER=1 "${SMOKE_DIR}/smoke.test" -test.run=^TestWrapperSmoke$ || rc=$?
+echo "positive control exit=${rc}"
+
+# Through the wrapper: MC_LEAK_MARKER must be absent and uid must be mcworker.
 MC_LEAK_MARKER=1 sudo -u mcworker /usr/local/libexec/minicloud/mc-test-as-mcworker -test.v < "${SMOKE_DIR}/smoke.test"
 
-set +e
-sudo -u mcworker /usr/local/libexec/minicloud/mc-test-as-mcworker -test.coverprofile=/tmp/x < /dev/null
-echo "disallowed flag exit=$?"
-set -e
+# Disallowed flag must be rejected with exit 2.
+rc=0
+sudo -u mcworker /usr/local/libexec/minicloud/mc-test-as-mcworker -test.coverprofile=/tmp/x < /dev/null || rc=$?
+echo "disallowed flag exit=${rc}"
 
 rm -rf "${SMOKE_DIR}"
 ```
 
 **Expected output:**
-- `PASS` with `uid=<mcworker uid>`, `DOCKER_HOST="unix:///run/user/<mcworker uid>/docker.sock"`, `MC_LEAK_MARKER=absent`, and `docker version: Client=... Server=...`.
+- Positive control prints `FAIL` with `MC_LEAK_MARKER leaked into wrapper: "1"` and `positive control exit=1`.
+- Wrapper run prints `PASS` with `uid=<mcworker uid>`, `DOCKER_HOST="unix:///run/user/<mcworker uid>/docker.sock"`, `MC_LEAK_MARKER=absent`, and `docker version: Client=... Server=...`.
 - `disallowed flag exit=2` with `error: disallowed argument: -test.coverprofile=/tmp/x`.
 - Rootful Docker and `minicloud-postgres` are still running and untouched (`docker ps --filter name=minicloud-postgres`).
 
