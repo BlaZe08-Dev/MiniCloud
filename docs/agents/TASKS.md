@@ -35,6 +35,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1-ACCEPT | Record owner answers OD-30 to OD-35 in ADR-0024 (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-1-ACCEPT | in progress |
 | V3-1r | mcworker rootless Docker runbook and T1 test wrapper | Gemini | Claude Code (claude) | agent/gemini/V3-1r | in progress |
 | V3-1r-audit | Security audit of the mcworker wrapper, sudoers template and runbook | Gemini | Claude Code (claude) | agent/claude/V3-1r-audit | in progress |
+| V3-1a | Container payload schema, validation, joined limits, and OD-30 C guard | Gemini | Claude Code (claude) | agent/gemini/V3-1a | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
@@ -93,6 +94,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-1r-audit`, based on `origin/agent/gemini/V3-1r` at `1aabbc8`. Status: in progress.
 - Goal: review `scripts/mcworker/mc-test-as-mcworker`, `scripts/mcworker/minicloud-mcworker.sudoers`, `docs/runbooks/mcworker-rootless-docker.md` and `tests/review/mcworker_wrapper_test.go` against ADR-0024 Sections 6.1, 6.4, 8.1, 10.3, 12 and 14: caller-controlled input, signals and cleanup, validation-test controls, sudoers semantics, runbook correctness and undo. Static review plus bash/Go probes as the auditor's own account; no `sudo`, no account creation, no Docker commands.
 - Owned files: `reports/claude/V3-1r-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1a — Container payload schema, validation, joined limits, and OD-30 C guard
+- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-1a`, based on `origin/main` at `2e785ab`. Status: in progress.
+- Goal: implement `internal/executor/container` (payload schema, `Config` allowlist, strict decoding and `Validate`, `ResolveLimits` joined check with `requirements.memory_mb`), unit tests for every rule, and OD-30 C guard tests (`tests/review/container_disabled_guard_test.go`). No Docker calls, no execution, nothing registered in production.
+- Owned files: `internal/executor/container/*.go`, `tests/review/container_disabled_guard_test.go`, `docs/agents/TASKS.md` (this row and entry), `reports/gemini/V3-1a.md`.
 
 ## Done
 
