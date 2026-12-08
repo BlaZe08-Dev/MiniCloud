@@ -27,6 +27,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | REL-8 | Post-release updates for v1.4.0 (docs only) | Gemini | orchestrator review | agent/gemini/REL-8 | in progress |
 | AGENTS-1 | AGENTS.md rules for a third agent (claude2) and parallel work (docs only) | Gemini | orchestrator review | agent/gemini/AGENTS-1 | in progress |
 | RR-WAKE | round_robin runs an assignment pass when a worker slot frees | Claude Code (claude) | Gemini | agent/claude/RR-WAKE | in progress |
+| RR-WAKE-audit | Audit the round_robin wake-on-freed-slot change (RR-WAKE) | Gemini | — | agent/gemini/RR-WAKE-audit | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
@@ -42,6 +43,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/RR-WAKE`, based on `origin/main` at `5f9d133` (contains the AGENTS-1 merge). Status: in progress.
 - Goal: owner decision 2026-12-08 (fix the once-per-interval hand-out v1.4.0 documented): send the submit's non-blocking `assignKick` whenever a slot frees (committed result, accepted decline, cancel that ends a queued job, swept lease); keep every pass rule; no new setting; `fifo_pull` unchanged; amend ADR-0017; tests, mutants, before/after `make test-stress` and `mcbench s1`.
 - Owned files: `internal/coordinator/*.go`, `docs/adr/0017-assignment-round-robin.md` (dated amendment), `docs/agents/TASKS.md` (one row and entry), `reports/claude/RR-WAKE.md`.
+
+### RR-WAKE-audit — Audit the round_robin wake-on-freed-slot change (RR-WAKE)
+- Auditor: Gemini. Branch: `agent/gemini/RR-WAKE-audit`, based on `origin/main` at `a970e4c` (contains RR-WAKE merge). Status: in progress.
+- Goal: re-run RR-WAKE gates, 3x `make test-stress`, `mcbench s1`, >=6 mutants, and attacks B.1–B.8 (scope, kick sites/locks, running-cancel->sweep, pass storm/CPU/DB cost, fifo_pull, 200ms idle-poll gap, fairness, docs).
+- Owned files: `internal/coordinator/zz_audit_rrwake_test.go`, `docs/agents/TASKS.md` (one row and entry), `reports/gemini/RR-WAKE-audit.md`.
 
 ## Done
 
