@@ -260,6 +260,11 @@ func TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob(t *tes
 		}
 	}
 	waitFor(func() bool { return r.clk.Pending() >= 3 })
+	// Positive control (F-TH1-audit-1): the agent is running, so the scan must see its goroutines;
+	// otherwise the empty-scan wait below would pass without checking anything.
+	if len(newGoroutines(pre)) == 0 {
+		t.Fatal("goroutine scan found no agent goroutine while the agent runs; the stack pattern no longer matches")
+	}
 	for i := 0; i < 59; i++ {
 		r.clk.Advance(time.Second)
 		if i%5 == 4 {
