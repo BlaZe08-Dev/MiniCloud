@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed (2026-12-08; design only, not implemented).** Written by task V3-1-ADR (branch `agent/claude/V3-1-ADR`, based on `origin/main`). The owner accepts it by answering OD-30 to OD-34 (Section 15) and merging. Gemini audits it before acceptance.
+**Proposed (2026-12-08; design only, not implemented).** Written by task V3-1-ADR (branch `agent/claude/V3-1-ADR`, based on `origin/main`). The owner accepts it by answering OD-30 to OD-35 (Section 15) and merging. Gemini audits it before acceptance.
 
 Design only. This task ships no code, no migration and no setting. It changes no other ADR: every amendment to an accepted ADR or to `AGENTS.md` is **proposed here** (Section 13) and applied by the slice that implements it, after acceptance.
 
@@ -289,7 +289,7 @@ A worker that advertises `container` must have an explicit `MINICLOUD_WORKER_ID`
 3. If a container named `mc-<attempt_id>` already exists (a crashed earlier run of this worker), remove it.
 4. Create, verify, start (Section 6.3).
 5. Read stdout and stderr from the attached `docker start` process.
-6. When the process ends, `docker inspect` for `State.ExitCode`, `State.OOMKilled` and `State.Error`, then `docker rm -f`.
+6. When the process ends, `docker inspect` for `State.Status`, `State.ExitCode`, `State.OOMKilled` and `State.Error`, then `docker rm -f`. The exit code of `docker start --attach` itself mirrors the program's code [Measured: FR1 P2], so it cannot tell a program failure from a Docker failure; only the inspected state is used.
 7. Map the result (Section 7.5).
 
 ### 7.3 Output capture
@@ -316,20 +316,25 @@ Timing against the lease: the renewal loop keeps renewing while the task stops (
 
 ### 7.5 Exit mapping to failure classes
 
-[Proposed] (ADR-0015 classes; E7.)
+[Proposed] (ADR-0015 classes; E7.) The rows are checked in this order; the first match wins.
 
 | Outcome | Detected by | Exit code reported | Class |
 |---|---|---|---|
-| Program exits 0 | `State.ExitCode == 0` | 0 | success |
-| Program exits non-zero | `State.ExitCode` | the program's code (1..255) | UNKNOWN (retryable, as any task failure today) |
-| Memory limit hit | `State.OOMKilled` | 137 | OD-34 (recommendation: PERMANENT) |
 | Timeout | job context deadline | 1 (as today) | TRANSIENT (as today, `ErrTaskTimeout`) |
 | Cancelled | renewal `cancel_requested` | as today | cancel wins (ADR-0016) |
 | Lease lost | renewal loop | nothing reported | `LEASE_EXPIRED` by the sweeper (as today) |
-| Command not in image, not executable | `docker start` fails, `State.Error` names the executable | 127 or 126 | PERMANENT |
+| Memory limit hit | `State.OOMKilled` true, **whatever `State.ExitCode` says**: an OOM-killed child under a surviving PID 1 leaves exit code 0 [Measured: FR1 P3], a killed PID 1 leaves 137 [Measured: FR1 P11] | 137 | OD-34 (recommendation: PERMANENT) |
+| Daemon fails during the run | `State.Status` not `exited`, or `State.Error` not empty (the shape of a start that never ran the program, [Measured: FR1 P2] without `--init`) | 1 | UNKNOWN |
+| Program exits 0 | `State.ExitCode == 0` | 0 | success |
+| Command not in image, or not executable | `State.ExitCode` 127 or 126 **and** the stderr tail contains the docker-init line `[FATAL tini (<pid>)] exec <command[0]> failed:`. With `--init`, `docker start` succeeds, `State.Error` is empty and only this line names the cause [Measured: FR1 P2] | 127 or 126 | PERMANENT |
+| Any other exit 126 or 127 | for example `["sh","-c","missing"]` (`sh: missing: not found`, 127) or a program's own `exit 126` [Measured: FR1 P2] | the program's code | OD-35 (recommendation: UNKNOWN, as the next row) |
+| Program exits non-zero | `State.ExitCode` | the program's code (1..255) | UNKNOWN (retryable, as any task failure today) |
 | Invalid payload, image not allowed | `Validate` | 1 | PERMANENT (as today) |
 | Image missing, daemon unreachable before start, verification mismatch | Sections 6.3, 8.2 | none: declined | not a failure (decline) |
-| Daemon fails during the run | `docker start` CLI error, no exit state | 1 | UNKNOWN |
+
+A job can print a fake docker-init line itself; that only makes its own failure PERMANENT, which harms nobody else.
+
+The earlier draft of this table said a missing command makes `docker start` fail with `State.Error` set. That is true only without `--init` [Measured: FR1 P2]; Section 6.1 always uses `--init`, so the audit (F-V3-1-ADR-audit-3) was right.
 
 ### 7.6 Orphan reaper
 
@@ -452,7 +457,7 @@ V3-1a can merge alone (it only validates). V3-1b must not be enabled in a releas
 | ID | Target | Change |
 |---|---|---|
 | AM-1 | ADR-0023 Section 7.5 and `docs/protocol.md` | add decline reason `container_unavailable` (worker-scoped cool-down) |
-| AM-2 | ADR-0015 | the Section 7.5 mapping, including the OD-34 answer |
+| AM-2 | ADR-0015 | the Section 7.5 mapping, including the OD-34 and OD-35 answers |
 | AM-3 | `AGENTS.md` section 5 | `make test-docker` is heavy; correct the snap line (Section 1.2) |
 | AM-4 | `docs/security/field-limits.md` | the Section 4.2 caps |
 | AM-5 | `docs/configuration.md` | the new coordinator and worker settings, with defaults off |
@@ -510,6 +515,16 @@ Recommendation: **A**. "Network default-deny where practical" is fully met; B or
 
 - **A. PERMANENT.** Consequence: the same job with the same memory limit would very likely be killed again, so no retries are wasted; the client resubmits with more `memory_mb`. A rare non-deterministic OOM is not retried.
 - **B. UNKNOWN (retryable, the default for task failures).** Consequence: consistent with other failures; typically burns all `max_attempts` on a job that cannot fit.
+
+Recommendation: **A**.
+
+### OD-35: Which exits 126 and 127 are PERMANENT
+
+Exit 126 and 127 mean "not executable" and "not found" by shell convention, but with `--init` they arrive the same way whether docker-init could not start the command, a shell inside the job could not find a program, or the program chose that code [Measured: FR1 P2].
+
+- **A. Only a docker-init exec failure.** Exit 126 or 127 with the docker-init `exec ... failed` line in stderr is PERMANENT; every other 126 or 127 is UNKNOWN like any non-zero exit. Consequence: a wrong `command[0]` fails once; a script that fails with 127 because of something transient is still retried; the worker reads the stderr tail it already keeps (Section 7.3).
+- **B. Every exit 126 or 127.** Consequence: simplest rule; a job whose program uses 126 or 127 for its own reasons is never retried.
+- **C. None.** All non-zero exits are UNKNOWN. Consequence: consistent with in-process tasks; a typo in `command[0]` burns every `max_attempts`.
 
 Recommendation: **A**.
 
