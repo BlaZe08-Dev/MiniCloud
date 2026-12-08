@@ -24,10 +24,16 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
+| REL-7-audit | Audit the v1.4.0 release preparation before the owner tags | Gemini | orchestrator review | agent/gemini/REL-7-audit | in progress |
 | REL-7 | Prepare release v1.4.0 (the owner tags and publishes) | Claude Code | orchestrator review | agent/claude/REL-7 | in progress |
 | DOC-SYNC-18 | Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-18 | in progress |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
+
+### REL-7-audit — Audit the v1.4.0 release preparation before the owner tags
+- Builder: Gemini (auditor of REL-7). Reviewer: orchestrator review. Branch: `agent/gemini/REL-7-audit`, based on `origin/agent/claude/REL-7` at `b4b72b4`. Status: in progress.
+- Goal: independent audit of REL-7 (`agent/claude/REL-7`) covering scope, `docs/release/v1.4.0-notes.md` against the repo and cited reports, live spot checks (built v1.4.0 vs published v1.3.0), `CHANGELOG.md` `[1.4.0]` vs merges since v1.3.0, `docs/release/RELEASE_CHECKLIST.md` Step 1 chained command, reproducible dry run of Steps 3 and 4, ADR-0004 amendment, status docs, and all required gates (`make gate`, `make test-db`, `make test-security`, `make test-compat COMPAT_TAG=v1.3.0`, `make test-stress`; no `make test-outage`, no tag/push tag).
+- Owned files: `docs/agents/TASKS.md` (one row and entry), `reports/gemini/REL-7-audit.md`.
 
 ### REL-7 — Prepare release v1.4.0 (the owner tags and publishes)
 - Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/REL-7`, based on `origin/main` at `ee44780` (contains the FLAKY-5-audit merge, PR #120). Status: in progress.
