@@ -29,6 +29,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | WORKER-REPOLL | The worker polls again quickly right after a commit | Claude Code (claude) | Gemini | agent/claude/WORKER-REPOLL | in progress |
 | WORKER-REPOLL-audit | Audit WORKER-REPOLL quick re-polls | — | Gemini | agent/gemini/WORKER-REPOLL-audit | in progress |
 | V3-1-ADR | Design the Docker executor, ADR-0024 (design only) | Claude Code (claude) | Gemini | agent/claude/V3-1-ADR | in progress |
+| V3-1-ADR-audit | Audit ADR-0024 Docker executor design | — | Gemini | agent/gemini/V3-1-ADR-audit | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
@@ -54,6 +55,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1-ADR`, based on `origin/main`. Status: in progress.
 - Goal: write `docs/adr/0024-docker-executor.md` (Status Proposed) for roadmap V3-1: scope and trust, the `container` task type, image policy, Docker access, isolation settings, lifecycle, fail closed, resource interplay, testing plan, slices V3-1a to V3-1e, and owner questions OD-30 to OD-34. No code, no migration, no setting; the Docker installation is not changed.
 - Owned files: `docs/adr/0024-docker-executor.md` (new), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-ADR.md`.
+
+### V3-1-ADR-audit — Audit ADR-0024 Docker executor design
+- Auditor: Gemini. Branch: `agent/gemini/V3-1-ADR-audit`, based on `origin/agent/claude/V3-1-ADR` (`7146fd5`). Status: in progress.
+- Goal: audit `docs/adr/0024-docker-executor.md` and `reports/claude/V3-1-ADR.md` (design review only, no ADR edits, read-only Docker commands only): verify E1–E10 facts against `origin/main`, machine facts against host, orchestrator review points (reaper race, smallest memory / `tmpfs_mb` default, Docker behaviour claims), and design gaps.
+- Owned files: `reports/gemini/V3-1-ADR-audit.md` (new), `docs/agents/TASKS.md` (this row and entry).
 
 ## Done
 
