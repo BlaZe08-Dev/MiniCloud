@@ -162,13 +162,13 @@ Run these checks **as `mcworker`** (safe to re-run; rootful Docker and `miniclou
 
 ```bash
 MC_UID=$(id -u)
-DOCKER_HOST="unix:///run/user/${MC_UID}/docker.sock" docker info --format 'SecurityOptions={{.SecurityOptions}} CgroupVersion={{.CgroupVersion}}'
+DOCKER_HOST="unix:///run/user/${MC_UID}/docker.sock" docker info --format 'SecurityOptions={{.SecurityOptions}} CgroupVersion={{.CgroupVersion}} CgroupDriver={{.CgroupDriver}}'
 ls -ld "/run/user/${MC_UID}" "/run/user/${MC_UID}/docker.sock"
 cat "/sys/fs/cgroup/user.slice/user-${MC_UID}.slice/user@${MC_UID}.service/cgroup.controllers"
 ```
 
 **Expected output:**
-- `SecurityOptions` includes `rootless` and `seccomp`; `CgroupVersion=2`.
+- `SecurityOptions` includes `rootless` and `seccomp`; `CgroupVersion=2`; `CgroupDriver=systemd`.
 - `/run/user/<uid>` is `drwx------` (`0700`) owned by `mcworker`; `/run/user/<uid>/docker.sock` is `srw-rw----` (or `srw-------`) owned by `mcworker`.
 - `cgroup.controllers` includes **`cpu`**, **`memory`**, and **`pids`**.
 
@@ -206,12 +206,15 @@ DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock" docker images --digests
 
 ---
 
-## Step 7: Smoke container as `mcworker` with the full ADR-0024 Section 6.1 flag set
+## Step 7: Smoke container as `mcworker` with the full ADR-0024 Section 6.1/6.3 create-inspect-start flow
 
-Run one container **as `mcworker`** with every isolation flag from ADR-0024 Section 6.1 plus `--entrypoint ""`, the managed/test labels, and `--rm` (safe to re-run; rootful Docker and `minicloud-postgres` untouched):
+Create one container **as `mcworker`** with every isolation flag from ADR-0024 Section 6.1 plus `--entrypoint ""` and the managed/test labels, inspect every ADR-0024 Section 6.3 isolation field before starting it, then start, remove, and verify no container remains (safe to re-run; rootful Docker and `minicloud-postgres` untouched):
 
 ```bash
-DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock" docker run --rm \
+export DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock"
+
+docker rm -f mc-smoke-v3-1r 2>/dev/null || true
+docker create \
   --name mc-smoke-v3-1r \
   --label io.minicloud.managed=1 \
   --label io.minicloud.test_run=v3-1r \
@@ -238,16 +241,36 @@ DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock" docker run --rm \
   busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec \
   id
 
-DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock" docker ps -a --filter label=io.minicloud.test_run=v3-1r
+docker inspect --format 'NetworkMode={{.HostConfig.NetworkMode}} ReadonlyRootfs={{.HostConfig.ReadonlyRootfs}} Privileged={{.HostConfig.Privileged}}
+CapDrop={{.HostConfig.CapDrop}} CapAdd={{.HostConfig.CapAdd}} SecurityOpt={{.HostConfig.SecurityOpt}}
+Memory={{.HostConfig.Memory}} MemorySwap={{.HostConfig.MemorySwap}} NanoCpus={{.HostConfig.NanoCpus}} PidsLimit={{.HostConfig.PidsLimit}}
+Ulimits={{.HostConfig.Ulimits}} Tmpfs={{.HostConfig.Tmpfs}}
+Binds={{.HostConfig.Binds}} HostMounts={{.HostConfig.Mounts}} VolumesFrom={{.HostConfig.VolumesFrom}} Mounts={{.Mounts}} Devices={{.HostConfig.Devices}}
+IpcMode={{.HostConfig.IpcMode}} PidMode={{.HostConfig.PidMode}} UTSMode={{.HostConfig.UTSMode}} UsernsMode={{.HostConfig.UsernsMode}} CgroupnsMode={{.HostConfig.CgroupnsMode}}
+Init={{.HostConfig.Init}} RestartPolicy={{.HostConfig.RestartPolicy.Name}} LogType={{.HostConfig.LogConfig.Type}}
+User={{.Config.User}} WorkingDir={{.Config.WorkingDir}} Entrypoint={{.Config.Entrypoint}} Cmd={{.Config.Cmd}}' mc-smoke-v3-1r
+
+docker start -a mc-smoke-v3-1r
+docker rm mc-smoke-v3-1r
+docker ps -a --filter label=io.minicloud.test_run=v3-1r
 ```
 
 Exit the `mcworker` session after this step (`exit`).
 
 **Expected output:**
-- `id` prints `uid=65534(nobody) gid=65534(nobody) groups=65534(nobody)`.
+- `docker inspect` shows:
+  - `NetworkMode=none`, `ReadonlyRootfs=true`, `Privileged=false`
+  - `CapDrop=[ALL]`, `CapAdd=[]`, `SecurityOpt=[no-new-privileges]`
+  - `Memory=33554432`, `MemorySwap=33554432`, `NanoCpus=500000000`, `PidsLimit=64`
+  - `Ulimits` has `core=0:0` and `nofile=1024:1024`; `Tmpfs` has `/work` (`rw,nosuid,nodev,size=16m,mode=1777`) and `/tmp` (`rw,nosuid,nodev,size=8m`)
+  - `Binds`, `HostMounts`, `VolumesFrom`, `Mounts`, `Devices` are all `[]`
+  - `IpcMode=private`, `PidMode=`, `UTSMode=`, `UsernsMode=`, `CgroupnsMode=private`
+  - `Init=true`, `RestartPolicy=no`, `LogType=none`
+  - `User=65534:65534`, `WorkingDir=/work`, `Entrypoint=[]`, `Cmd=[id]`
+- `docker start -a` prints `uid=65534(nobody) gid=65534(nobody) groups=65534(nobody)`.
 - `docker ps -a --filter label=io.minicloud.test_run=v3-1r` prints only the header line (no leftover container).
 
-> **Paste back:** the output of both commands.
+> **Paste back:** the output of `docker inspect`, `docker start -a`, and `docker ps -a`.
 
 ---
 
