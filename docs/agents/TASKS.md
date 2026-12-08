@@ -28,6 +28,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | DOC-SYNC-19 | Record RR-WAKE and TEST-HYGIENE-1, back to one Claude (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-19 | in progress |
 | WORKER-REPOLL | The worker polls again quickly right after a commit | Claude Code (claude) | Gemini | agent/claude/WORKER-REPOLL | in progress |
 | TEST-HYGIENE-2 | Close TEST-HYGIENE-1 audit follow-ups F-TH1-audit-1 and F-TH1-audit-3 (test only) | Claude Code (claude) | orchestrator choice | agent/claude/TEST-HYGIENE-2 | in progress |
+| TEST-HYGIENE-2-audit | Light audit of TEST-HYGIENE-2 (test only) | Claude Code (claude) | Gemini | agent/gemini/TEST-HYGIENE-2-audit | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
@@ -49,6 +50,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: F-TH1-audit-1 (`reports/claude/TEST-HYGIENE-1-audit.md`): a positive control for the goroutine scan in `TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob`, and a source check in `tests/review/` that keeps worker timers on the agent clock; F-TH1-audit-3: integration tests that start `coordinator` or `worker` binaries start them with `Pdeathsig` through `tests/internal/sectest`.
 - Owned files: `tests/integration/*.go` (process start code and the lease test), `tests/review/worker_clock_source_test.go`, `tests/internal/sectest/proc.go`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/TEST-HYGIENE-2.md`.
 - Out of scope: production code; non-test files in `internal/worker/` (audited in parallel).
+
+### TEST-HYGIENE-2-audit — Light audit of TEST-HYGIENE-2 (test only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/TEST-HYGIENE-2-audit`, based on `origin/agent/claude/TEST-HYGIENE-2` (`6ef6d69`). Status: in progress.
+- Goal: light audit of `TEST-HYGIENE-2` (scope, `sectest.StartCmd` and all 21 call sites, by-hand `kill -9` child cleanup proof, mutation proofs and alias check for `worker_clock_source_test.go` and lease-test positive control, `-race -count=50` on changed non-outage tests, `make gate`, `make test-db`; `make test-outage` not run).
+- Owned files: `docs/agents/TASKS.md` (this row and entry), `reports/gemini/TEST-HYGIENE-2-audit.md`.
 
 ## Done
 
