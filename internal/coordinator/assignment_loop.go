@@ -16,7 +16,7 @@ import (
 const StaleHeartbeatLogEvery = time.Minute
 
 // AssignmentLoop runs the assignment pass of ADR-0017 Section 2.1 beside the lease sweeper: on a
-// timer (MINICLOUD_ASSIGNMENT_INTERVAL), immediately after a submit, and again after a pass that
+// timer (MINICLOUD_ASSIGNMENT_INTERVAL), immediately after a submit or a freed slot, and again after a pass that
 // made progress on a full batch (the repeat rule). It is driven by a single goroutine; it is not
 // safe for concurrent use.
 //
@@ -43,7 +43,7 @@ func (s *Service) StartAssignmentLoop(ctx context.Context) {
 	s.NewAssignmentLoop().Run(ctx)
 }
 
-// Run runs a round immediately and then on every timer tick and every submit trigger, until ctx is
+// Run runs a round immediately and then on every timer tick and every kick (kickAssignment), until ctx is
 // cancelled. A failed pass is logged; it never stops the loop.
 func (l *AssignmentLoop) Run(ctx context.Context) {
 	l.svc.mu.Lock()
@@ -154,6 +154,18 @@ func (l *AssignmentLoop) checkStaleHeartbeat(ctx context.Context) {
 	slog.Error("assignment pass heartbeat is stale: no assignment pass has completed within the threshold; "+
 		"remedy: set MINICLOUD_DISPATCH_POLICY=fifo_pull and restart the coordinator",
 		"threshold", threshold)
+}
+
+// kickAssignment asks the assignment loop for a pass: after a submit and whenever a worker slot
+// frees (a committed result, an accepted decline, a cancel that drops a reservation, a swept
+// lease; RR-WAKE). It never blocks and takes no lock; a pending kick absorbs this one. Without a
+// running loop (fifo_pull) the signal stays in the buffer and nothing reads it. Callers send it
+// only after the repository call that freed the slot has returned.
+func (s *Service) kickAssignment() {
+	select {
+	case s.assignKick <- struct{}{}:
+	default:
+	}
 }
 
 // sleepContext waits d or until ctx is cancelled.

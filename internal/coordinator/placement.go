@@ -105,6 +105,7 @@ func (s *Service) DeclineAttempt(ctx context.Context, jobID, attemptID, leaseTok
 		}
 		return nil, err
 	}
+	s.kickAssignment() // the declined attempt's slot is free (RR-WAKE)
 	slog.Info("attempt declined", "job_id", job.ID, "attempt_id", attemptID, "worker_id", workerID, "decline_reason", string(reason), "job_state", job.State)
 	return job, nil
 }

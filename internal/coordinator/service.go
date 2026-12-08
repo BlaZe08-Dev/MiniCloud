@@ -109,9 +109,9 @@ type Service struct {
 	pendingCap   time.Duration
 	pendingSince time.Time
 
-	// assignKick is the submit trigger of the assignment loop: SubmitJob sends without blocking,
-	// and the buffer of one coalesces a burst of submits into one extra pass (ADR-0017
-	// Section 2.1).
+	// assignKick wakes the assignment loop (kickAssignment): a submit, or a freed worker slot
+	// (RR-WAKE). Sends never block, and the buffer of one coalesces a burst into one extra pass
+	// (ADR-0017 Section 2.1).
 	assignKick chan struct{}
 
 	// Node settings (nodes.go). Set by SetNodeSettings; read without s.mu (set at startup).
@@ -317,12 +317,7 @@ func (s *Service) SubmitJobWithRequirements(ctx context.Context, taskType string
 		return nil, err
 	}
 
-	// Submit trigger of the assignment loop (ADR-0017 Section 2.1). It never blocks; without a
-	// running loop (fifo_pull) the signal stays in the buffer and nothing reads it.
-	select {
-	case s.assignKick <- struct{}{}:
-	default:
-	}
+	s.kickAssignment() // submit trigger (ADR-0017 Section 2.1)
 
 	slog.Info("job submitted and queued",
 		"job_id", job.ID,
@@ -356,6 +351,12 @@ func (s *Service) CancelJob(ctx context.Context, id string) (*domain.Job, error)
 	job, err := s.repo.CancelJob(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+
+	// A QUEUED or RETRYING job cancelled at once drops its reservation, a slot for the pass. A RUNNING
+	// job only becomes CANCEL_REQUESTED: its slot frees on the worker's commit or the sweep.
+	if job.State == domain.StateCancelled {
+		s.kickAssignment()
 	}
 
 	slog.Info("job cancellation requested",
@@ -561,6 +562,8 @@ func (s *Service) CommitResult(ctx context.Context, jobID, attemptID, leaseToken
 		}
 		return nil, err
 	}
+
+	s.kickAssignment() // the attempt's slot is free (RR-WAKE)
 
 	slog.Info("job result committed",
 		"job_id", job.ID,
