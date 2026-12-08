@@ -1,4 +1,4 @@
-.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-compat bench bench-db
+.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-stress test-compat bench bench-db
 
 BIN_DIR := bin
 
@@ -149,6 +149,17 @@ test-security: go-version
 		exit 1; \
 	fi; \
 	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -v -race -count=1 -p 1 -timeout 20m -run '$(SECURITY_TESTS)' $(SECURITY_PACKAGES)
+
+# GATE-3 release-gate stress tests (docs/security/test-plan.md section 2.2): tests/stress/ behind the
+# stress build tag, so gate, test-db and test-security never compile them. They build the coordinator
+# and worker binaries from this tree (sectest.Binaries), start them on 127.0.0.1 against the own test
+# database (RESOLVE_DB_URL, the GATE-1 rule), and run about 4 minutes. Not part of any default target.
+# -timeout 90m stays above 6 subtests x the 10-minute drain bound: a go test timeout panic skips
+# t.Cleanup and leaves the coordinator and workers running (GATE-3 mutant M3).
+test-stress: go-version
+	@set -e; \
+	URL=$$($(RESOLVE_DB_URL)); \
+	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -tags stress -count=1 -timeout 90m -v ./tests/stress/
 
 # Rollback compatibility (ADR-0023 Sections 9.2 and 15.1, V2-3b decision D1): the coordinator of
 # COMPAT_TAG (default: the latest release) must start and run one submit-claim-commit on this tree's
