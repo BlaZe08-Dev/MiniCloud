@@ -26,6 +26,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|---|---|---|
 | REL-8 | Post-release updates for v1.4.0 (docs only) | Gemini | orchestrator review | agent/gemini/REL-8 | in progress |
 | AGENTS-1 | AGENTS.md rules for a third agent (claude2) and parallel work (docs only) | Gemini | orchestrator review | agent/gemini/AGENTS-1 | in progress |
+| TEST-HYGIENE-1 | No leftover test processes (Pdeathsig), fewer timing-sensitive tests (FLAKY-6) (test only) | Claude Code (claude2) | orchestrator choice | agent/claude2/TEST-HYGIENE-1 | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
@@ -36,6 +37,12 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/AGENTS-1`, based on `origin/main` at `3a8b91b`. Status: in progress.
 - Goal: add `claude2` (`~/MiniCloud-claude2`, `minicloud_claude2_test`, `agent/claude2/<id>`, `reports/claude2/`), the heavy-run `flock ~/.minicloud-heavy.lock` rule, and the parallel `docs/agents/TASKS.md` append/conflict rule to `AGENTS.md` (sections 5, 7, 9); check `CLAUDE.md` (no change needed); add `AGENTS-1` row/entry and replace the stale `FLAKY-4` queued line in `docs/agents/TASKS.md`.
 - Owned files: `AGENTS.md`, `docs/agents/TASKS.md`, `reports/gemini/AGENTS-1.md`.
+
+### TEST-HYGIENE-1 — No leftover test processes, fewer timing-sensitive tests (test only)
+- Builder: Claude Code (`claude2`). Auditor: orchestrator choice. Branch: `agent/claude2/TEST-HYGIENE-1`, based on `origin/main` at `5f9d133`. Status: in progress.
+- Goal: (1) processes started by `tests/internal/sectest` `StartProc` die with the test process (`Pdeathsig`, GATE-3 open question 1), with a SIGKILL proof; (2) FLAKY-6: replace the sleeps and unsynchronised fake-clock steps listed in `reports/gemini/FLAKY-5-investigate.md` section 4 (Attack3, 4, 6, 7 in `internal/worker/zz_audit_v23d2b_test.go`; `TestWorkerLeaseE2E_WorkerWhoseRenewalsStopIsDeclaredLostAndAborts`) and fix `F-FLAKY-5-audit-1`, keeping what each test proves.
+- Owned files: `tests/internal/sectest/**`, `internal/worker/zz_audit_v23d2b_test.go`, `internal/worker/resource_check_fix2_test.go` (only if needed), `tests/integration/worker_lease_e2e_test.go`, `docs/agents/TASKS.md` (this row and entry), `reports/claude2/TEST-HYGIENE-1.md`.
+- Out of scope: production code; `internal/coordinator/*.go` (owned in parallel by `claude`).
 
 ## Done
 
