@@ -12,7 +12,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | Resource | Held by | Notes |
 |---|---|---|
-| Next migration number | none | `000009_resource_placement.sql` merged with V2-3b (merge commit `2e5c21e`); next migration number is `000010` (`000008_node_telemetry_interval.sql` merged with NODE-HARDEN, merge commit `35a1439`) |
+| Next migration number | none | `000011_dispatch_waiting_index.sql` merged with V2-3i (PR #113, merge commit `3f7cdbd`) and `000010_dispatch_no_req_index.sql` merged with V2-3h (PR #111, merge commit `f551393`); next migration number is `000012` (`000009_resource_placement.sql` merged with V2-3b, merge commit `2e5c21e`) |
 | `go.mod` / `go.sum` | none | Released by GO-127 (merge commit 0510405): `go 1.27.4`, no `toolchain` line |
 | `internal/domain` | none | Released by V2-3d2a (merge commit `a9802eb`) |
 | `internal/storage` | none | Released by V2-3d2a (merge commit `a9802eb`) |
@@ -24,40 +24,14 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| V2-3i-audit | Audit V2-3i (`idx_jobs_dispatch_waiting`, migration `000011`) | Claude Code (V2-3i) | Gemini | agent/gemini/V2-3i-audit | in progress |
-| V2-3i | Add `idx_jobs_dispatch_waiting` (migration `000011`) so the `fifo_pull` first read does not walk finished jobs | Claude Code | orchestrator review | agent/claude/V2-3i | in progress |
-| V2-3h-audit | Audit V2-3h (`idx_jobs_dispatch_no_req`, migration `000010`) | Claude Code (V2-3h) | Gemini | agent/gemini/V2-3h-audit | in progress |
-| V2-3h | Add `idx_jobs_dispatch_no_req` (migration `000010`) for the V2-3g second reads | Claude Code | orchestrator review | agent/claude/V2-3h | in progress |
-| V2-3h-measure | Measure V2-3g second-read cost with finished jobs and evaluate `idx_jobs_dispatch_no_req` (measurement only) | Gemini | orchestrator review | agent/gemini/V2-3h-measure | in progress |
+| DOC-SYNC-18 | Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-18 | in progress |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
 
-### V2-3i-audit — Audit V2-3i (`idx_jobs_dispatch_waiting`, migration `000011`)
-- Builder (V2-3i): Claude Code. Auditor: Gemini. Branch: `agent/gemini/V2-3i-audit`, based on `origin/main` at `3f7cdbd`. Status: in progress.
-- Goal: audit V2-3i (re-run gates, suites, compat, rule table, and >=5 mutants; run scope, hintless planner, other-query non-regression, skewed distributions, populated migration/lock, schema 9->11 upgrade, write cost/bloat, rollback, schema-10 coordinator check, docs, and builder honesty attacks).
-- Owned files: `internal/storage/postgres/zz_audit_v23i_test.go`, `docs/agents/TASKS.md` (one row and one entry for `V2-3i-audit`), `reports/gemini/V2-3i-audit.md`.
-
-### V2-3i — Index for the poll's first read (migration `000011`)
-- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/V2-3i`, based on `origin/main` at `86081e6` (contains the V2-3h-audit merge, PR #112). Status: in progress.
-- Goal: make `claimScanReadSQL` (the poll's first read) independent of finished-job history (decision: owner, 2026-12-08; problem: V2-3h-audit attack 4). Measure first; candidate A, `idx_jobs_dispatch_waiting ON jobs (created_at ASC, id ASC) WHERE state IN ('QUEUED','RETRYING')`, met the orchestrator rule (median at 1,000,000 finished no more than twice the median at 0 finished, at every Q), so it ships alone as forward-only migration `000011`. No query or logic change.
-- Owned files: `internal/storage/postgres/migrations/000011_dispatch_waiting_index.sql`, `internal/storage/postgres/migration_000011_test.go`, `docs/schema.md` (section 10 last line, new section 11), `docs/agents/TASKS.md` (one row and one entry for `V2-3i`), `reports/claude/V2-3i.md`.
-- Out of scope: `passCandidateSQL`, the V2-3g second reads, `idx_jobs_dispatch_no_req` (kept), ADR-0023, `docs/PROJECT_STATE.md`, `docs/roadmap.md`.
-
-### V2-3h-audit — Audit V2-3h (`idx_jobs_dispatch_no_req`, migration `000010`)
-- Builder (V2-3h): Claude Code. Auditor: Gemini. Branch: `agent/gemini/V2-3h-audit`, based on `origin/main` at `f551393`. Status: in progress.
-- Goal: audit V2-3h (re-run gates, compatibility, Shape B reproduction, and >=5 mutants; run migration lock/concurrency, re-run safety, hintless planner sweep, non-regression, full-lifecycle write cost, index bloat, rollback, schema-9 coordinator check, index definition, docs, and Shape C honesty attacks).
-- Owned files: `internal/storage/postgres/zz_audit_v23h_test.go`, `docs/agents/TASKS.md` (one row and one entry for `V2-3h-audit`), `reports/gemini/V2-3h-audit.md`.
-
-### V2-3h — Partial index for the V2-3g second reads (migration `000010`)
-- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/V2-3h`, based on `origin/main` at `19a01e6` (contains the V2-3h-measure merge, PR #110). Status: in progress.
-- Goal: add one partial index, `idx_jobs_dispatch_no_req ON jobs (created_at ASC, id ASC) WHERE state IN ('QUEUED','RETRYING') AND req_memory_mb IS NULL AND req_os IS NULL AND req_arch IS NULL`, in a new forward-only migration `000010` (decision: orchestrator, from `reports/gemini/V2-3h-measure.md`). No query, setting or first-read change; V2-3g logic unchanged. Migration number: `000010`.
-- Owned files: `internal/storage/postgres/migrations/000010_dispatch_no_req_index.sql`, `internal/storage/postgres/migration_000010_test.go`, `docs/schema.md` (section 9 last line, new section 10), `docs/agents/TASKS.md` (one row and one entry for `V2-3h`), `reports/claude/V2-3h.md`.
-- Out of scope: the first reads (`passCandidateSQL`, `claimScanReadSQL`), ADR-0023, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, the benchmarks README, `CHANGELOG.md`.
-
-### V2-3h-measure — Measure V2-3g second-read cost with finished jobs and evaluate `idx_jobs_dispatch_no_req` (measurement only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V2-3h-measure`, based on `origin/main` at `05310d7`. Status: in progress.
-- Goal: measure `passCandidateSQL`, `claimScanReadSQL`, `passBackfillSQL`, `claimScanBackfillSQL`, empty-handed `DispatchNextJob` (`fifo_pull`) and `AssignQueuedJobs` across Shapes A–D with existing indexes and Shapes B–C plus 100,000-row write cost with proposed `idx_jobs_dispatch_no_req` on `minicloud_gemini_test` only; recommend whether the index is needed.
-- Owned files: `docs/agents/TASKS.md` (one row and one entry for `V2-3h-measure`), `reports/gemini/V2-3h-measure.md`.
+### DOC-SYNC-18 — Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-18`, based on `origin/main` at `47a48d7`. Status: in progress.
+- Goal: record PRs #110–#114 (`V2-3h-measure`, `V2-3h`, `V2-3h-audit`, `V2-3i`, `V2-3i-audit`), migrations `000010` and `000011` (schema version 11), and the 2026-12-06 (V2 released without Redis; V2-4 separate after release) and 2026-12-08 (`fifo_pull` first read fixed before V2 release) owner decisions in `docs/adr/0023-resource-aware-placement.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `docs/post-v1/OPEN_DECISIONS.md`, and `docs/security/test-plan.md` (Redis rows of section 2.1).
+- Owned files: `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/agents/TASKS.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/security/test-plan.md`, `reports/gemini/DOC-SYNC-18.md`.
 
 ### REL-6 — Record the v1.3.0 release (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
@@ -73,6 +47,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Merged in |
 |---|---|---|
+| V2-3i-audit | Audit V2-3i (`idx_jobs_dispatch_waiting`, migration `000011`) | PR #114, merge commit 47a48d7 (APPROVE, no findings); auditor: Gemini |
+| V2-3i | Add `idx_jobs_dispatch_waiting` (migration `000011`) so the `fifo_pull` first read does not walk finished jobs | PR #113, merge commit 3f7cdbd, audit PR #114, merge commit 47a48d7 (APPROVE, no findings); builder: Claude Code; auditor: Gemini |
+| V2-3h-audit | Audit V2-3h (`idx_jobs_dispatch_no_req`, migration `000010`) | PR #112, merge commit 86081e6 (APPROVE WITH FINDINGS); auditor: Gemini |
+| V2-3h | Add `idx_jobs_dispatch_no_req` (migration `000010`) for the V2-3g second reads | PR #111, merge commit f551393, audit PR #112, merge commit 86081e6 (APPROVE WITH FINDINGS); builder: Claude Code; auditor: Gemini |
+| V2-3h-measure | Measure V2-3g second-read cost with finished jobs and evaluate `idx_jobs_dispatch_no_req` (measurement only) | PR #110, merge commit 19a01e6; builder: Gemini; auditor: orchestrator review |
 | V2-3g-audit | Audit V2-3g backfill read with PostgreSQL/in-memory parity, concurrency, deep-backlog EXPLAIN, and mutation proofs | PR #108, merge commit 62ef868 (APPROVE WITH FINDINGS); auditor: Gemini |
 | V2-3g | Fix the head-of-line stall: one backfill read for jobs with no requirements behind a full blocked window | PR #107, merge commit 133fcc4; builder: Claude Code; auditor: Gemini |
 | BENCH-FIX-2-audit | Audit BENCH-FIX-2 with real binaries, race tests, and mutation proofs | PR #106, merge commit 921af73 (APPROVE); auditor: Gemini |
@@ -184,7 +163,34 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line). V2-3d2a moved here by DOC-SYNC-14 (text unchanged, except the status line). BENCH-FIX-2, BENCH-FIX-2-audit, V2-3g, and V2-3g-audit moved here by DOC-SYNC-17 (text unchanged, except the status lines).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line). V2-3d2a moved here by DOC-SYNC-14 (text unchanged, except the status line). BENCH-FIX-2, BENCH-FIX-2-audit, V2-3g, and V2-3g-audit moved here by DOC-SYNC-17 (text unchanged, except the status lines). V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, and V2-3i-audit moved here by DOC-SYNC-18 (text unchanged, except the status lines).
+
+### V2-3i-audit — Audit V2-3i (`idx_jobs_dispatch_waiting`, migration `000011`)
+- Builder (V2-3i): Claude Code. Auditor: Gemini. Branch: `agent/gemini/V2-3i-audit`, based on `origin/main` at `3f7cdbd`. Status: done: PR #114, merge commit 47a48d7 (APPROVE, no findings).
+- Goal: audit V2-3i (re-run gates, suites, compat, rule table, and >=5 mutants; run scope, hintless planner, other-query non-regression, skewed distributions, populated migration/lock, schema 9->11 upgrade, write cost/bloat, rollback, schema-10 coordinator check, docs, and builder honesty attacks).
+- Owned files: `internal/storage/postgres/zz_audit_v23i_test.go`, `docs/agents/TASKS.md` (one row and one entry for `V2-3i-audit`), `reports/gemini/V2-3i-audit.md`.
+
+### V2-3i — Index for the poll's first read (migration `000011`)
+- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/V2-3i`, based on `origin/main` at `86081e6` (contains the V2-3h-audit merge, PR #112). Status: done: PR #113, merge commit 3f7cdbd, audit PR #114, merge commit 47a48d7 (APPROVE, no findings).
+- Goal: make `claimScanReadSQL` (the poll's first read) independent of finished-job history (decision: owner, 2026-12-08; problem: V2-3h-audit attack 4). Measure first; candidate A, `idx_jobs_dispatch_waiting ON jobs (created_at ASC, id ASC) WHERE state IN ('QUEUED','RETRYING')`, met the orchestrator rule (median at 1,000,000 finished no more than twice the median at 0 finished, at every Q), so it ships alone as forward-only migration `000011`. No query or logic change.
+- Owned files: `internal/storage/postgres/migrations/000011_dispatch_waiting_index.sql`, `internal/storage/postgres/migration_000011_test.go`, `docs/schema.md` (section 10 last line, new section 11), `docs/agents/TASKS.md` (one row and one entry for `V2-3i`), `reports/claude/V2-3i.md`.
+- Out of scope: `passCandidateSQL`, the V2-3g second reads, `idx_jobs_dispatch_no_req` (kept), ADR-0023, `docs/PROJECT_STATE.md`, `docs/roadmap.md`.
+
+### V2-3h-audit — Audit V2-3h (`idx_jobs_dispatch_no_req`, migration `000010`)
+- Builder (V2-3h): Claude Code. Auditor: Gemini. Branch: `agent/gemini/V2-3h-audit`, based on `origin/main` at `f551393`. Status: done: PR #112, merge commit 86081e6 (APPROVE WITH FINDINGS).
+- Goal: audit V2-3h (re-run gates, compatibility, Shape B reproduction, and >=5 mutants; run migration lock/concurrency, re-run safety, hintless planner sweep, non-regression, full-lifecycle write cost, index bloat, rollback, schema-9 coordinator check, index definition, docs, and Shape C honesty attacks).
+- Owned files: `internal/storage/postgres/zz_audit_v23h_test.go`, `docs/agents/TASKS.md` (one row and one entry for `V2-3h-audit`), `reports/gemini/V2-3h-audit.md`.
+
+### V2-3h — Partial index for the V2-3g second reads (migration `000010`)
+- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/V2-3h`, based on `origin/main` at `19a01e6` (contains the V2-3h-measure merge, PR #110). Status: done: PR #111, merge commit f551393, audit PR #112, merge commit 86081e6 (APPROVE WITH FINDINGS).
+- Goal: add one partial index, `idx_jobs_dispatch_no_req ON jobs (created_at ASC, id ASC) WHERE state IN ('QUEUED','RETRYING') AND req_memory_mb IS NULL AND req_os IS NULL AND req_arch IS NULL`, in a new forward-only migration `000010` (decision: orchestrator, from `reports/gemini/V2-3h-measure.md`). No query, setting or first-read change; V2-3g logic unchanged. Migration number: `000010`.
+- Owned files: `internal/storage/postgres/migrations/000010_dispatch_no_req_index.sql`, `internal/storage/postgres/migration_000010_test.go`, `docs/schema.md` (section 9 last line, new section 10), `docs/agents/TASKS.md` (one row and one entry for `V2-3h`), `reports/claude/V2-3h.md`.
+- Out of scope: the first reads (`passCandidateSQL`, `claimScanReadSQL`), ADR-0023, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, the benchmarks README, `CHANGELOG.md`.
+
+### V2-3h-measure — Measure V2-3g second-read cost with finished jobs and evaluate `idx_jobs_dispatch_no_req` (measurement only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V2-3h-measure`, based on `origin/main` at `05310d7`. Status: done: PR #110, merge commit 19a01e6.
+- Goal: measure `passCandidateSQL`, `claimScanReadSQL`, `passBackfillSQL`, `claimScanBackfillSQL`, empty-handed `DispatchNextJob` (`fifo_pull`) and `AssignQueuedJobs` across Shapes A–D with existing indexes and Shapes B–C plus 100,000-row write cost with proposed `idx_jobs_dispatch_no_req` on `minicloud_gemini_test` only; recommend whether the index is needed.
+- Owned files: `docs/agents/TASKS.md` (one row and one entry for `V2-3h-measure`), `reports/gemini/V2-3h-measure.md`.
 
 ### V2-3g-audit — Audit V2-3g backfill read (head-of-line stall)
 - Auditor: Gemini. Branch: `agent/gemini/V2-3g-audit`, based on `origin/main` at `133fcc4`. Status: done: PR #108, merge commit 62ef868 (APPROVE WITH FINDINGS).
