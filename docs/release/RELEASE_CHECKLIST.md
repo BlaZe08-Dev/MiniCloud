@@ -25,8 +25,8 @@ This checklist documents the procedure for producing official MiniCloud releases
      # The guard refuses the shared minicloud_test that ~/MiniCloud/.env points at: export an idle agent's `.env`
      # (~/MiniCloud-claude/.env for minicloud_claude_test, or ~/MiniCloud-gemini/.env for minicloud_gemini_test).
      ( export MINICLOUD_TEST_DATABASE_URL="$(grep -E '^MINICLOUD_TEST_DATABASE_URL=' ~/MiniCloud-claude/.env | cut -d= -f2-)"
-       make test-db && make test-security
-       make test-compat COMPAT_TAG=v1.3.0                         # schema 8 -> 11 since v1.3.0 (item 3 below)
+       make test-db && make test-security &&
+       make test-compat COMPAT_TAG=v1.3.0 &&                      # schema 8 -> 11 since v1.3.0 (item 3 below)
        uptime && make test-stress && uptime )                     # about 10 minutes; start with every agent idle and load below 1.0
                                                                   # the subshell keeps the export out of later commands
      make test-outage CONFIRM=minicloud-postgres                  # run last with every agent idle
