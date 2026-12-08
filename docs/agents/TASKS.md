@@ -33,6 +33,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1-ADR-audit | Audit ADR-0024 Docker executor design | — | Gemini | agent/gemini/V3-1-ADR-audit | in progress |
 | TEST-HYGIENE-2-audit | Light audit of TEST-HYGIENE-2 (test only) | Claude Code (claude) | Gemini | agent/gemini/TEST-HYGIENE-2-audit | in progress |
 | V3-1-ACCEPT | Record owner answers OD-30 to OD-35 in ADR-0024 (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-1-ACCEPT | in progress |
+| V3-1r | mcworker rootless Docker runbook and T1 test wrapper | Gemini | Claude Code (claude) | agent/gemini/V3-1r | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
@@ -81,6 +82,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Reviewer: orchestrator review. Branch: `agent/claude/V3-1-ACCEPT`, based on `origin/main` at `ddf9688`. Status: in progress.
 - Goal: ADR-0024 Status Accepted (2026-12-09) with the owner's answers (OD-30 C, OD-31 A, OD-32 B now, OD-33 A, OD-34 A, OD-35 A); OD-30 C consequences (coordinator never registers `container` before V3-2; V3-1 tests at worker level under the `docker` tag; coordinator end-to-end run moves to V3-2); new slice V3-1r (owner runbook for the `mcworker` rootless daemon) and Section 10.3 design facts; self-check requires `rootless`; new owner question OD-36. Design and docs only.
 - Owned files: `docs/adr/0024-docker-executor.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-ACCEPT.md`.
+
+### V3-1r — mcworker rootless Docker runbook and T1 test wrapper
+- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-1r`, based on `origin/main` at `c37ee4c`. Status: in progress.
+- Goal: write the owner runbook (`docs/runbooks/mcworker-rootless-docker.md`) for setting up rootless Docker under `mcworker` (ADR-0024 Section 10.3, OD-32 B, OD-36 A), the T1 wrapper script (`scripts/mcworker/mc-test-as-mcworker`), the `sudoers` template (`scripts/mcworker/minicloud-mcworker.sudoers`), and unit/hardening tests (`tests/review/mcworker_wrapper_test.go`). Gemini writes; the owner runs the `sudo` steps.
+- Owned files: `docs/runbooks/mcworker-rootless-docker.md`, `scripts/mcworker/mc-test-as-mcworker`, `scripts/mcworker/minicloud-mcworker.sudoers`, `tests/review/mcworker_wrapper_test.go`, `docs/agents/TASKS.md` (this row and entry), `reports/gemini/V3-1r.md`.
 
 ## Done
 
