@@ -26,6 +26,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|---|---|---|
 | DOC-SYNC-20 | Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-20 | in progress |
 | V3-1b | Docker CLI runner, executor and worker changes, self-check, decline reason container_unavailable | Claude Code (claude) | Gemini | agent/claude/V3-1b | in progress |
+| V3-1b-audit | Audit V3-1b Docker CLI runner, executor/worker changes, self-check, and migration 000012 | Claude Code (claude) | Gemini | agent/gemini/V3-1b-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -36,6 +37,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1b`, based on `origin/main` at `9a599ee`. Status: in progress.
 - Goal: ADR-0024 Sections 6.1, 6.3, 6.4, 7.2, 7.3, 7.5 (runner, flag builder, verify after create, output caps, exit mapping), 7.7 (executor `ExitError`, `DeclineError`, `WithMemoryMB`; `ExecuteAndReport`), 8.1 and 4.4 (self-check and advertisement functions, called by tests only), 8.2 / AM-1 (decline reason `container_unavailable`). Tests use a fake `docker` program only: no real daemon before V3-1r; the Section 1.3 probe repeat moves to a later task. Owner decisions in this task: migration 000012 (decline_reason column and CHECK) and `executor.WithAttempt` (attempt identity for the container name and labels).
 - Owned files: `internal/executor/container/`, `internal/executor/` (exit.go, executor.go, classify.go, tests), `internal/worker/client.go` (`ExecuteAndReport` only) and `internal/worker/task_decline_test.go`, `internal/domain` decline reason and tests, `internal/api/handlers.go` (decline reason message), `internal/storage/postgres/migrations/000012_decline_container_unavailable.sql` and its test, `internal/storage/storagetest/decline.go` plus the two decline wrappers, `tests/integration/decline_container_unavailable_pg_test.go`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1b.md`.
+
+### V3-1b-audit — Audit V3-1b Docker CLI runner, executor/worker changes, self-check, and migration 000012
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1b-audit`, based on `origin/agent/claude/V3-1b` at `3c72f98`. Status: in progress.
+- Goal: audit `V3-1b` against ADR-0024 and ADR-0023: verify `docker create` flags and flag-smuggling resistance, verify-after-create checks (mutating every check), exit mapping order, executor/worker `DeclineError`/`ExitError`/context values, migration 000012 and lock impact, decline endpoint scope for `container_unavailable`, early-end container/process cleanup, OD-30 C guards and `cmd/` isolation, and Claude's report questions. No production edits; mutation proofs and attack tests in a throwaway worktree.
+- Owned files: `reports/gemini/V3-1b-audit.md`, `docs/agents/TASKS.md` (this row and entry).
 
 ## Done
 
