@@ -2,9 +2,17 @@
 
 ## Status
 
-**Proposed (2026-12-08; design only, not implemented).** Written by task V3-1-ADR (branch `agent/claude/V3-1-ADR`, based on `origin/main`). The owner accepts it by answering OD-30 to OD-35 (Section 15) and merging. Gemini audits it before acceptance.
+**Accepted (2026-12-09; design only, not implemented).** Written by task V3-1-ADR (branch `agent/claude/V3-1-ADR`, merged in PR #134, Gemini audit PR #135). Accepted by task V3-1-ACCEPT (branch `agent/claude/V3-1-ACCEPT`), which records the owner's answers below. The orchestrator design that follows from them (OD-30 C consequences in Sections 2, 4.4, 11 and 12, slice V3-1r and the Docker access design of Section 10.3) is **[Proposed]** until V3-1-ACCEPT merges; at that merge every remaining **[Proposed]** statement becomes Decided, as ADR-0023 did at its acceptance.
 
-Design only. This task ships no code, no migration and no setting. It changes no other ADR: every amendment to an accepted ADR or to `AGENTS.md` is **proposed here** (Section 13) and applied by the slice that implements it, after acceptance.
+**Owner answers (Decided: owner, 2026-12-09):**
+- **OD-30 C**: no container jobs before V3-2 authentication. No production setting may enable them before V3-2.
+- **OD-31 A**: digest allowlist, pre-pulled by the owner; the worker never pulls.
+- **OD-32 B, now**: rootless Docker under a **separate Linux account** for MiniCloud workers (for example `mcworker`), set up before any V3-1 Docker code is tested. Not the owner's own account.
+- **OD-33 A**: `--network none` only in V3.
+- **OD-34 A**: an out-of-memory kill is PERMANENT.
+- **OD-35 A**: PERMANENT only for docker-init exec failures; every other exit 126 or 127 is an ordinary failure (UNKNOWN).
+
+Design only. This task ships no code, no migration and no setting. It changes no other ADR: every amendment to an accepted ADR or to `AGENTS.md` is **proposed here** (Section 13) and applied by the slice that implements it.
 
 Builds on [ADR 0005](0005-docker-isolation-in-v3.md) (host safety invariant, "Known Gaps for V3 Container Executor"), [ADR 0018](0018-ai-assisted-workflow-dispatch.md) (owner decision D2, standing rules), [ADR 0022](0022-node-capability-model.md) (node model, worker task list), [ADR 0023](0023-resource-aware-placement.md) (`requirements.memory_mb`, admission, worker decline), [ADR 0019](0019-worker-concurrency-semantics.md) (slots), [ADR 0016](0016-cancellation-semantics.md) (cancellation), [ADR 0015](0015-retry-policy-and-failure-classification.md) (failure classes), [ADR 0014](0014-lease-model-and-expiry.md) (leases), [ADR 0004](0004-version-boundaries-and-compatibility.md) (additive `/v1`), [ADR 0002](0002-go-stdlib-http-for-initial-api.md) (stdlib first). Security inputs: [`docs/security/test-plan.md`](../security/test-plan.md) section 3.1 and [`docs/post-v1/SECURITY.md`](../post-v1/SECURITY.md).
 
@@ -14,7 +22,8 @@ Builds on [ADR 0005](0005-docker-isolation-in-v3.md) (host safety invariant, "Kn
 - **[Measured]**: a fact executed on the owner's development machine on 2026-12-08; the real output is in `reports/claude/V3-1-ADR.md` section 1. **[Measured: FR1 Pn]** points to probe Pn of the same report's section "Fix round 1" (**[Measured: FR2 Pn]**: section "Fix round 2"; real containers from `busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`). A measurement of one machine is not a promise about others.
 - **[Decided-by-design]**: not optional once containers exist, because it follows from a Decided rule (cited). Changing it means changing that rule.
 - **[Proposed]**: this ADR's choice, binding only after the owner accepts the ADR. **[Proposed; placeholder]** marks a number that is not measured.
-- **[Owner question OD-n]**: a choice this ADR does not make (Section 15).
+- **[Decided: owner OD-n]**: the owner's answer of 2026-12-09 to owner question OD-n (Section 15). **[Owner question OD-n]**: a choice still open (Section 15).
+- **[Unmeasured]**: a fact about the `mcworker` rootless setup that nobody has executed yet; the V3-1r runbook run measures it.
 - A label on the first line of a section or table covers every statement in it that has no label of its own.
 
 No number in this ADR is a performance measurement, except the one-machine timing of Section 1.3 P8.
@@ -27,7 +36,7 @@ No number in this ADR is a performance measurement, except the one-machine timin
 
 **Goals.** (1) A client submits a container job additively in `/v1`. (2) The worker runs it in a container with no network, no host files, no host secrets, no privileges, and hard resource limits. (3) Every exit path (success, failure, timeout, cancellation, lease loss, worker shutdown, worker crash) leaves no container behind. (4) If any isolation setting cannot be applied, the job does not run. (5) Escape and limit tests prove (2) to (4) and are the V3-1 gate evidence.
 
-**Non-goals.** Image building, registries with credentials, volumes or host directories shared with jobs, artifacts and persistent workspaces (V4-1), image-aware placement across machines (V3-4), GPU access, network access (OD-33), MicroVMs or gVisor (ADR-0005 "Alternatives"), streaming logs (ADR-0005 gap 3 stays a gap: output stays one capped string), the D2 host exception itself (V4-2).
+**Non-goals.** Image building, registries with credentials, volumes or host directories shared with jobs, artifacts and persistent workspaces (V4-1), image-aware placement across machines (V3-4), GPU access, network access (never in V3, OD-33 A), MicroVMs or gVisor (ADR-0005 "Alternatives"), streaming logs (ADR-0005 gap 3 stays a gap: output stays one capped string), the D2 host exception itself (V4-2).
 
 ### 1.1 What exists that this design reuses
 
@@ -59,6 +68,8 @@ No number in this ADR is a performance measurement, except the one-machine timin
 | Storage, logging | `overlayfs` (containerd snapshotter), default log driver `json-file` |
 | Kernel, host | 7.0.0-44-generic, x86_64, 12 CPUs, 14.85 GiB |
 
+**Target daemon.** The table describes the rootful daemon measured on 2026-12-08. With OD-32 B, V3-1 code and tests never use that daemon: they use a rootless daemon of a separate account (`mcworker`, Section 10.3). Nothing in the table, nor in the Section 1.3 probes, was measured on that daemon. [Decided: owner OD-32]
+
 **Conflict found.** `AGENTS.md` section 5 says "Docker is a snap install and cannot read `/tmp`". On this machine Docker is not a snap (table above). Smallest correction, [Proposed]: the docs sync rewrites that line as "Docker was a snap install; on 2026-12-08 it is the apt `docker-ce` package. Keep throwaway worktrees out of `/tmp` anyway." This design does not depend on either answer: no host path is ever passed to Docker (Section 6.2), so the `/tmp` limitation cannot affect it.
 
 ### 1.3 Measured Docker behaviour
@@ -82,23 +93,25 @@ No number in this ADR is a performance measurement, except the one-machine timin
 
 P8 is the only timing in this ADR; it is one machine, one idle run, and not a performance claim.
 
+All probes ran on the rootful daemon. Under the `mcworker` rootless daemon (OD-32 B) the results that the design depends on (P2, P3, P5, P7, P11, P12) are **[Unmeasured]**; V3-1b repeats them there before enforcing the Section 6.3 checks. A difference is an amendment to this ADR, reviewed like any other, never a silent change to a check.
+
 ## 2. Decision summary
 
 1. **[Proposed]** A new task type `container`, carried in the existing `task_type` and `payload` fields; no new `/v1` field, no migration. `requirements.memory_mb` is required for it and is the container's memory limit (Section 4).
-2. **[Proposed]** Container jobs are off by default on both sides: the coordinator accepts `container` only when enabled, and a worker advertises `container` only after a startup self-check passes (Sections 4.4, 8). Who may submit them is OD-30.
-3. **[Proposed; OD-31]** Images are named by digest, from an allowlist, pre-pulled by the operator; the worker never pulls.
-4. **[Proposed]** The worker drives Docker with the `docker` CLI through `os/exec` with an argument array (no shell, absolute path), so no new dependency. The Docker access model (rootful `docker` group or rootless) is OD-32.
-5. **[Decided-by-design]** Every container runs with no network, a read-only root filesystem, a size-capped `tmpfs` workspace, all capabilities dropped, `no-new-privileges`, the default seccomp and AppArmor profiles, a non-root UID, PID, memory (no swap), CPU and file limits, no host mounts, no Docker socket, no host environment, and the `none` log driver. Network access in V3 is OD-33.
-6. **[Proposed]** Create, then inspect and verify every isolation setting, then start; the AppArmor profile, which Docker fills in only at start, is checked after the run and by the startup canary. A mismatch is fail-closed (Section 6.3).
+2. **[Decided: owner OD-30; consequences Proposed]** No container jobs before V3-2 authentication: the coordinator does not register `container` before V3-2, **in any configuration**, and no production setting (coordinator or worker) can enable container jobs before V3-2. V3-1 builds and tests the worker's `container` task, self-check and stop path directly at worker package level under the `docker` build tag; the coordinator-to-container end-to-end run moves to V3-2 (Sections 4.4, 8, 11, 12).
+3. **[Decided: owner OD-31]** Images are named by digest, from an allowlist, pre-pulled by the owner; the worker never pulls.
+4. **[Proposed]** The worker drives Docker with the `docker` CLI through `os/exec` with an argument array (no shell, absolute path), so no new dependency. **[Decided: owner OD-32]** The daemon is a rootless Docker daemon of a separate Linux account (`mcworker`), never the rootful daemon and never the owner's account (Section 10).
+5. **[Decided-by-design]** Every container runs with no network, a read-only root filesystem, a size-capped `tmpfs` workspace, all capabilities dropped, `no-new-privileges`, the default seccomp profile, a non-root UID, PID, memory (no swap), CPU and file limits, no host mounts, no Docker socket, no host environment, and the `none` log driver. **[Decided: owner OD-33]** `--network none` is the only network mode in V3.
+6. **[Proposed]** Create, then inspect and verify every isolation setting, then start. A mismatch is fail-closed (Section 6.3). The startup self-check requires `rootless` and seccomp in the daemon's `SecurityOptions` (Section 8.1).
 7. **[Proposed]** One stop path for timeout, cancellation, lease loss and shutdown: `docker stop` with a short grace, then `docker kill`, then `docker rm -f`, with its own time budget. An orphan reaper removes labelled leftovers at worker start and after their deadline (Section 7).
 8. **[Proposed]** A new decline reason `container_unavailable` hands a job back without using a retry when Docker or the image is not usable on this worker (Section 8.2).
-9. **[Proposed]** Tests behind a `docker` build tag, run by `make test-docker`; slices V3-1a to V3-1e (Sections 11, 12).
+9. **[Proposed]** Tests behind a `docker` build tag, run by `make test-docker` as the `mcworker` account (Section 10.3); slices V3-1a, V3-1r (owner runbook for the rootless account, before any Docker test of V3-1 code) and V3-1b to V3-1e (Sections 11, 12).
 
 ## 3. Scope and trust
 
 ### 3.1 Whose workloads
 
-[Owner question OD-30] Until V3-2 every endpoint is unauthenticated (SEC-004), bound to `127.0.0.1` by default. So "an API client" today means "anyone who can reach the coordinator's port on this machine". This ADR does not decide who may run container jobs; Section 15 OD-30 gives the options. Whatever the answer, the container settings in Section 6 are the same: they are designed for a workload that is **hostile**, not merely buggy.
+[Decided: owner OD-30] Until V3-2 every endpoint is unauthenticated (SEC-004), bound to `127.0.0.1` by default. So "an API client" today means "anyone who can reach the coordinator's port on this machine". The owner's answer is C: nobody runs container jobs through the coordinator before V3-2 authentication exists (Section 4.4). Who may run them after V3-2 is decided with V3-2. The container settings in Section 6 do not depend on the answer: they are designed for a workload that is **hostile**, not merely buggy.
 
 ### 3.2 What the container protects
 
@@ -111,18 +124,18 @@ P8 is the only timing in this ADR; it is one machine, one idle run, and not a pe
 | The host, the LAN and the internet | `--network none`: only a loopback interface |
 | The worker and the host's resources | Memory without swap, PIDs, CPU quota, open files, `tmpfs` size, runtime (job timeout), output (64 KiB stored, rest discarded), no container log on host disk |
 | The coordinator and database | No network, so no route to them; the job's only channel back is its capped stdout and stderr |
-| Privilege | No capabilities, `no-new-privileges`, non-root UID, seccomp and AppArmor defaults, no devices |
+| Privilege | No capabilities, `no-new-privileges`, non-root UID, default seccomp, rootless user namespace (OD-32 B), no devices |
 
 ### 3.3 What it does not protect
 
 [Proposed] Stated plainly, as the roadmap does ("Docker is a strong boundary, not a perfect one", C6):
 
-- **Kernel and runtime escapes.** A bug in the Linux kernel, runc, containerd or the Docker daemon that the default seccomp and AppArmor profiles do not block. The host kernel is shared. Mitigations are patching and, with OD-32 option B, rootless Docker, which turns a full escape into the rights of one unprivileged account instead of root.
+- **Kernel and runtime escapes.** A bug in the Linux kernel, runc, containerd or the Docker daemon that the default seccomp profile and the rootless user namespace do not block. The host kernel is shared. Mitigations are patching and rootless Docker (OD-32 B, Decided), which turns a full escape into the rights of the unprivileged `mcworker` account instead of root.
 - **Side channels.** CPU cache timing, Spectre-class leaks, `/proc` information the default masks leave readable (for example host CPU and memory totals), and timing of other jobs.
-- **What the image does inside its own limits.** A malicious image runs malicious code; the container contains it, it does not prevent it. Image trust is OD-31.
+- **What the image does inside its own limits.** A malicious image runs malicious code; the container contains it, it does not prevent it. Image trust is the owner's allowlist (OD-31 A).
 - **Denial of service below the limits.** N concurrent jobs each within its limits can still slow the host (CPU contention, page cache, Docker daemon load). Slots (ADR-0019) and admission (ADR-0023) bound N, not the effect.
-- **Docker daemon availability.** A job cannot stop the daemon through the container, but the daemon is shared with other containers on the machine (on the measured machine: `minicloud-postgres`).
-- **At-least-once side effects.** With no network a job has no external side effects in V3-1; if OD-33 allows network later, retries may repeat them (`AGENTS.md` invariant 5).
+- **Docker daemon availability.** A job cannot stop the daemon through the container, but the daemon is shared by every container job of the `mcworker` account. (`minicloud-postgres` runs on the separate rootful daemon, which V3-1 never uses.)
+- **At-least-once side effects.** With no network (OD-33 A) a job has no external side effects in V3; if a later ADR allows network, retries may repeat them (`AGENTS.md` invariant 5).
 
 ### 3.4 Relation to ADR-0005 and D2
 
@@ -134,7 +147,7 @@ P8 is the only timing in this ADR; it is one machine, one idle run, and not a pe
 
 ### 4.1 Request
 
-[Proposed] A container job is an ordinary `POST /v1/jobs`:
+[Proposed] From V3-2 (OD-30 C; before V3-2 the coordinator answers 400 unknown task type, Section 4.4), a container job is an ordinary `POST /v1/jobs`:
 
 ```json
 {
@@ -163,7 +176,7 @@ No new top-level field: `task_type`, `payload`, `requirements`, `timeout_seconds
 
 | Field | Rule |
 |---|---|
-| `image` | required; at most 255 bytes; printable ASCII with no space or other whitespace; must not start with `-`; must end in `@sha256:` plus 64 lowercase hex (OD-31 option A or B); must be in the configured allowlist (OD-31 option A) |
+| `image` | required; at most 255 bytes; printable ASCII with no space or other whitespace; must not start with `-`; must end in `@sha256:` plus 64 lowercase hex; must be in the configured allowlist (OD-31 A) |
 | `command` | required; 1 to 64 elements; each 1 to 4096 bytes; no NUL byte; valid UTF-8 |
 | `env` | optional; at most 32 entries; name matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`; value at most 4096 bytes, no NUL byte, valid UTF-8 |
 | `limits.cpus_milli` | optional, default 1000; 100 to 64000 |
@@ -172,7 +185,7 @@ No new top-level field: `task_type`, `payload`, `requirements`, `timeout_seconds
 | `requirements.memory_mb` | **required** for `container`; at least 32 for `container` (the general rule allows 1, E4); it is the container's `--memory`. Docker refuses below 6 MiB at `docker create` [Measured: FR1 P4]; 32 leaves room for the 16 MiB default `/work`, the 8 MiB `/tmp` and a small program |
 | unknown payload fields | rejected (unlike `/v1` bodies, this payload is a new schema, so strict decoding breaks no existing client) |
 
-The two rules that join `limits` and `requirements` cannot run in the task's `Validate`, which sees only the payload (E1). The coordinator checks them at submission, where it has both (`SubmitJobWithRequirements`, for `task_type` `container` only), and the worker checks them again before create (Section 7.7). The same check on both sides keeps a job that Docker would refuse from ever being stored.
+The two rules that join `limits` and `requirements` cannot run in the task's `Validate`, which sees only the payload (E1). V3-1a writes them as one function the worker calls before create (Section 7.2 step 1). From V3-2 the coordinator calls the same function at submission, where it has both (`SubmitJobWithRequirements`, for `task_type` `container` only), so a job that Docker would refuse is never stored.
 
 `env` values are **not secret**. The payload is stored in PostgreSQL in plain text and the values appear on the `docker` command line (visible to local users in the process list). V3-1 has no job-secret mechanism; Section 6.4 covers host secrets.
 
@@ -184,25 +197,27 @@ The two rules that join `limits` and `requirements` cannot run in the task's `Va
 
 [Proposed] No new capability field. The worker adds `container` to its registered task list (E3) only after the self-check of Section 8.1 passes, so placement never sends a container job to a worker without working isolation. [Decided: E3 for the mechanism]
 
+**Before V3-2 (OD-30 C).** [Decided: owner OD-30; consequences Proposed] The coordinator does not register `container` before V3-2, in any configuration: there is no coordinator setting for it, and every coordinator answers `task_type: container` with the existing 400 unknown task type. No worker setting before V3-2 enables the `container` task either: `cmd/worker` never builds it, so a production worker never advertises it. V3-1 code reaches the `container` task, the self-check and the stop path only from tests built with the `docker` tag (Section 11.1). V3-1a adds a guard test that the coordinator rejects `container` with every documented setting (planned test).
+
 | Combination | Result |
 |---|---|
-| Old worker (no `container` in its list) | Never receives a container job; nothing changes |
-| New worker, Docker unusable | Self-check fails, `container` not advertised, in-process tasks work as before |
-| Old coordinator | Rejects `task_type: container` with the existing 400 unknown task type |
-| New coordinator, container jobs disabled (default) | `container` is not in its registry, so 400 unknown task type, as today |
-| No worker advertises `container` | The job waits in `QUEUED` like any job whose task type no worker supports today (it has `memory_mb`, so ADR-0023 Section 6.1 marks it unplaceable only for node reasons, not for task type) |
+| Any coordinator before V3-2 | `container` is not in its registry, so 400 unknown task type, as today |
+| Any production worker before V3-2 | Does not build the `container` task, never advertises it, in-process tasks work as before |
+| From V3-2: old worker (no `container` in its list) | Never receives a container job; nothing changes |
+| From V3-2: new worker, Docker unusable | Self-check fails, `container` not advertised, in-process tasks work as before |
+| From V3-2: no worker advertises `container` | The job waits in `QUEUED` like any job whose task type no worker supports today (it has `memory_mb`, so ADR-0023 Section 6.1 marks it unplaceable only for node reasons, not for task type) |
 
-The coordinator registers the `container` validator only when a setting such as `MINICLOUD_CONTAINER_JOBS=enabled` is set (name and form decided in V3-1a). Off is the default and the fail-closed state.
+V3-2 designs the coordinator and worker settings that enable container jobs, together with authentication (who may submit them); off stays the default and the fail-closed state.
 
 ## 5. Image policy
 
-[Owner question OD-31] Options in Section 15. The design below assumes the recommendation (option A) and says what changes otherwise.
+[Decided: owner OD-31] Option A: digest allowlist, pre-pulled by the owner, the worker never pulls.
 
-- **Digest, not tag.** [Proposed] A tag can be moved to different content by whoever controls the registry; a digest names exact bytes. Retries of one job then run the same image.
-- **Allowlist.** [Proposed; OD-31 A] The same list of digests is configured on the coordinator (rejects at submit) and on the worker (checks again before create). Empty list means container jobs cannot pass validation.
-- **Who pulls, and when.** [Proposed; OD-31 A] The operator pulls by hand (`docker pull <ref>@sha256:...`). The worker never pulls, so the job path has no pull timeouts, no registry outages, no partial pulls and no image disk growth caused by jobs. The worker's self-check lists which allowlisted images are present; before each run it checks the image is present (`docker image inspect`).
-- **Missing image at run time.** [Proposed] Decline with `container_unavailable` (Section 8.2): another worker may have it, and the operator can pull it. The decline cap bounds the loop.
-- **Registry credentials.** [Proposed] None in V3-1: nothing pulls. With OD-31 option B, anonymous pulls of public images only; credentials are a later decision.
+- **Digest, not tag.** A tag can be moved to different content by whoever controls the registry; a digest names exact bytes. Retries of one job then run the same image.
+- **Allowlist.** The same list of digests is configured on the worker (checks before create) and, from V3-2, on the coordinator (rejects at submit). Empty list means container jobs cannot pass validation.
+- **Who pulls, and when.** The owner pulls by hand into the `mcworker` rootless daemon, which has its own image store (Section 10.3; an image in the rootful daemon is not visible to it). The worker never pulls, so the job path has no pull timeouts, no registry outages, no partial pulls and no image disk growth caused by jobs. The worker's self-check lists which allowlisted images are present; before each run it checks the image is present (`docker image inspect`).
+- **Missing image at run time.** [Proposed] Decline with `container_unavailable` (Section 8.2): another worker may have it, and the owner can pull it. The decline cap bounds the loop.
+- **Registry credentials.** [Proposed] None in V3: the worker pulls nothing. Pulling on demand would be a later ADR.
 - **Multi-machine.** With one machine (V3-1) the coordinator allowlist and the worker's present images agree by operation. Placing by image presence across machines is V3-4 work.
 
 ## 6. Isolation settings (defaults, fail closed)
@@ -213,13 +228,13 @@ The coordinator registers the `container` validator only when a setting such as 
 
 | Concern | Setting |
 |---|---|
-| Network | `--network none` (OD-33 for anything else) |
+| Network | `--network none`, the only mode in V3 [Decided: owner OD-33] |
 | Root filesystem | `--read-only` |
 | Workspace | `--tmpfs /work:rw,nosuid,nodev,size=<tmpfs_mb>m,mode=1777` and `--workdir /work`; also `--tmpfs /tmp:rw,nosuid,nodev,size=8m` [Proposed; placeholder]. Docker adds `noexec` to both [Measured: FR1 P7]; kept, so a job runs only programs that are in the image |
 | Privilege | `--cap-drop ALL`, `--security-opt no-new-privileges`, no `--privileged`, no `--device`, no `--cap-add` |
-| Kernel filters | default seccomp and AppArmor: no `seccomp=unconfined`, no `apparmor=unconfined`; the self-check requires both to be active (Section 8.1) |
+| Kernel filters | default seccomp and AppArmor: no `seccomp=unconfined`, no `apparmor=unconfined`; the self-check requires seccomp (Section 8.1). Under rootless Docker AppArmor is usually not applied to containers [Unmeasured], so it is not required |
 | User | `--user 65534:65534` (nobody), always, whatever the image says |
-| User namespace | rootless Docker or `userns-remap` maps container root to an unprivileged host UID; OD-32 decides which, if any |
+| User namespace | rootless Docker of the `mcworker` account maps container UIDs into that account's subordinate UID range [Decided: owner OD-32]; the self-check requires `rootless` (Section 8.1 item 5) |
 | Memory | `--memory <memory_mb>m --memory-swap <memory_mb>m` (no swap); never `--oom-kill-disable` |
 | CPU | `--cpus <cpus_milli/1000>` |
 | PIDs | `--pids-limit <pids>` |
@@ -276,7 +291,7 @@ Input files and output artifacts larger than the payload and output caps are V4-
    | `Config.Cmd` | the payload's `command`, element for element |
    | `Config.Entrypoint` | empty (`null` or `[]`) [Measured: FR2 P12, `null`]. On busybox it is `null` without the flag too, so this check proves the outcome, not that the flag was passed; V3-1d records the value Docker stores after clearing a real `ENTRYPOINT` and adds it here if it differs |
 
-   **AppArmor is not checked here.** The top-level `AppArmorProfile` is `""` on a created container and becomes `docker-default` only when it starts [Measured: FR1 P5], so a pre-start check would refuse every job. The pre-start guarantee is the `SecurityOpt` row (nothing overrides the default profile) plus the self-check (Section 8.1 items 4 and 7). After the run, Section 7.2 step 6 reads `AppArmorProfile`; with OD-32 A (rootful, AppArmor active) anything but `docker-default` reports the job's result as usual (it ran with every other setting) and marks the capability broken as in step 3.
+   **AppArmor is not checked here.** On the rootful daemon the top-level `AppArmorProfile` is `""` on a created container and becomes `docker-default` only when it starts [Measured: FR1 P5]. Under the `mcworker` rootless daemon (OD-32 B) AppArmor is usually not applied at all [Unmeasured], so V3 does not require a profile. The pre-start guarantee is the `SecurityOpt` row (nothing overrides the daemon defaults) plus the self-check (Section 8.1 items 4, 5 and 7: seccomp and `rootless`). After the run, Section 7.2 step 6 reads `AppArmorProfile` and logs it; it is not a check.
 3. Any mismatch: `docker rm -f`, decline with `container_unavailable`, log the mismatching field names (never values from the payload), and mark this worker's container capability broken until restart: it declines every further container job. A mismatch on one job means the daemon or host changed, so continuing would be unsafe.
 4. Only then `docker start --attach`.
 
@@ -286,7 +301,7 @@ The self-check (Section 8.1) runs the same create and verify once at startup wit
 
 [Decided-by-design: `docs/post-v1/SECURITY.md` "Secret handling", ADR-0018 "provider credentials never leave their node"] No host secret reaches a container:
 
-- The `docker` CLI is started with an explicit environment of only `PATH=/usr/bin:/bin` and, if configured, `DOCKER_HOST` (needed for rootless Docker). The worker's own environment (database URLs, tokens, `MINICLOUD_*`) is never inherited.
+- The `docker` CLI is started with an explicit environment of only `PATH=/usr/bin:/bin` and `DOCKER_HOST`, set to the `mcworker` rootless daemon's socket (Section 10.3). The worker's own environment (database URLs, tokens, `MINICLOUD_*`) is never inherited.
 - The container's environment is the image's defaults plus the payload's `env`, nothing else.
 - No host file is mounted, so no credential file is reachable.
 - The `docker` binary path is an absolute configured path, not looked up in the worker's `PATH` (prevents PATH hijacking, `docs/post-v1/SECURITY.md` "Threats to test").
@@ -306,7 +321,7 @@ The self-check (Section 8.1) runs the same create and verify once at startup wit
 | `io.minicloud.worker_id` | worker ID |
 | `io.minicloud.timeout_seconds` | the job's timeout |
 
-The worker touches **only** containers with `io.minicloud.managed=1`. Any other container on the daemon (on the measured machine `minicloud-postgres`) is never listed, stopped or removed by MiniCloud. [Decided-by-design: `AGENTS.md` hard rule 10]
+The worker touches **only** containers with `io.minicloud.managed=1`. Any other container on the daemon is never listed, stopped or removed by MiniCloud. (With OD-32 B the worker talks only to the `mcworker` daemon, so it cannot even see `minicloud-postgres` on the rootful daemon; the label rule still applies to anything else the `mcworker` daemon runs.) [Decided-by-design: `AGENTS.md` hard rule 10]
 
 A worker that advertises `container` must have an explicit `MINICLOUD_WORKER_ID` (E9), so its labels survive a restart and its reaper can find its own leftovers. Unset means the self-check fails. [Proposed]
 
@@ -314,7 +329,7 @@ A worker that advertises `container` must have an explicit `MINICLOUD_WORKER_ID`
 
 [Proposed] Inside `Execute(ctx, payload)` of the `container` task:
 
-1. Validate the payload (E1 already did; the worker re-checks the image allowlist).
+1. Validate the payload (E1 already did; the worker re-checks the image allowlist) and run the joined-limits check (Section 4.2) with `memory_mb` from the context (Section 7.7 item 5); a failure is PERMANENT.
 2. Check the image is present (`docker image inspect`); absent: decline (Section 8.2) by returning `executor.DeclineError` (Section 7.7).
 3. If a container named `mc-<attempt_id>` already exists (a crashed earlier run of this worker), remove it.
 4. Create, verify, start (Section 6.3).
@@ -351,18 +366,18 @@ Timing against the lease: the renewal loop keeps renewing while the task stops (
 
 ### 7.5 Exit mapping to failure classes
 
-[Proposed] (ADR-0015 classes; E7.) The rows are checked in this order; the first match wins.
+[Proposed; rows "Memory limit hit" and "Any other exit 126 or 127" Decided: owner OD-34, OD-35] (ADR-0015 classes; E7.) The rows are checked in this order; the first match wins.
 
 | Outcome | Detected by | Exit code reported | Class |
 |---|---|---|---|
 | Timeout | job context deadline | 1 (as today) | TRANSIENT (as today, `ErrTaskTimeout`) |
 | Cancelled | renewal `cancel_requested` | as today | cancel wins (ADR-0016) |
 | Lease lost | renewal loop | nothing reported | `LEASE_EXPIRED` by the sweeper (as today) |
-| Memory limit hit | `State.OOMKilled` true, **whatever `State.ExitCode` says**: an OOM-killed child under a surviving PID 1 leaves exit code 0 [Measured: FR1 P3], a killed PID 1 leaves 137 [Measured: FR1 P11] | 137 | OD-34 (recommendation: PERMANENT) |
+| Memory limit hit | `State.OOMKilled` true, **whatever `State.ExitCode` says**: an OOM-killed child under a surviving PID 1 leaves exit code 0 [Measured: FR1 P3], a killed PID 1 leaves 137 [Measured: FR1 P11] | 137 | PERMANENT (OD-34 A) |
 | Daemon fails during the run | `State.Status` not `exited`, or `State.Error` not empty (the shape of a start that never ran the program, [Measured: FR1 P2] without `--init`) | 1 | UNKNOWN |
 | Program exits 0 | `State.ExitCode == 0` | 0 | success |
-| Command not in image, or not executable | `State.ExitCode` 127 or 126 **and** the stderr tail contains the docker-init line `[FATAL tini (<pid>)] exec <command[0]> failed:`, where `<command[0]>` is the payload's first `command` element: with the entrypoint cleared (Section 6.1) that is exactly what docker-init execs [Measured: FR2 P12]. With `--init`, `docker start` succeeds, `State.Error` is empty and only this line names the cause [Measured: FR1 P2] | 127 or 126 | PERMANENT |
-| Any other exit 126 or 127 | for example `["sh","-c","missing"]` (`sh: missing: not found`, 127) or a program's own `exit 126` [Measured: FR1 P2] | the program's code | OD-35 (recommendation: UNKNOWN, as the next row) |
+| Command not in image, or not executable | `State.ExitCode` 127 or 126 **and** the stderr tail contains the docker-init line `[FATAL tini (<pid>)] exec <command[0]> failed:`, where `<command[0]>` is the payload's first `command` element: with the entrypoint cleared (Section 6.1) that is exactly what docker-init execs [Measured: FR2 P12]. With `--init`, `docker start` succeeds, `State.Error` is empty and only this line names the cause [Measured: FR1 P2] | 127 or 126 | PERMANENT (OD-35 A) |
+| Any other exit 126 or 127 | for example `["sh","-c","missing"]` (`sh: missing: not found`, 127) or a program's own `exit 126` [Measured: FR1 P2] | the program's code | UNKNOWN, an ordinary failure as the next row (OD-35 A) |
 | Program exits non-zero | `State.ExitCode` | the program's code (1..255) | UNKNOWN (retryable, as any task failure today) |
 | Invalid payload, image not allowed | `Validate` | 1 | PERMANENT (as today) |
 | Image missing, daemon unreachable before start, verification mismatch | Sections 6.3, 8.2 | none: declined | not a failure (decline) |
@@ -410,10 +425,10 @@ V3-1b tests (unit, no Docker): a fake task returning `ExitError{Code: 3, Class: 
 1. `MINICLOUD_WORKER_ID` is set; node reporting is on (`memory_mb` needs the worker's live memory check, E4).
 2. The configured `docker` binary exists at its absolute path.
 3. `docker version` reaches the daemon; server API version at least 1.40 (the oldest the measured daemon accepts).
-4. `docker info`: `CgroupVersion` 2; seccomp listed in `SecurityOptions`; with rootful Docker (OD-32 A, C, D), AppArmor or SELinux listed; with rootless Docker (OD-32 B), `rootless` listed instead of AppArmor (rootless Docker usually cannot load AppArmor profiles; not measured here, rootless is not set up), and the `cpu`, `memory` and `pids` controllers are delegated (measured: they are).
-5. The OD-32 access model matches the configuration (for example `rootless` listed in `SecurityOptions` when rootless is required).
+4. `docker info`: `CgroupVersion` 2; seccomp listed in `SecurityOptions`; the `cpu`, `memory` and `pids` controllers are delegated to the daemon (measured for the owner's user manager on 2026-12-08; for `mcworker` [Unmeasured], V3-1r checks it). AppArmor is not required (rootless Docker usually cannot load AppArmor profiles [Unmeasured]).
+5. `rootless` is listed in `docker info` `SecurityOptions`. [Decided: owner OD-32; check Proposed] A daemon without it (the rootful daemon, or a misconfigured `DOCKER_HOST`) fails the self-check, so no V3 container ever runs on a rootful daemon. There is no setting to turn this check off.
 6. At least one allowlisted image is present.
-7. Create a canary container named `mc-canary-<random hex>`, labelled `io.minicloud.managed=1` and `io.minicloud.worker_id=<own ID>` (no job or attempt labels), from a present allowlisted image with the full Section 6.1 settings and verify it (Section 6.3 step 2). Then start it with a `command` that cannot exist (for example `/minicloud-canary-does-not-exist`), so docker-init fails its exec and no image code runs (exit 127, [Measured: FR1 P2]), and require `AppArmorProfile == "docker-default"` under rootful Docker (not required under rootless, item 4). Remove it. Whether `AppArmorProfile` is filled in when docker-init's exec fails is not measured (P5 measured it for a command that ran); V3-1b confirms it, and uses a known command of the test image if not.
+7. Create a canary container named `mc-canary-<random hex>`, labelled `io.minicloud.managed=1` and `io.minicloud.worker_id=<own ID>` (no job or attempt labels), from a present allowlisted image with the full Section 6.1 settings and verify it (Section 6.3 step 2). Then start it with a `command` that cannot exist (for example `/minicloud-canary-does-not-exist`), so docker-init fails its exec and no image code runs (exit 127 on the rootful daemon, [Measured: FR1 P2]; under rootless [Unmeasured]), and require exit 127 with the docker-init line in stderr (Section 7.5), which proves the start path and the exit mapping work. Log `AppArmorProfile` (not required, item 4). Remove it.
 8. The startup reaper sweep (Section 7.6 item 1) succeeded. It runs **before** item 7 as well as here, so a canary left by a worker killed during an earlier self-check is removed by the next start; the label is what lets it find the canary. A sibling's deadline reaper treats a managed container without a valid `io.minicloud.timeout_seconds` label (the canary) as timeout 0, so its deadline is `base + 2 x lease duration`.
 
 The worker does not re-register to withdraw `container` when Docker breaks later; it declines instead (Section 8.2), which needs no protocol change.
@@ -426,7 +441,7 @@ The worker does not re-register to withdraw `container` when Docker breaks later
 
 - **Memory.** [Proposed] `memory_mb` is admitted, reserved and live-checked by ADR-0023 exactly as for any demand job, and the kernel enforces the same number (Section 4.3). The `tmpfs` is inside it.
 - **CPU.** [Proposed] Slots (ADR-0019) remain the only concurrency control. There is no CPU admission (ADR-0023 OV-15: CPU later). The worker rejects `cpus_milli` above its logical CPU count times 1000 as PERMANENT. The sum over running containers may exceed the host's CPUs; that is contention, not a safety problem, because each container's quota caps it.
-- **Disk.** [Proposed] Images are pulled by the operator (OD-31 A), the root filesystem is read-only, logs are off and the workspace is memory, so a job adds no host disk. Image storage under the Docker root directory is the operator's to manage; the self-check does not measure free disk in V3-1.
+- **Disk.** [Proposed] Images are pulled by the owner into the `mcworker` daemon (OD-31 A), the root filesystem is read-only, logs are off and the workspace is memory, so a job adds no host disk. Image storage under the Docker root directory is the owner's to manage; the self-check does not measure free disk in V3-1.
 - **Slots and the stop path.** [Decided: ADR-0019 Section 2.3] The slot is freed when `Execute` returns, after the stop path; a hung daemon holds the slot at most for the stop budget.
 
 ## 10. Docker access
@@ -445,7 +460,28 @@ Proposed: the CLI, absolute path, explicit environment (Section 6.4), no shell. 
 
 ### 10.2 Access to the daemon
 
-[Owner question OD-32] Whoever can use the Docker socket of a rootful daemon is root on the host: they can start a container that mounts `/`. A worker in group `docker` is therefore root-equivalent; a bug in the worker (or anyone who takes over the worker account) owns the machine. The measured machine is set up that way today (Section 1.2). Options in Section 15.
+[Decided: owner OD-32] Whoever can use the Docker socket of a rootful daemon is root on the host: they can start a container that mounts `/`. A worker in group `docker` would therefore be root-equivalent; a bug in the worker (or anyone who takes over the worker account) would own the machine. The measured machine is set up that way today for the owner's account (Section 1.2). The owner's answer is B, now: a rootless Docker daemon of a separate Linux account for MiniCloud workers (`mcworker` below), set up before any V3-1 Docker code is tested, never the owner's own account. Section 10.3 gives the design facts the setup needs.
+
+### 10.3 The `mcworker` rootless daemon (design facts for slice V3-1r)
+
+[Proposed] Every fact in this section is **[Unmeasured]** unless it cites Section 1.2: rootless Docker is not set up on the machine yet. The V3-1r runbook run (owner, Section 12) measures each one; a fact that turns out wrong is fixed in this ADR before V3-1b tests anything.
+
+1. **Account.** A dedicated system user, `mcworker` in this ADR (the runbook may pick another name), with a home directory, no `sudo` rights, not in group `docker`, and its own subordinate UID and GID ranges in `/etc/subuid` and `/etc/subgid` (a range exists for the owner's account, Section 1.2; for a new account it must be checked). Rootless Docker is installed for it with `dockerd-rootless-setuptool.sh install`, run as `mcworker` in a real user session (the tool and `rootlesskit` are installed, Section 1.2).
+2. **Lingering.** `loginctl enable-linger mcworker`, so the account's systemd user manager, and with it the rootless `docker` user service, starts at boot and keeps running without a login session. Without it the daemon stops when the last session of `mcworker` ends.
+3. **How the worker reaches the daemon.** The daemon listens on `unix:///run/user/<mcworker uid>/docker.sock`. `/run/user/<uid>` belongs to `mcworker` with mode `0700`, so only `mcworker` (and root) can reach the socket. The worker process that runs container jobs therefore **runs as `mcworker`**, and the `docker` CLI gets `DOCKER_HOST=unix:///run/user/<mcworker uid>/docker.sock` in its explicit environment (Section 6.4); the CLI never reads the owner's environment or Docker context. The self-check (Section 8.1 item 5) refuses any daemon that is not rootless, so a wrong `DOCKER_HOST` pointing at the rootful socket fails closed.
+4. **cgroup v2 delegation.** The account's user manager must have the `cpu`, `memory` and `pids` controllers delegated, or `--cpus`, `--memory` and `--pids-limit` fail or are silently not applied (Section 6.3 catches the latter only if Docker reports it). On this machine the owner's user manager has exactly these three (Section 1.2), which is the systemd default for every `user@.service` (inferred); for `mcworker` the runbook checks `cgroup.controllers` of `user@<uid>.service` and, only if a controller is missing, adds a `Delegate=cpu memory pids` drop-in for `user@.service`.
+5. **AppArmor.** `kernel.apparmor_restrict_unprivileged_userns` is `0` on this machine (Section 1.2), so `rootlesskit` may create its user namespace without an AppArmor profile. If an OS update sets it to `1`, `rootlesskit` needs an AppArmor profile (inferred: Docker's rootless documentation describes such a profile for recent Ubuntu releases); the runbook records the value and says what to do. Containers under rootless Docker usually run without an AppArmor profile, which is why Section 8.1 does not require one.
+6. **Image store.** A rootless daemon has its own image store under the account's home. The test image (`busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`, the FR2 probe image) must be pulled **into the `mcworker` daemon** by the owner; images in the rootful daemon do not count. The worker never pulls (OD-31 A).
+7. **How `make test-docker` reaches the daemon.** The owner and the agents run as the owner's account; the daemon accepts only `mcworker`. Options, all leaving the owner's account **without** root rights (each gives it the rights of `mcworker`, which is unavoidable if the owner's account starts the tests, and is the account that would run the jobs anyway):
+
+   | Option | How | For | Against |
+   |---|---|---|---|
+   | T1 | `make test-docker` builds the test binaries (`go test -c -tags docker`) as the owner, then runs each as `mcworker` through **one root-owned wrapper**, allowed by a single `sudoers` rule for the owner's account, `(mcworker) NOPASSWD: <wrapper path>`. The wrapper reads the test binary from standard input, writes it into a fresh private directory of `mcworker`, runs it with a fixed environment (`PATH`, `HOME`, `DOCKER_HOST`, `XDG_RUNTIME_DIR`) and a validated `-test.run` / `-test.v` argument list, and deletes it | tests run with the same identity, socket, cgroup delegation and image store as the production worker, which is what the gate evidence must show; `sudo` drops the owner's environment (no database URL or token reaches the tests); the owner's home stays unreadable to `mcworker`; one rule, one path | one root-owned script to write, review and install (V3-1r); a NOPASSWD rule lets any process of the owner's account, agents included, run code as `mcworker` (OD-36) |
+   | T2 | Grant the owner's account access to the socket with a POSIX ACL on `/run/user/<uid>` and `docker.sock`; tests run as the owner with `DOCKER_HOST` set | no sudo; simplest test command | `/run/user/<uid>` is recreated at every boot and the socket at every daemon restart, so the ACL needs a systemd unit to reapply it; the test process runs as the owner, not as `mcworker`, so it does not test the production identity; the owner's environment is inherited by the tests |
+   | T3 | Keep a checkout inside the `mcworker` account and run `make test-docker` there (`sudo -iu mcworker`, or a login as `mcworker`) | tests run exactly as production | needs a broad `sudo -u mcworker` rule or a second login; a second checkout, Go toolchain and module cache for `mcworker` to keep in sync with each agent's branch; agents cannot drive it from their worktrees |
+
+   **Pick: T1.** It is the only option where the test process has the production identity while the agents keep working from their own worktrees, and its `sudo` rule is one fixed path with no arguments the caller controls beyond a validated test filter. T2 tests the wrong identity and needs a reapply unit; T3 duplicates the toolchain and checkout. Whether the rule is NOPASSWD (agents can run the tests) or asks for the owner's password (only the owner can) is OD-36.
+8. **The owner's own `docker` group membership.** Nothing in V3-1 needs the owner's account in group `docker`: container work goes through `mcworker`. The rootful daemon still runs `minicloud-postgres` and `make db-up` uses it, so leaving that group is outside this ADR and is not required by it.
 
 ## 11. Testing plan (the V3-1 gate evidence)
 
@@ -454,11 +490,12 @@ Proposed: the CLI, absolute path, explicit environment (Section 6.4), no shell. 
 [Proposed]
 
 - Build tag `docker`; the normal suites do not compile them, so `go test ./...` and the gates are unchanged.
-- `make test-docker` runs them; it is **heavy** (`AGENTS.md` section 5: proposed amendment AM-3) and takes the shared lock.
+- **What they test (OD-30 C).** [Decided: owner OD-30; consequences Proposed] V3-1 tests run the worker's `container` task, the self-check, the reapers and the stop path directly, at worker package level (`internal/executor`, `internal/worker`), under the `docker` tag. Where a worker-level end-to-end test needs a coordinator (for example `ExecuteAndReport` with renewals, cancellation and declines), it uses a **test-only** path compiled only under the `docker` tag: an `httptest` fake coordinator, or an in-process coordinator with in-memory storage whose registry the test file adds `container` to. No binary and no production setting can reach that path. The coordinator-to-container end-to-end run through `POST /v1/jobs`, with PostgreSQL, moves to V3-2.
+- `make test-docker` runs them as the `mcworker` account through the Section 10.3 item 7 wrapper (pick T1); it is **heavy** (`AGENTS.md` section 5: proposed amendment AM-3) and takes the shared lock. It needs slice V3-1r done; before that it fails with a pointer to the runbook.
 - Docker absent or unreachable under `make test-docker` is a **FAIL**, not a SKIP: the owner asked for these tests by running the target. (Without the target nothing runs, so nothing is skipped silently.)
-- Test image: one small public image pinned by digest (for example busybox), pre-pulled by the owner; the target fails with the exact `docker pull` command if it is missing. Tests never pull.
-- Every test container carries `io.minicloud.managed=1` and a per-run label `io.minicloud.test_run=<random>`; every test ends by asserting no container with its run label remains, and never touches anything else. `minicloud-postgres` is never stopped (Docker is not restarted by any test: daemon-down cases point `DOCKER_HOST` at a non-existent socket instead).
-- End-to-end lifecycle tests that start a coordinator use the same own-database guard as `make test-db` (`minicloud_<agent>_test`, refusing `minicloud_test`).
+- Test image: one small public image pinned by digest (busybox, Section 10.3 item 6), pre-pulled by the owner into the `mcworker` daemon; the target fails with the exact `docker pull` command if it is missing. Tests never pull.
+- Every test container carries `io.minicloud.managed=1` and a per-run label `io.minicloud.test_run=<random>`; every test ends by asserting no container with its run label remains, and never touches anything else. Tests use only the `mcworker` daemon, so `minicloud-postgres` on the rootful daemon is out of their reach; no test restarts a daemon: daemon-down cases point `DOCKER_HOST` at a non-existent socket instead.
+- V3-1 Docker tests use no database (the test-only coordinator path uses in-memory storage), so the wrapper passes no database URL. The V3-2 end-to-end run uses the same own-database guard as `make test-db` (`minicloud_<agent>_test`, refusing `minicloud_test`).
 - No host path is passed to Docker, so the snap `/tmp` limitation (if it ever applies again) does not affect the tests; test scratch files stay under the worktree anyway.
 
 ### 11.2 Escape probes (planned; each asserts the attack fails and the worker stays healthy)
@@ -478,17 +515,17 @@ Proposed: the CLI, absolute path, explicit environment (Section 6.4), no shell. 
 
 | Test | Workload | Expected |
 |---|---|---|
-| OOM bomb | allocate past `memory_mb` | `OOMKilled`, class per OD-34; worker RSS and host free memory recover; other jobs unaffected |
+| OOM bomb | allocate past `memory_mb` | `OOMKilled`, PERMANENT (OD-34 A); worker RSS and host free memory recover; other jobs unaffected |
 | Fork bomb | fork until failure | stops at `pids`; container still killable within the stop budget; host process count rises by at most `pids` |
 | CPU spin | spin on all cores with `cpus_milli` 500 | container CPU usage near 0.5 CPU (cgroup `cpu.stat`), not all cores |
 | Disk fill | write to `/work` until error, small program, `tmpfs_mb + 8 < memory_mb` | `ENOSPC` at `tmpfs_mb`; Docker root directory size unchanged |
 | `tmpfs` over memory | hold memory in a child process, then fill `/work` and `/tmp` so the total passes `memory_mb` | the writer is OOM-killed, not ENOSPC; mapped as an OOM (Section 7.5) even when the program's exit code is 0 [Measured: FR1 P3] |
 | Output flood | write 1 GiB to stdout and stderr | stored output exactly 64 KiB with the marker; worker RSS bounded; no host log file |
-| Oversized request | every Section 4.2 limit plus one | 400 at submission; nothing stored |
+| Oversized request | every Section 4.2 limit plus one | V3-1: `Validate` and the joined-limits check reject it (PERMANENT on the worker, nothing created); V3-2: 400 at submission, nothing stored |
 
 ### 11.4 Lifecycle tests (planned)
 
-Cancel mid-run (container gone within the stop budget, job `CANCELLED`); timeout (TRANSIENT, container gone); lease loss (renewals answered 409 or blocked: container gone, nothing reported); worker SIGTERM (drain stops containers); worker SIGKILL then restart (startup reaper removes the orphan); worker SIGKILL without restart (deadline reaper on a sibling removes it); reaper never touches an unmanaged container (positive control: a labelled container is removed in the same run); daemon unreachable (self-check fails, `container` not advertised); verification mismatch (simulated with a fake `docker` binary that drops a flag: decline and capability broken); command not found (PERMANENT).
+All at worker level with the test-only coordinator path (Section 11.1); the same cases through the real coordinator and PostgreSQL are V3-2. Cancel mid-run (renewal answers `cancel_requested`: container gone within the stop budget, the worker follows the ADR-0016 cancel path); timeout (TRANSIENT, container gone); lease loss (renewals answered 409 or blocked: container gone, nothing reported); worker SIGTERM (drain stops containers); worker SIGKILL then restart (startup reaper removes the orphan); worker SIGKILL without restart (deadline reaper on a sibling removes it); reaper never touches an unmanaged container (positive control: a labelled container is removed in the same run); daemon unreachable (self-check fails, `container` not advertised); verification mismatch (simulated with a fake `docker` binary that drops a flag: decline and capability broken); command not found (PERMANENT).
 
 ### 11.5 Test-plan rows
 
@@ -500,23 +537,24 @@ The rows "Container Escape Probing", "Resource Limit Constraints" and "Filesyste
 
 | Slice | Content | Builder (proposed) |
 |---|---|---|
-| V3-1a | `container` payload schema and `Validate`; coordinator setting (off by default) and image allowlist; `memory_mb` required for `container`; 400 cases; no execution | Gemini |
-| V3-1b | Docker CLI runner: create, verify, start, output caps, exit mapping; the Section 7.7 changes to `internal/executor` and `ExecuteAndReport`; worker settings (docker path, allowlist, worker ID check); self-check and `container` advertisement; decline reason `container_unavailable` | Claude Code |
+| V3-1a | `container` payload schema and `Validate`; the joined-limits check (Section 4.2) as one function; `memory_mb` required for `container`; unit tests for every rejection; guard test that every coordinator configuration still rejects `container` with 400 unknown task type (OD-30 C); no coordinator setting, no execution | Gemini |
+| V3-1r | Owner runbook for the `mcworker` rootless daemon (Section 10.3): account, subordinate IDs, `dockerd-rootless-setuptool.sh`, lingering, cgroup delegation check, AppArmor sysctl note, test image pulled into that daemon, the T1 wrapper script and its `sudoers` rule (per OD-36). Gemini writes it; the owner runs the `sudo` steps and pastes the real output, which turns the Section 10.3 **[Unmeasured]** facts into measured ones. **Must be done before any V3-1 Docker code is tested** (V3-1b onward) | Gemini writes, owner runs |
+| V3-1b | Docker CLI runner: create, verify, start, output caps, exit mapping; the Section 7.7 changes to `internal/executor` and `ExecuteAndReport`; worker-side configuration as Go values set by tests (docker path, `DOCKER_HOST`, allowlist, worker ID check), no environment setting; self-check (with the `rootless` check) and the `container` advertisement function; decline reason `container_unavailable`; repeats the Section 1.3 probes under the `mcworker` daemon | Claude Code |
 | V3-1c | Stop path for timeout, cancel, lease loss and shutdown; cleanup on every path; startup and deadline reapers | Claude Code |
-| V3-1d | `docker` build tag, `make test-docker`, escape, limit and lifecycle tests (Section 11), mutation proofs; overhead measurement (Section 4.3) | Claude Code builds, Gemini audits and adds attacks |
-| V3-1e | OD-32 setup runbook (for example rootless Docker for a dedicated account), test-plan rows, gate evidence for V3-1 | Gemini |
+| V3-1d | `docker` build tag, `make test-docker` through the T1 wrapper, escape, limit and lifecycle tests at worker level with the test-only coordinator path (Section 11), mutation proofs; overhead measurement (Section 4.3) | Claude Code builds, Gemini audits and adds attacks |
+| V3-1e | Test-plan rows, gate evidence for V3-1 | Gemini |
 
-V3-1a can merge alone (it only validates). V3-1b must not be enabled in a release before V3-1c, because without the stop path a cancelled job leaves a running container.
+V3-1a can merge alone (it only validates). Nothing in V3-1 can be enabled in production (OD-30 C). V3-2 wires `container` into the coordinator and worker with authentication, adds the settings (AM-5) and the coordinator-to-container end-to-end tests; it requires V3-1c, because without the stop path a cancelled job leaves a running container.
 
 ## 13. Proposed amendments (not applied here)
 
 | ID | Target | Change |
 |---|---|---|
 | AM-1 | ADR-0023 Section 7.5 and `docs/protocol.md` | add decline reason `container_unavailable` (worker-scoped cool-down) |
-| AM-2 | ADR-0015 | the Section 7.5 mapping, including the OD-34 and OD-35 answers |
-| AM-3 | `AGENTS.md` section 5 | `make test-docker` is heavy; correct the snap line (Section 1.2) |
+| AM-2 | ADR-0015 | the Section 7.5 mapping, with the owner's answers: an out-of-memory kill is PERMANENT (OD-34 A); exit 126 or 127 is PERMANENT only with the docker-init `exec ... failed` line for `command[0]`, every other 126 or 127 is UNKNOWN like any non-zero exit (OD-35 A) |
+| AM-3 | `AGENTS.md` section 5 | `make test-docker` is heavy, runs as `mcworker` through the T1 wrapper (Section 10.3) and needs V3-1r; correct the snap line (Section 1.2) |
 | AM-4 | `docs/security/field-limits.md` | the Section 4.2 caps |
-| AM-5 | `docs/configuration.md` | the new coordinator and worker settings, with defaults off |
+| AM-5 | `docs/configuration.md` | the coordinator and worker settings for container jobs, defaults off; added by V3-2, not before (OD-30 C) |
 | AM-6 | `docs/security/test-plan.md` section 3.1 | test names, after V3-1e |
 
 ## 14. Threats and failure modes not covered elsewhere
@@ -526,24 +564,32 @@ V3-1a can merge alone (it only validates). V3-1b must not be enabled in a releas
 | Daemon silently ignores an isolation flag | verify after create (Section 6.3) |
 | Payload smuggles a flag (for example `command` element `--privileged`) | `command` goes after the image name, so Docker passes it to the program; flags before the image are built only by the worker; tested in V3-1d (planned test) |
 | Image `ENTRYPOINT` changes what runs (the payload's `command` would become its arguments) | `--entrypoint ""` on every create and the `Config.Entrypoint` check (Sections 6.1, 6.3); on an image with an `ENTRYPOINT` tested in V3-1d |
-| Image name injects a flag (starts with `-`) | the `image` rule rejects a leading `-` and any whitespace whatever the OD-31 answer (Section 4.2); with OD-31 A the allowlist rejects it too |
+| Image name injects a flag (starts with `-`) | the `image` rule rejects a leading `-` and any whitespace (Section 4.2); the allowlist (OD-31 A) rejects it too |
 | Terminal escapes in output | stored as text; `mc` already strips escapes (SEC-048) |
 | Container name clash with a leftover | removed before create (Section 7.2 step 3) |
 | Reaper removes another system's container | label filter; tested with a positive control (Section 11.4) |
 | Docker events or time skew | the deadline reaper reads Docker's `StartedAt` (or `Created` before start, Section 7.6) and the host clock, same machine |
-| Worker account compromised | OD-32: root-equivalent with option A |
+| Worker account compromised | OD-32 B: the attacker gets the rights of `mcworker` and its rootless daemon, not root |
+| Worker pointed at the rootful daemon (wrong `DOCKER_HOST`) | the self-check requires `rootless` (Section 8.1 item 5): `container` is not advertised |
+| Test wrapper abused to run code as `mcworker` | inherent in T1 (Section 10.3 item 7): it gives the owner's account `mcworker` rights only, never root; OD-36 decides whether agents can use it without the owner's password |
 
 ## 15. Owner questions
 
+OD-30 to OD-35 were answered by the owner on 2026-12-09 (Status section). The options and recommendations below are kept as the record of what was weighed. OD-36 is open.
+
 ### OD-30: Who may run container jobs (trust scope)
+
+**Answered (owner, 2026-12-09): C.** No production setting may enable container jobs before V3-2; consequences in Sections 2, 4.4, 11 and 12.
 
 - **A. Owner only, off by default until V3-2.** The coordinator setting is off by default; when the owner turns it on, anyone who can reach the coordinator port can submit, which with the `127.0.0.1` default means users of this machine. Consequence: usable now for the owner's own experiments; must not be turned on while the port is reachable from a network.
 - **B. Any API client once enabled.** Same mechanism, but documented as safe for anyone's workload. Consequence: relies entirely on the Section 6 isolation and on SEC-004 being acceptable; any LAN exposure lets strangers run code (contained, but using your machine).
 - **C. No container jobs before V3-2 authentication.** Build V3-1 and its tests, but the coordinator refuses `container` until authenticated clients exist. Consequence: safest; container jobs wait for V3-2.
 
-Recommendation: **A**. It is the honest description of SEC-004 today, keeps the default safe, and lets V3-1 be tested end to end.
+Recommendation (not taken): **A**. It is the honest description of SEC-004 today, keeps the default safe, and lets V3-1 be tested end to end.
 
 ### OD-31: Image policy
+
+**Answered (owner, 2026-12-09): A.** Digest allowlist, pre-pulled by the owner, worker never pulls (Section 5).
 
 - **A. Digest allowlist, pre-pulled by the operator, worker never pulls.** Consequence: no registry or network in the job path, no pull failures, image disk under your control; every new image is one config change and one `docker pull` by hand.
 - **B. Any image by digest, pulled on demand.** Consequence: flexible; the daemon needs internet, pulls add timeouts, failure classes and disk growth, and any public image can run.
@@ -553,14 +599,18 @@ Recommendation: **A** for V3-1. B can come later additively.
 
 ### OD-32: Docker access model
 
+**Answered (owner, 2026-12-09): B, now.** Rootless Docker under a separate Linux account for MiniCloud workers (for example `mcworker`), set up before any V3-1 Docker code is tested; not the owner's own account. The recommendation below (A for the development slices) was not taken: no V3-1 code is tested on the rootful daemon (Sections 10.2, 10.3, slice V3-1r).
+
 - **A. Rootful daemon, worker user in group `docker` (as measured today).** Consequence: works now with no setup; the worker is root-equivalent, so a worker bug or a taken-over worker account owns the machine.
 - **B. Rootless Docker for a dedicated worker account.** Consequence: a container escape or a worker compromise gets only that account; one-time setup (`dockerd-rootless-setuptool.sh`, already installed); limits work because `cpu`, `memory` and `pids` are delegated (measured), but `io` and `cpuset` are not (not needed here); rootless networking is slower (irrelevant with no network); AppArmor is usually not applied under rootless Docker, so the AppArmor checks of Sections 6.3 and 8.1 give way to a `rootless` check and the user namespace becomes the main barrier besides seccomp (not measured here).
 - **C. Rootful daemon with `userns-remap`.** Consequence: container root maps to an unprivileged host UID, but the socket is still root-equivalent; it is a daemon-wide change that also affects `minicloud-postgres` and its volume ownership.
 - **D. A socket proxy that allows only the needed API calls.** Consequence: limits what a compromised worker can ask Docker to do; an extra component to run and audit, and its filter must understand create options to be meaningful.
 
-Recommendation: **A** for the development slices V3-1a to V3-1d (test images only, owner-only per OD-30 A), and **B** before the V3-1 gate is claimed. This ADR does not change the Docker installation.
+Recommendation (not taken): **A** for the development slices V3-1a to V3-1d (test images only, owner-only per OD-30 A), and **B** before the V3-1 gate is claimed. This ADR does not change the Docker installation.
 
 ### OD-33: Network access for containers in V3
+
+**Answered (owner, 2026-12-09): A.** `--network none` only in V3 (Section 6.1).
 
 - **A. Never in V3 (`--network none` only).** Consequence: no exfiltration, no LAN access, no external side effects; jobs that need the network cannot run.
 - **B. Opt-in per job, egress to the internet only, host and LAN blocked.** Consequence: useful (downloads, APIs); needs a dedicated bridge network plus firewall rules that block the host, the LAN and the metadata ranges, tested; retries may repeat external side effects.
@@ -570,12 +620,16 @@ Recommendation: **A**. "Network default-deny where practical" is fully met; B or
 
 ### OD-34: Failure class of an out-of-memory kill
 
+**Answered (owner, 2026-12-09): A.** PERMANENT (Section 7.5, AM-2).
+
 - **A. PERMANENT.** Consequence: the same job with the same memory limit would very likely be killed again, so no retries are wasted; the client resubmits with more `memory_mb`. A rare non-deterministic OOM is not retried.
 - **B. UNKNOWN (retryable, the default for task failures).** Consequence: consistent with other failures; typically burns all `max_attempts` on a job that cannot fit.
 
 Recommendation: **A**.
 
 ### OD-35: Which exits 126 and 127 are PERMANENT
+
+**Answered (owner, 2026-12-09): A.** PERMANENT only for a docker-init exec failure; every other exit 126 or 127 is an ordinary failure, UNKNOWN (Section 7.5, AM-2).
 
 Exit 126 and 127 mean "not executable" and "not found" by shell convention, but with `--init` they arrive the same way whether docker-init could not start the command, a shell inside the job could not find a program, or the program chose that code [Measured: FR1 P2].
 
@@ -585,8 +639,17 @@ Exit 126 and 127 mean "not executable" and "not found" by shell convention, but 
 
 Recommendation: **A**.
 
+### OD-36: May agents run `make test-docker` without the owner's password
+
+Open. Context: Section 10.3 item 7, pick T1. The `sudoers` rule lets the owner's account run the root-owned test wrapper as `mcworker`. Agents run as the owner's account.
+
+- **A. NOPASSWD.** Any process of the owner's account, agents included, can run test binaries as `mcworker` without a prompt. Consequence: the V3-1b to V3-1d builders and the auditor can run `make test-docker` and mutation proofs themselves, as they run `make test-db` today; a compromised agent session gets `mcworker` rights (that account's rootless daemon and files, not root and not the owner's files beyond what the owner's account already has).
+- **B. Password required.** Only the owner, at a terminal, can run the tests. Consequence: `mcworker` stays out of reach of unattended processes; every Docker test run, including each mutation proof, waits for the owner, and agents must report Docker tests as **designed, not executed** until the owner runs them.
+
+Recommendation: **A**. The rights it hands out are those of the account built to run hostile jobs, never root; without it the V3-1 gate evidence (Section 11) depends on the owner running every test and mutation by hand. The runbook (V3-1r) installs the rule in whichever form the owner picks.
+
 ## 16. Consequences
 
-- **Positive.** Client-chosen programs can run without touching the host; no new dependency, no migration, no new `/v1` field; container jobs reuse placement, admission, declines, leases and cancellation unchanged; the default stays off.
-- **Negative.** Docker becomes a runtime dependency of container workers; with OD-32 A the worker account is root-equivalent; images must be pulled by hand (OD-31 A); output stays one 64 KiB string; Docker's isolation shares the host kernel (Section 3.3).
+- **Positive.** Client-chosen programs can run without touching the host, and a full container escape gets an unprivileged account, not root (OD-32 B); no new dependency, no migration, no new `/v1` field; container jobs reuse placement, admission, declines, leases and cancellation unchanged; the default stays off.
+- **Negative.** Docker becomes a runtime dependency of container workers; the worker that runs container jobs runs as a separate account with its own rootless daemon and image store, set up once by the owner (V3-1r); images must be pulled by hand into that daemon (OD-31 A); container jobs cannot run through the coordinator before V3-2 (OD-30 C), so V3-1 evidence is worker-level only; output stays one 64 KiB string; Docker's isolation shares the host kernel (Section 3.3).
 - **Open until measured.** Shim memory per attempt and start latency under load: V3-1d measures them. One idle run of create, inspect, `start -a` and rm took a median 221.5 ms on the measured machine [Measured: FR1 P8]; that is not a claim for any other machine or load.
