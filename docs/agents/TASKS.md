@@ -62,6 +62,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1-ADR`, based on `origin/main`. Status: in progress.
 - Goal: write `docs/adr/0024-docker-executor.md` (Status Proposed) for roadmap V3-1: scope and trust, the `container` task type, image policy, Docker access, isolation settings, lifecycle, fail closed, resource interplay, testing plan, slices V3-1a to V3-1e, and owner questions OD-30 to OD-34. No code, no migration, no setting; the Docker installation is not changed.
 - Owned files: `docs/adr/0024-docker-executor.md` (new), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-ADR.md`.
+- Fix round 1 (2026-12-08): F-V3-1-ADR-audit-1 to -7 fixed in the ADR, one commit each; Docker facts measured with real `busybox:1.37` containers (owner approval 2026-12-08, probes P1 to P11, new ADR Section 1.3); new owner question OD-35 (which exits 126 and 127 are PERMANENT). Report: `reports/claude/V3-1-ADR.md` section "Fix round 1".
 
 ### TEST-HYGIENE-2-audit — Light audit of TEST-HYGIENE-2 (test only)
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/TEST-HYGIENE-2-audit`, based on `origin/agent/claude/TEST-HYGIENE-2` (`6ef6d69`). Status: in progress.
