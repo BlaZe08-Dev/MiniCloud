@@ -192,9 +192,13 @@ func TestAudit_V23d2b_Attack3_CheckLeaseRenewalRacesAndLeak(t *testing.T) {
 			}()
 			close(done)
 		}()
-		clk.BlockUntil(1, time.Second)
-		clk.Advance(time.Second) // trigger renew -> 409
+		// The decline holds the delivery budget timer; the renewal goroutine arms its timer on its own
+		// schedule. Advance only once both are armed, or the renewal timer misses this step.
 		<-declineStarted
+		if !clk.BlockUntil(2, 10*time.Second) {
+			t.Fatalf("renewal and delivery budget timers not armed; pending=%d", clk.Pending())
+		}
+		clk.Advance(time.Second) // trigger renew -> 409
 		close(releaseDecline)
 		select {
 		case <-done:
@@ -249,9 +253,16 @@ func TestAudit_V23d2b_Attack3_CheckLeaseRenewalRacesAndLeak(t *testing.T) {
 			}()
 		}
 		worker.CloseIdleConnectionsForTest(a)
-		runtime.GC()
-		time.Sleep(50 * time.Millisecond)
-		after := runtime.NumGoroutine()
+		// Wait for exiting goroutines (connections, timers) to finish instead of a fixed sleep.
+		after := 0
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			runtime.GC()
+			if after = runtime.NumGoroutine(); after <= before+4 || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(time.Millisecond) // bounded poll interval
+		}
 		if after > before+4 {
 			t.Fatalf("goroutine leak: before=%d after=%d", before, after)
 		}
@@ -378,7 +389,11 @@ func TestAudit_V23d2b_Attack4_ProbeMisbehaviour(t *testing.T) {
 		probe.hang = nil
 		probe.mu.Unlock()
 		close(hang)
-		time.Sleep(50 * time.Millisecond)
+		// The hung call clears the busy flag when it returns; wait for that observed state.
+		waitFor(t, "hung probe call to return", func() bool {
+			_, err := worker.SampleMemoryForTest(context.Background(), a)
+			return !errors.Is(err, worker.ErrProbeBusyForTest)
+		})
 
 		// Third check must recover and pass.
 		a.ExecuteAndReport(context.Background(), asg("a3"))
@@ -565,12 +580,15 @@ func TestAudit_V23d2b_Attack6_DeclineMatrixAndRedirects(t *testing.T) {
 			}()
 			wantRetry := (status >= 201 && status < 300) || status == 408 || status == 429 || status >= 500
 			if wantRetry {
-				clk.BlockUntil(3, time.Second) // renew + budget + backoff
+				if !clk.BlockUntil(3, 10*time.Second) { // renew + budget + backoff
+					srv.Close()
+					t.Fatalf("status %d: renew, budget and backoff timers not armed; pending=%d", status, clk.Pending())
+				}
 				clk.Advance(6 * time.Second)
 			}
 			select {
 			case <-done:
-			case <-time.After(2 * time.Second):
+			case <-time.After(10 * time.Second):
 				srv.Close()
 				t.Fatalf("status %d hung", status)
 			}
@@ -632,15 +650,15 @@ func TestAudit_V23d2b_Attack6_DeclineMatrixAndRedirects(t *testing.T) {
 	})
 }
 
-// Attack 7: Registration and checks_resources timing (a.mu hold with 1.9s probe).
+// Attack 7: Registration and checks_resources timing (a.mu held by register during its probe call).
 func TestAudit_V23d2b_Attack7_RegistrationLockAndProbeTiming(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
 
-	slowProbe := &sleepProbe{d: 1900 * time.Millisecond}
-	a := newAuditAgent(srv.URL, 2, &spyTask{}, slowProbe, nil, nil)
+	probe := &blockingProbe{entered: make(chan context.Context, 1), release: make(chan struct{})}
+	a := newAuditAgent(srv.URL, 2, &spyTask{}, probe, nil, nil)
 	worker.AttachNodeForTest(a, "node-1")
 
 	start := time.Now()
@@ -648,31 +666,47 @@ func TestAudit_V23d2b_Attack7_RegistrationLockAndProbeTiming(t *testing.T) {
 	go func() {
 		regDone <- worker.RegisterForTest(context.Background(), a)
 	}()
-	time.Sleep(100 * time.Millisecond)
+	// Register now holds a.mu and is inside its probe call, which blocks until released.
+	probeCtx := <-probe.entered
 
-	// availableSlots and heartbeat must NOT block behind register's 1.9s probe call.
+	// availableSlots and heartbeat must NOT block behind register's probe call. Register gives the
+	// probe up only when probeCtx ends (2 s), so a heartbeat that waited for a.mu cannot finish
+	// before probeCtx.Err() is set.
 	t0 := time.Now()
 	_ = worker.AvailableSlotsForTest(a)
 	if err := worker.SendHeartbeatForTest(context.Background(), a); err != nil {
 		t.Fatal(err)
 	}
 	hbDur := time.Since(t0)
-	if hbDur > 500*time.Millisecond {
-		t.Fatalf("heartbeat/availableSlots blocked for %v during slow register", hbDur)
+	if err := probeCtx.Err(); err != nil {
+		t.Fatalf("heartbeat/availableSlots finished only after register gave up its probe call (%v, took %v)", err, hbDur)
 	}
+	close(probe.release)
 	if err := <-regDone; err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("slow register (1.9s probe) finished in %v; heartbeat+availableSlots took %v", time.Since(start), hbDur)
+	t.Logf("register finished in %v; heartbeat+availableSlots took %v while its probe call was blocked", time.Since(start), hbDur)
 }
 
-type sleepProbe struct{ d time.Duration }
+// blockingProbe hands each Telemetry call's context to entered, then blocks until release closes or
+// that context ends.
+type blockingProbe struct {
+	entered chan context.Context
+	release chan struct{}
+}
 
-func (s *sleepProbe) Hardware(context.Context) (domain.NodeHardware, error) {
+func (s *blockingProbe) Hardware(context.Context) (domain.NodeHardware, error) {
 	return domain.NodeHardware{OS: "linux", Arch: "amd64"}, nil
 }
-func (s *sleepProbe) Telemetry(context.Context) (domain.NodeTelemetry, error) {
-	time.Sleep(s.d)
+func (s *blockingProbe) Telemetry(ctx context.Context) (domain.NodeTelemetry, error) {
+	select {
+	case s.entered <- ctx:
+	default:
+	}
+	select {
+	case <-s.release:
+	case <-ctx.Done():
+	}
 	v := int64(1024) * cMiB
 	return domain.NodeTelemetry{MemoryAvailableBytes: &v}, nil
 }
