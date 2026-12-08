@@ -81,3 +81,13 @@ func CheckedForTest(a *Agent) int {
 
 // DetachNodeForTest clears the attached node ID, as the node goroutine does on detach.
 func DetachNodeForTest(a *Agent) { a.nodeAttached.Store(nil) }
+
+// SampleMemoryForTest makes one sampleMemory call under checkMu, as its callers do.
+func SampleMemoryForTest(ctx context.Context, a *Agent) (*int64, error) {
+	a.checkMu.Lock()
+	defer a.checkMu.Unlock()
+	return a.sampleMemory(ctx)
+}
+
+// ErrProbeBusyForTest is errProbeBusy.
+var ErrProbeBusyForTest = errProbeBusy
