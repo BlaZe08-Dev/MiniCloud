@@ -158,7 +158,7 @@ func (l *AssignmentLoop) checkStaleHeartbeat(ctx context.Context) {
 
 // kickAssignment asks the assignment loop for a pass: after a submit and whenever a worker slot
 // frees (a committed result, an accepted decline, a cancel that drops a reservation, a swept
-// lease; RR-WAKE). It never blocks and takes no lock; a pending kick absorbs this one. Without a
+// lease, a job failed at the placement time limit; RR-WAKE). It never blocks and takes no lock; a pending kick absorbs this one. Without a
 // running loop (fifo_pull) the signal stays in the buffer and nothing reads it. Callers send it
 // only after the repository call that freed the slot has returned.
 func (s *Service) kickAssignment() {

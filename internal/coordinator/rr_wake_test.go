@@ -305,3 +305,54 @@ func TestRRWake_RoundRobinDrainsWithoutTicker(t *testing.T) {
 	}
 	t.Logf("%d jobs on %d one-slot workers drained in %v (interval %v)", jobs, workers, elapsed, settings.Interval)
 }
+
+// wakeUnplaceableRepo is the sweeper fake with the unplaceable steps of ADR-0023 Section 6.1.4.
+type wakeUnplaceableRepo struct {
+	*sweepFakeRepo
+	mu      sync.Mutex
+	failed  int
+	failErr error
+}
+
+func (r *wakeUnplaceableRepo) MarkUnplaceable(context.Context, storage.UnplaceableParams) (storage.UnplaceableResult, error) {
+	return storage.UnplaceableResult{}, nil
+}
+
+func (r *wakeUnplaceableRepo) FailUnplaceable(context.Context, storage.UnplaceableParams) (storage.UnplaceableResult, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return storage.UnplaceableResult{Failed: r.failed}, r.failErr
+}
+
+func (r *wakeUnplaceableRepo) setFail(n int, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.failed, r.failErr = n, err
+}
+
+// A job failed at the placement time limit drops its reservation: the tick kicks, but only when
+// FailUnplaceable succeeded and failed at least one job.
+func TestRRWake_UnplaceableFailKicks(t *testing.T) {
+	repo := &wakeUnplaceableRepo{sweepFakeRepo: newSweepFakeRepo()}
+	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
+	svc.SetGracePeriods(0, sweepWindow)
+	sw := svc.NewLeaseSweeper(sweepInterval)
+	ctx := context.Background()
+	tick := func(at time.Duration, failed int, failErr error) func() error {
+		return func() error {
+			repo.set(sweepBase.Add(at), nil, nil, domain.SweepResult{})
+			repo.setFail(failed, failErr)
+			return sw.Tick(ctx)
+		}
+	}
+	if wakeKicks(t, svc, tick(0, 0, nil), false) {
+		t.Fatal("a tick that failed no job sent a kick")
+	}
+	if wakeKicks(t, svc, tick(sweepInterval, 1, errDBDown), false) {
+		t.Fatal("a failed FailUnplaceable call sent a kick")
+	}
+	if !wakeKicks(t, svc, tick(2*sweepInterval, 1, nil), false) {
+		t.Fatal("a job failed at the placement time limit sent no kick")
+	}
+	wakeNoBlock(t, svc, tick(3*sweepInterval, 1, nil))
+}
