@@ -25,47 +25,27 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | REL-8 | Post-release updates for v1.4.0 (docs only) | Gemini | orchestrator review | agent/gemini/REL-8 | in progress |
-| AGENTS-1 | AGENTS.md rules for a third agent (claude2) and parallel work (docs only) | Gemini | orchestrator review | agent/gemini/AGENTS-1 | in progress |
-| RR-WAKE | round_robin runs an assignment pass when a worker slot frees | Claude Code (claude) | Gemini | agent/claude/RR-WAKE | in progress |
-| RR-WAKE-audit | Audit the round_robin wake-on-freed-slot change (RR-WAKE) | Gemini | — | agent/gemini/RR-WAKE-audit | in progress |
-| TEST-HYGIENE-1 | No leftover test processes (Pdeathsig), fewer timing-sensitive tests (FLAKY-6) (test only) | Claude Code (claude2) | orchestrator choice | agent/claude2/TEST-HYGIENE-1 | in progress |
-| TEST-HYGIENE-1-audit | Light audit of TEST-HYGIENE-1 (test only) | Claude Code (claude) | — | agent/claude/TEST-HYGIENE-1-audit | in progress |
+| DOC-SYNC-19 | Record RR-WAKE and TEST-HYGIENE-1, back to one Claude (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-19 | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
 - Goal: record `v1.4.0` release facts (tag on `3a8b91b`, 2026-12-08, PR #122; owner gate counts and archive SHA-256) in `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md` (move merged tasks to Done, add REL-8), `docs/security/test-plan.md` (section 2.2 "Plain Go Load Generator" Executed), and `docs/release/RELEASE_CHECKLIST.md` (optional `-R` download verification note).
 - Owned files: `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `docs/security/test-plan.md`, `docs/release/RELEASE_CHECKLIST.md`, `reports/gemini/REL-8.md`.
 
-### AGENTS-1 — AGENTS.md rules for a third agent (`claude2`) and parallel work (docs only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/AGENTS-1`, based on `origin/main` at `3a8b91b`. Status: in progress.
-- Goal: add `claude2` (`~/MiniCloud-claude2`, `minicloud_claude2_test`, `agent/claude2/<id>`, `reports/claude2/`), the heavy-run `flock ~/.minicloud-heavy.lock` rule, and the parallel `docs/agents/TASKS.md` append/conflict rule to `AGENTS.md` (sections 5, 7, 9); check `CLAUDE.md` (no change needed); add `AGENTS-1` row/entry and replace the stale `FLAKY-4` queued line in `docs/agents/TASKS.md`.
-- Owned files: `AGENTS.md`, `docs/agents/TASKS.md`, `reports/gemini/AGENTS-1.md`.
-
-### RR-WAKE — round_robin runs an assignment pass when a worker slot frees
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/RR-WAKE`, based on `origin/main` at `5f9d133` (contains the AGENTS-1 merge). Status: in progress.
-- Goal: owner decision 2026-12-08 (fix the once-per-interval hand-out v1.4.0 documented): send the submit's non-blocking `assignKick` whenever a slot frees (committed result, accepted decline, cancel that ends a queued job, swept lease); keep every pass rule; no new setting; `fifo_pull` unchanged; amend ADR-0017; tests, mutants, before/after `make test-stress` and `mcbench s1`.
-- Owned files: `internal/coordinator/*.go`, `docs/adr/0017-assignment-round-robin.md` (dated amendment), `docs/agents/TASKS.md` (one row and entry), `reports/claude/RR-WAKE.md`.
-
-### RR-WAKE-audit — Audit the round_robin wake-on-freed-slot change (RR-WAKE)
-- Auditor: Gemini. Branch: `agent/gemini/RR-WAKE-audit`, based on `origin/main` at `a970e4c` (contains RR-WAKE merge). Status: in progress.
-- Goal: re-run RR-WAKE gates, 3x `make test-stress`, `mcbench s1`, >=6 mutants, and attacks B.1–B.8 (scope, kick sites/locks, running-cancel->sweep, pass storm/CPU/DB cost, fifo_pull, 200ms idle-poll gap, fairness, docs).
-- Owned files: `internal/coordinator/zz_audit_rrwake_test.go`, `docs/agents/TASKS.md` (one row and entry), `reports/gemini/RR-WAKE-audit.md`.
-
-### TEST-HYGIENE-1 — No leftover test processes, fewer timing-sensitive tests (test only)
-- Builder: Claude Code (`claude2`). Auditor: orchestrator choice. Branch: `agent/claude2/TEST-HYGIENE-1`, based on `origin/main` at `5f9d133`. Status: in progress.
-- Goal: (1) processes started by `tests/internal/sectest` `StartProc` die with the test process (`Pdeathsig`, GATE-3 open question 1), with a SIGKILL proof; (2) FLAKY-6: replace the sleeps and unsynchronised fake-clock steps listed in `reports/gemini/FLAKY-5-investigate.md` section 4 (Attack3, 4, 6, 7 in `internal/worker/zz_audit_v23d2b_test.go`; `TestWorkerLeaseE2E_WorkerWhoseRenewalsStopIsDeclaredLostAndAborts`) and fix `F-FLAKY-5-audit-1`, keeping what each test proves.
-- Owned files: `tests/internal/sectest/**`, `internal/worker/zz_audit_v23d2b_test.go`, `internal/worker/resource_check_fix2_test.go` (only if needed), `tests/integration/worker_lease_e2e_test.go`, `docs/agents/TASKS.md` (this row and entry), `reports/claude2/TEST-HYGIENE-1.md`.
-- Out of scope: production code; `internal/coordinator/*.go` (owned in parallel by `claude`).
-
-### TEST-HYGIENE-1-audit — Light audit of TEST-HYGIENE-1 (test only)
-- Auditor: Claude Code (`claude`), named by the orchestrator (AGENTS.md section 7: test-only change). Branch: `agent/claude/TEST-HYGIENE-1-audit`, based on `origin/agent/claude2/TEST-HYGIENE-1` at `e269d8a`. Status: in progress.
-- Goal: scope, Pdeathsig design and a by-hand SIGKILL proof, old vs new for each rewritten test with one injected fault each, the late-renewal count, the stack-match caveat, `-race -count=50` per changed test, `make gate`. No 500-run batches.
-- Owned files (no test file added): `docs/agents/TASKS.md` (this row and entry), `reports/claude/TEST-HYGIENE-1-audit.md`.
+### DOC-SYNC-19 — Record RR-WAKE and TEST-HYGIENE-1, back to one Claude (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-19`, based on `origin/main` at `01f06ec`. Status: in progress.
+- Goal: record AGENTS-1, RR-WAKE, RR-WAKE-audit, TEST-HYGIENE-1, TEST-HYGIENE-1-audit, and owner decision returning to one Claude Code builder plus Gemini (`claude2` worktree and database removed) across `AGENTS.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md`.
+- Owned files: `AGENTS.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/gemini/DOC-SYNC-19.md`.
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| TEST-HYGIENE-1-audit | Light audit of TEST-HYGIENE-1 (test only) | PR #128, merge commit 01f06ec (APPROVE WITH FINDINGS); auditor: Claude Code |
+| TEST-HYGIENE-1 | No leftover test processes (Pdeathsig), fewer timing-sensitive tests (FLAKY-6) (test only) | PR #127, merge commit d1a837a, audit PR #128, merge commit 01f06ec; builder: Claude Code (claude2); auditor: Claude Code (claude) |
+| RR-WAKE-audit | Audit the round_robin wake-on-freed-slot change (RR-WAKE) | PR #126, merge commit a3e88b1 (APPROVE, no findings); auditor: Gemini |
+| RR-WAKE | round_robin runs an assignment pass when a worker slot frees | PR #125, merge commit a970e4c, audit PR #126, merge commit a3e88b1; builder: Claude Code; auditor: Gemini |
+| AGENTS-1 | AGENTS.md rules for a third agent (claude2) and parallel work (docs only) | PR #124, merge commit 5f9d133; builder: Gemini; auditor: orchestrator review |
 | REL-7-audit | Audit the v1.4.0 release preparation before the owner tags | PR #122, merge commit 3a8b91b; released as v1.4.0 (tag on 3a8b91b, 2026-12-08); auditor: Gemini |
 | REL-7 | Prepare release v1.4.0 (the owner tags and publishes) | PR #121, merge commit 4f67fbc; audit PR #122, merge commit 3a8b91b; builder: Claude Code; auditor: Gemini (REL-7-audit) |
 | DOC-SYNC-18 | Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only) | PR #115, merge commit 340061b; builder: Gemini; auditor: orchestrator review |
