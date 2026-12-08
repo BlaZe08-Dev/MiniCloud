@@ -708,3 +708,120 @@ GATE PASSED (239 skipped; a skip is not a pass, AGENTS.md section 5) (full log: 
 - OD-30 to OD-35 open for the owner (OD-35 new).
 - Not measured: `AppArmorProfile` after a docker-init exec failure (the Section 8.1 canary path); rootless Docker AppArmor behaviour (rootless not set up). V3-1b and V3-1e cover them.
 - Gemini Section D notes not raised as findings and not changed: `docker stop` child kill before `docker kill`, and an image `ENTRYPOINT` with `command` appended (Section 6.3 now checks `Config.Cmd`; `Config.Entrypoint` is left as the image sets it).
+
+
+---
+
+## Fix round 2
+
+Task: V3-1-ADR fix round 2 (audit section "Fix round 1 check" on `origin/agent/gemini/V3-1-ADR-audit`, tip `db3e188`: all of F-1 to F-7 fixed, two new Minor findings, one nit). Branch `agent/claude/V3-1-ADR` from `c658966`; `origin/main` (`bf5c537`) already contained, no merge needed. Date 2026-12-09. OD-30 to OD-35 stay open.
+
+### FR2.1 Fixes
+
+| Finding | Commit | What changed |
+|---|---|---|
+| F-V3-1-ADR-audit-8 (ENTRYPOINT) | `1d7f0db` | Orchestrator choice applied: `command` is exactly what runs. Section 4.1 states it; Section 6.1 new row `--entrypoint ""` on every create; Section 6.3 step 2 new row `Config.Entrypoint` empty (`null` or `[]`), with the caveat that on busybox it is `null` without the flag too; Section 7.5 says `<command[0]>` is what docker-init execs because the entrypoint is cleared; Section 14 new threat row; Section 1.3 new row P12 and label `[Measured: FR2 Pn]`. The override on an image **with** an `ENTRYPOINT` is stated as not measured (V3-1d tests it). |
+| F-V3-1-ADR-audit-9 (hung CLI processes) | `05b806e` | Section 7.4 rewritten: every `docker` call is an `exec.CommandContext` child that is killed and waited for (`cmd.Wait` with `WaitDelay`) when its context ends; step 1 cancels and reaps the attached `docker start` (which only detaches, so stop follows); `docker stop` under its own `grace + 5 s` child context; `docker kill` only if stop failed and inspect does not show `exited` ("is not running" counts as success); `rm -f`; all under the 20 s budget; `Execute` never returns with a `docker` child still running. Design only. |
+| Nit (7.7 before 7.6) | `dab776d` | Section 7.6 moved before 7.7; numbers unchanged, so every cross-reference stays valid. |
+
+### FR2.2 Probe P12 (real containers, kept image only)
+
+No pull. Image `busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`. Probe rules of fix round 1 (`--network none`, both labels, `mc-probe-<n>`, scripts in `~/mc-docker-probe/`, removed after).
+
+Result: busybox has no `ENTRYPOINT` (`null`). With `--entrypoint ""` and `--init`, `Config.Entrypoint` is `null`, `Config.Cmd` is the given command, and the command runs (prints, exit 0). A missing `command[0]` under the same flags gives exit 127, `State.Error` `""`, and `[FATAL tini (7)] exec /nonexistent failed: No such file or directory`. Without the flag `Config.Entrypoint` is also `null`, so on this image the inspect check cannot show the flag was passed. No ADR or audit statement was contradicted.
+
+Script (`~/mc-docker-probe/p12.sh`, run as `bash ~/mc-docker-probe/p12.sh 2>&1 | tee ~/mc-docker-probe/p12.log`):
+
+```bash
+#!/bin/bash
+IMG=busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+L=(--network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe)
+run() { echo "\$ $*"; "$@"; echo "[rc=$?]"; }
+ins() { docker inspect "$1" --format 'Config.Entrypoint={{json .Config.Entrypoint}} Config.Cmd={{json .Config.Cmd}} HostConfig.Init={{.HostConfig.Init}}'; }
+echo "=== image's own entrypoint"
+run docker image inspect $IMG --format 'Config.Entrypoint={{json .Config.Entrypoint}} Config.Cmd={{json .Config.Cmd}}'
+echo "=== P12a no --entrypoint (baseline)"
+run docker create --name mc-probe-21 "${L[@]}" --log-driver none --init $IMG echo baseline
+ins mc-probe-21; run docker start -a mc-probe-21; docker rm -f mc-probe-21 >/dev/null
+echo "=== P12b --entrypoint \"\" with --init"
+run docker create --name mc-probe-22 "${L[@]}" --log-driver none --init --entrypoint "" $IMG echo cleared-entrypoint-runs
+ins mc-probe-22; run docker start -a mc-probe-22
+docker inspect mc-probe-22 --format 'ExitCode={{.State.ExitCode}} Error={{printf "%q" .State.Error}}'
+docker rm -f mc-probe-22 >/dev/null
+echo "=== P12c --entrypoint \"\" with --init, missing command[0]"
+run docker create --name mc-probe-23 "${L[@]}" --log-driver none --init --entrypoint "" $IMG /nonexistent arg1
+ins mc-probe-23; echo "\$ docker start -a mc-probe-23"; docker start -a mc-probe-23; echo "[rc=$?]"
+docker inspect mc-probe-23 --format 'ExitCode={{.State.ExitCode}} Error={{printf "%q" .State.Error}}'
+docker rm -f mc-probe-23 >/dev/null
+```
+
+Output:
+
+```
+=== image's own entrypoint
+$ docker image inspect busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec --format Config.Entrypoint={{json .Config.Entrypoint}} Config.Cmd={{json .Config.Cmd}}
+Config.Entrypoint=null Config.Cmd=["sh"]
+[rc=0]
+=== P12a no --entrypoint (baseline)
+$ docker create --name mc-probe-21 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none --init busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec echo baseline
+863377f6a352509698abc6cde79ce43a53a48440f2c714695e0c7794900d530c
+[rc=0]
+Config.Entrypoint=null Config.Cmd=["echo","baseline"] HostConfig.Init=true
+$ docker start -a mc-probe-21
+baseline
+[rc=0]
+=== P12b --entrypoint "" with --init
+$ docker create --name mc-probe-22 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none --init --entrypoint  busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec echo cleared-entrypoint-runs
+f9d7e8aaf7395fadf48ebec0b32031052a2f79c00c96aa3b0680ec23293fcd30
+[rc=0]
+Config.Entrypoint=null Config.Cmd=["echo","cleared-entrypoint-runs"] HostConfig.Init=true
+$ docker start -a mc-probe-22
+cleared-entrypoint-runs
+[rc=0]
+ExitCode=0 Error=""
+=== P12c --entrypoint "" with --init, missing command[0]
+$ docker create --name mc-probe-23 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none --init --entrypoint  busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec /nonexistent arg1
+f6cc7d66cd9d7c6fd24a10e767619e082683b9ff2bd9cb9f3c1deeaaab716300
+[rc=0]
+Config.Entrypoint=null Config.Cmd=["/nonexistent","arg1"] HostConfig.Init=true
+$ docker start -a mc-probe-23
+[FATAL tini (7)] exec /nonexistent failed: No such file or directory
+[rc=127]
+ExitCode=127 Error=""
+```
+
+End check (after deleting `~/mc-docker-probe/`):
+
+```
+$ docker ps -a --filter label=io.minicloud.test_run=v3-1-probe
+CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
+$ docker ps --filter name=minicloud-postgres
+CONTAINER ID   IMAGE                COMMAND                  CREATED       STATUS                    PORTS                      NAMES
+b27e5f0bf291   postgres:16-alpine   "docker-entrypoint.s…"   2 weeks ago   Up 55 minutes (healthy)   127.0.0.1:5433->5432/tcp   minicloud-postgres
+$ ls -d ~/mc-docker-probe
+ls: cannot access '/home/neelesh/mc-docker-probe': No such file or directory
+```
+
+### FR2.3 Gates (executed, on `effc916`)
+
+```
+$ make test-docs
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.716s
+$ make gate
+ok:     go version go1.27.4
+ok:     gofmt -l .
+ok:     go vet ./...
+ok:     go build ./...
+ok:     make test-docs
+ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+ok:     DB COVERAGE OK: 660 database skips, each in exactly one target
+PASS 875 SKIP 239 FAIL 0
+GATE PASSED (239 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+```
+
+`make test-db` not run (design only).
+
+### FR2.4 Open
+
+- `--entrypoint ""` on an image with an `ENTRYPOINT`, and the `Config.Entrypoint` value Docker stores then: V3-1d.
+- From fix round 1, still open: `AppArmorProfile` after a docker-init exec failure (canary path), rootless AppArmor behaviour.
