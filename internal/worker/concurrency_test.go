@@ -327,8 +327,8 @@ func (r *ccRig) start() {
 	go func() { r.runDone <- r.agent.Run(ctx) }()
 }
 
-// stop cancels Run and waits for it. On the fake clock the poll loop may sit in pollSleep, which
-// does not watch ctx (unchanged V1 behaviour), so the clock is advanced until Run returns.
+// stop cancels Run and waits for it. pollSleep watches ctx; the clock is still advanced until Run
+// returns, for any other timer the agent may wait on.
 func (r *ccRig) stop() {
 	r.t.Helper()
 	r.cancel()

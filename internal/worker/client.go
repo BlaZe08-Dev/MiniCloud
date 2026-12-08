@@ -60,7 +60,7 @@ const (
 	deliveryBackoffBase = 200 * time.Millisecond
 	deliveryBackoffMax  = 5 * time.Second
 
-	// IdlePollInterval is the work loop's sleep after an empty poll, after a WORKER_UNHEALTHY poll
+	// IdlePollInterval is the work loop's sleep after an empty poll (bar quickRepollDelays), after a WORKER_UNHEALTHY poll
 	// and after a nil assignment; it is also the base of the poll error backoff (ADR-0017
 	// Section 3.1).
 	IdlePollInterval = 200 * time.Millisecond
@@ -70,6 +70,12 @@ const (
 	// TestPollTiming_AcceptWindowExceedsBackoff pins.
 	MaxPollBackoff = 3 * time.Second
 )
+
+// quickRepollDelays are the sleeps after the empty polls that follow a committed result, in order,
+// before the loop falls back to IdlePollInterval (WORKER-REPOLL). Right after a commit the next job
+// is often not yet assigned (round_robin assigns in passes), so a full idle sleep there wastes up to
+// 200 ms per job; idle workers that did not just commit never use them. 70 ms in all, under one idle sleep.
+var quickRepollDelays = [...]time.Duration{10 * time.Millisecond, 20 * time.Millisecond, 40 * time.Millisecond}
 
 // ErrServiceUnavailable indicates an upstream coordinator or database outage (HTTP 503/5xx).
 var ErrServiceUnavailable = errors.New("service unavailable: database outage or coordinator failure")
@@ -131,6 +137,9 @@ type Agent struct {
 	// onAttemptDone, when set, is called by each attempt goroutine right after it released its
 	// slot (tests only; set before Run).
 	onAttemptDone func()
+	// repollsLeft is how many quick re-polls (quickRepollDelays) remain: a committed result sets it
+	// to the full count; work received, a failed poll or WORKER_UNHEALTHY clears it.
+	repollsLeft atomic.Int32
 
 	// Node reporting (node.go). nodeAttached is the node ID register() sends while the worker is
 	// attached to a node, nil otherwise; the node goroutine sets it, register() reads it. nodeWake
@@ -168,11 +177,26 @@ func (a *Agent) SetClock(c Clock) {
 // only; call before Run). End-to-end tests outside this package use it to give a real worker a fake probe.
 func (a *Agent) SetProbeFactory(f func(stateDir string) platform.Probe) { a.newProbe = f }
 
-// pollSleep blocks for d between work polls. It waits on the agent clock, which is the real
+// pollSleep blocks for d between work polls, or until ctx ends. It waits on the agent clock, which is the real
 // timer in production (the same wait as time.Sleep), so a test can observe every poll sleep and
 // check it against MaxPollBackoff (ADR-0017 INV-17).
-func (a *Agent) pollSleep(d time.Duration) {
-	<-a.clock.NewTimer(d).C()
+func (a *Agent) pollSleep(ctx context.Context, d time.Duration) {
+	t := a.clock.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C():
+	case <-ctx.Done():
+	}
+}
+
+// idleSleep is the sleep after an empty poll: the next quick re-poll delay while a commit's
+// re-polls remain, else IdlePollInterval.
+func (a *Agent) idleSleep(ctx context.Context) {
+	if n := a.repollsLeft.Load(); n > 0 && a.repollsLeft.CompareAndSwap(n, n-1) {
+		a.pollSleep(ctx, quickRepollDelays[len(quickRepollDelays)-int(n)])
+		return
+	}
+	a.pollSleep(ctx, IdlePollInterval)
 }
 
 // NewAgent constructs a new Worker Agent.
@@ -259,23 +283,26 @@ func (a *Agent) Run(ctx context.Context) error {
 		assignment, err := a.pollWork(ctx)
 		if err != nil {
 			<-sem // no attempt: the poll loop still owns the token and gives it back
+			if errors.Is(err, domain.ErrNoQueuedJobs) {
+				consecutiveFailures = 0
+				a.idleSleep(ctx)
+				continue
+			}
+			a.repollsLeft.Store(0) // quick re-polls never bypass the unhealthy wait or the backoff
 			if errors.Is(err, domain.ErrWorkerUnhealthy) {
 				consecutiveFailures = 0
 				slog.Info("worker is marked unhealthy by coordinator; waiting for heartbeat to restore health", "worker_id", a.cfg.WorkerID)
-				a.pollSleep(IdlePollInterval)
-			} else if errors.Is(err, domain.ErrNoQueuedJobs) {
-				consecutiveFailures = 0
-				a.pollSleep(IdlePollInterval)
+				a.pollSleep(ctx, IdlePollInterval)
 			} else if errors.Is(err, ErrServiceUnavailable) {
 				consecutiveFailures++
 				backoff := ComputeBackoffWithJitter(consecutiveFailures, IdlePollInterval, MaxPollBackoff)
 				slog.Warn("coordinator or database unavailable; backing off before next poll", "worker_id", a.cfg.WorkerID, "failures", consecutiveFailures, "backoff", backoff)
-				a.pollSleep(backoff)
+				a.pollSleep(ctx, backoff)
 			} else {
 				consecutiveFailures++
 				backoff := ComputeBackoffWithJitter(consecutiveFailures, IdlePollInterval, MaxPollBackoff)
 				slog.Warn("work poll error", "err", err, "backoff", backoff)
-				a.pollSleep(backoff)
+				a.pollSleep(ctx, backoff)
 			}
 			continue
 		}
@@ -283,9 +310,10 @@ func (a *Agent) Run(ctx context.Context) error {
 		consecutiveFailures = 0
 		if assignment == nil {
 			<-sem
-			a.pollSleep(IdlePollInterval)
+			a.idleSleep(ctx)
 			continue
 		}
+		a.repollsLeft.Store(0)
 
 		// Hand the token to the attempt goroutine, which releases it exactly once.
 		a.running.Add(1)
@@ -939,6 +967,7 @@ func (a *Agent) deliverResult(ctx context.Context, run *attemptRun, asg *coordin
 		status, code, reportErr = a.reportResult(dctx, asg.JobID, asg.AttemptID, asg.LeaseToken, exitCode, output, errSummary, errorClass)
 		if reportErr == nil {
 			slog.Info("result successfully committed", "job_id", asg.JobID, "attempt_id", asg.AttemptID, "exit_code", exitCode)
+			a.repollsLeft.Store(int32(len(quickRepollDelays)))
 			return
 		}
 		if !fallbackSent && isValidationRejection(status, code) {
