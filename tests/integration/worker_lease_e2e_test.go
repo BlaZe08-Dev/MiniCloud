@@ -1,9 +1,11 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -211,9 +213,10 @@ func TestWorkerLeaseE2E_WorkerWhoseRenewalsStopIsDeclaredLostAndAborts(t *testin
 	}
 	// The coordinator becomes reachable again: the zombie learns it was lost and aborts.
 	r.dropRenew.Store(false)
-	for i := 0; i < 4 && !r.isDone(); i++ { // the retry backoff is at most one renewal interval
+	// The retry backoff is at most one renewal interval. step returns only once the agent has
+	// finished or armed its next timer, so each renewal it triggered has been answered.
+	for i := 0; i < 4 && !r.isDone(); i++ {
 		r.step(5 * time.Second)
-		time.Sleep(2 * time.Millisecond)
 	}
 	r.waitDone()
 	if !r.task.cancelled.Load() {
@@ -245,6 +248,7 @@ func TestWorkerLeaseE2E_CancelDeliveredThroughRenewalStopsTask(t *testing.T) {
 }
 
 func TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob(t *testing.T) {
+	pre := workerGoroutines()
 	r := newLeaseRig(t)
 	r.dropRes.Store(true) // results cannot be delivered; renewals still work
 	close(r.task.release)
@@ -277,6 +281,12 @@ func TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob(t *tes
 	// still reach the coordinator after the clock moved on and stamp a later expiry (FLAKY-5). Refuse
 	// renewals from here on and count them: at most that one cancelled request may arrive.
 	r.returned.Store(true)
+	// Only an agent goroutine can send a renewal. Once none started by this test is left and no
+	// handler runs, every renewal sent after the agent returned has been counted (F-FLAKY-5-audit-1).
+	waitFor(func() bool { return len(newGoroutines(pre)) == 0 })
+	if g := newGoroutines(pre); len(g) != 0 {
+		t.Fatalf("agent goroutines still running after the agent returned:\n%s", strings.Join(g, "\n\n"))
+	}
 	waitFor(func() bool { return r.inFlight.Load() == 0 }) // a handler that missed the flag ends first
 	if n := r.inFlight.Load(); n != 0 {
 		t.Fatalf("%d coordinator requests still in flight", n)
@@ -294,4 +304,37 @@ func TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob(t *tes
 	if n := r.late.Load(); n > 1 {
 		t.Fatalf("%d renewals after the agent returned over 40 s, want at most the one cancelled request", n)
 	}
+}
+
+// workerGoroutines returns the stack of every goroutine running worker package code, keyed by its
+// "goroutine N" header.
+func workerGoroutines() map[string]string {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+	gs := map[string]string{}
+	for _, g := range bytes.Split(buf, []byte("\n\n")) {
+		if bytes.Contains(g, []byte("/internal/worker.")) {
+			hdr, _, _ := bytes.Cut(g, []byte(" ["))
+			gs[string(hdr)] = string(g)
+		}
+	}
+	return gs
+}
+
+// newGoroutines returns the stacks of worker goroutines that are not in pre.
+func newGoroutines(pre map[string]string) []string {
+	var out []string
+	for id, st := range workerGoroutines() {
+		if _, ok := pre[id]; !ok {
+			out = append(out, st)
+		}
+	}
+	return out
 }

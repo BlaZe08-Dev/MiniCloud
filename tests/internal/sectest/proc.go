@@ -120,7 +120,8 @@ func StartProc(t testing.TB, name, bin string, env []string) *Proc {
 	p.cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}, env...)
 	p.cmd.Stdout = p.Out
 	p.cmd.Stderr = p.Out
-	if err := p.cmd.Start(); err != nil {
+	p.cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	if err := startOnSpawner(p.cmd); err != nil {
 		t.Fatalf("start %s: %v", name, err)
 	}
 	p.PID = p.cmd.Process.Pid
@@ -130,6 +131,33 @@ func StartProc(t testing.TB, name, bin string, env []string) *Proc {
 	go func() { _ = p.cmd.Wait(); close(p.done) }()
 	t.Cleanup(func() { p.Kill9() })
 	return p
+}
+
+// Pdeathsig fires when the OS thread that forked the child exits, not when the process does, and
+// the Go runtime may retire any thread (for example one whose goroutine exited while locked). So
+// every child is forked from one goroutine that locks its thread and never returns: that thread
+// lives exactly as long as the test process, and the kernel kills the children when it dies.
+var spawnReq = make(chan spawnCall)
+
+type spawnCall struct {
+	cmd *exec.Cmd
+	err chan error
+}
+
+var spawnOnce sync.Once
+
+func startOnSpawner(cmd *exec.Cmd) error {
+	spawnOnce.Do(func() {
+		go func() {
+			runtime.LockOSThread() // never unlocked: the thread must outlive every child
+			for c := range spawnReq {
+				c.err <- c.cmd.Start()
+			}
+		}()
+	})
+	c := spawnCall{cmd: cmd, err: make(chan error, 1)}
+	spawnReq <- c
+	return <-c.err
 }
 
 // Kill9 sends SIGKILL to this process only and waits for it to be reaped.
