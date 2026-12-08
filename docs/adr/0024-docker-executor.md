@@ -165,9 +165,11 @@ No new top-level field: `task_type`, `payload`, `requirements`, `timeout_seconds
 | `env` | optional; at most 32 entries; name matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`; value at most 4096 bytes, no NUL byte, valid UTF-8 |
 | `limits.cpus_milli` | optional, default 1000; 100 to 64000 |
 | `limits.pids` | optional, default 256; 16 to 4096 |
-| `limits.tmpfs_mb` | optional, default 64; 1 to 4096; **must be less than `requirements.memory_mb`**, because `tmpfs` pages count against the container's memory limit |
-| `requirements.memory_mb` | **required** for `container`; it is the container's `--memory` |
+| `limits.tmpfs_mb` | optional, default 16; 1 to 4096; **`tmpfs_mb + 8 < requirements.memory_mb`**: both `tmpfs` mounts (`/work` and the 8 MiB `/tmp`, Section 6.1) count against the container's memory limit [Measured: FR1 P3], so the program keeps at least the remainder |
+| `requirements.memory_mb` | **required** for `container`; at least 32 for `container` (the general rule allows 1, E4); it is the container's `--memory`. Docker refuses below 6 MiB at `docker create` [Measured: FR1 P4]; 32 leaves room for the 16 MiB default `/work`, the 8 MiB `/tmp` and a small program |
 | unknown payload fields | rejected (unlike `/v1` bodies, this payload is a new schema, so strict decoding breaks no existing client) |
+
+The two rules that join `limits` and `requirements` cannot run in the task's `Validate`, which sees only the payload (E1). The coordinator checks them at submission, where it has both (`SubmitJobWithRequirements`, for `task_type` `container` only), and the worker checks them again before create (Section 7.7). The same check on both sides keeps a job that Docker would refuse from ever being stored.
 
 `env` values are **not secret**. The payload is stored in PostgreSQL in plain text and the values appear on the `docker` command line (visible to local users in the process list). V3-1 has no job-secret mechanism; Section 6.4 covers host secrets.
 
@@ -232,7 +234,7 @@ The coordinator registers the `container` validator only when a setting such as 
 [Proposed] The V3-1 workspace is the `/work` `tmpfs`, not a host directory. This is the smallest design that meets every requirement at once:
 
 - **Per attempt:** it is created with the container and is empty.
-- **Size cap:** the `tmpfs` size; writes past it fail with "no space left on device" inside the container. A host directory has no size cap without loop devices or filesystem quotas.
+- **Size cap:** the `tmpfs` size; writes past it fail with "no space left on device" inside the container, as long as the container's total memory (program plus both `tmpfs`) stays under `memory_mb`. If memory runs out first, the kernel OOM-kills the writer instead [Measured: FR1 P3]; Section 4.2's `tmpfs_mb + 8 < memory_mb` keeps ENOSPC reachable for a small program, and the OOM outcome is handled by Section 7.5. A host directory has no size cap without loop devices or filesystem quotas.
 - **Cleanup:** it disappears with the container on every path, including a worker crash (the reaper removes the container).
 - **No host path:** nothing on the host is mounted, so there is no host path to traverse, no symlink attack, no ownership mismatch between container and host UIDs, and the snap `/tmp` limitation cannot apply.
 - **Cost:** it is memory, counted in `memory_mb` (Section 4.2 rule on `tmpfs_mb`).
@@ -418,7 +420,8 @@ Proposed: the CLI, absolute path, explicit environment (Section 6.4), no shell. 
 | OOM bomb | allocate past `memory_mb` | `OOMKilled`, class per OD-34; worker RSS and host free memory recover; other jobs unaffected |
 | Fork bomb | fork until failure | stops at `pids`; container still killable within the stop budget; host process count rises by at most `pids` |
 | CPU spin | spin on all cores with `cpus_milli` 500 | container CPU usage near 0.5 CPU (cgroup `cpu.stat`), not all cores |
-| Disk fill | write to `/work` until error | `ENOSPC` at `tmpfs_mb`; Docker root directory size unchanged |
+| Disk fill | write to `/work` until error, small program, `tmpfs_mb + 8 < memory_mb` | `ENOSPC` at `tmpfs_mb`; Docker root directory size unchanged |
+| `tmpfs` over memory | hold memory in a child process, then fill `/work` and `/tmp` so the total passes `memory_mb` | the writer is OOM-killed, not ENOSPC; mapped as an OOM (Section 7.5) even when the program's exit code is 0 [Measured: FR1 P3] |
 | Output flood | write 1 GiB to stdout and stderr | stored output exactly 64 KiB with the marker; worker RSS bounded; no host log file |
 | Oversized request | every Section 4.2 limit plus one | 400 at submission; nothing stored |
 
