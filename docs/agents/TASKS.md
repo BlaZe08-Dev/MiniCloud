@@ -24,12 +24,18 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
+| FLAKY-5 | Fix three worker test flakes (one a production race in `sampleMemory`) and `two_workers_never_share` before v1.4.0 | Claude Code | orchestrator review | agent/claude/FLAKY-5 | in progress |
 | GATE-3-followups | Two pre-v1.4.0 investigations (`two_workers_never_share` flake, `round_robin` vs `fifo_pull` throughput) (docs/report only) | Gemini | orchestrator review | agent/gemini/GATE-3-followups | in progress |
 | GATE-3 | V2 release gate (`v1.4.0`): burst and worker-saturation stress tests (`tests/stress/`, `make test-stress`) | Claude Code | orchestrator review | agent/claude/GATE-3 | in progress |
 | FLAKY-5-investigate | Investigate three worker test flakes before v1.4.0 (docs/report only) | Gemini | orchestrator review | agent/gemini/FLAKY-5-investigate | in progress |
 | DOC-SYNC-18 | Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-18 | in progress |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
+
+### FLAKY-5 — Fix three worker test flakes and `two_workers_never_share` before v1.4.0
+- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/FLAKY-5`, based on `origin/main` at `a76cff8` (contains the FLAKY-5-investigate merge `6e89147`); `origin/main` at `66e834e` merged in. Status: in progress.
+- Goal (owner decision 2026-12-08): from `reports/gemini/FLAKY-5-investigate.md`, fix the production race in `sampleMemory` (clear `probeBusy` before sending the probe result), `TestAudit_V23d2b_Attack13_BudgetAndFallbackRenewal` and `TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob`; also `TestBackfill_V23g_RulesStillApply/two_workers_never_share` (`reports/gemini/GATE-3-followups.md`). Proof: `-race -count=500` idle and `-cpu 1`, mutant proof for the production fix, `make gate` twice, `make test-db`, `make test-security`. Report: `reports/claude/FLAKY-5.md`.
+- Owned files: `internal/worker/resource_check.go` (`sampleMemory` only), new or changed tests in `internal/worker/`, `tests/integration/worker_lease_e2e_test.go`, `internal/storage/postgres/backfill_test.go`, `docs/agents/TASKS.md` (one row and one entry for `FLAKY-5`), `reports/claude/FLAKY-5.md`.
 
 ### GATE-3-followups — Two pre-v1.4.0 investigations (`two_workers_never_share` flake, `round_robin` vs `fifo_pull` throughput) (docs/report only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/GATE-3-followups`, based on `origin/main` at `6e89147`. Status: in progress.

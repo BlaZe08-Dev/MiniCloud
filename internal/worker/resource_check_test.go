@@ -904,3 +904,17 @@ func TestWorker_Register_ChecksResources_FalseLogsCause(t *testing.T) {
 		}
 	})
 }
+
+// TestWorker_Check_BackToBackProbeNeverBusy (FLAKY-5): a call that has returned never leaves the
+// next call seeing errProbeBusy, on the normal and the panic path. Run under -race.
+func TestWorker_Check_BackToBackProbeNeverBusy(t *testing.T) {
+	for _, panics := range []bool{false, true} {
+		p := &memProbe{avail: availMiB(1000), panics: panics}
+		r := newCRig(t, p, 1)
+		for i := 0; i < 2000; i++ {
+			if _, err := worker.SampleMemoryForTest(context.Background(), r.agent); errors.Is(err, worker.ErrProbeBusyForTest) {
+				t.Fatalf("panics=%v call %d: %v", panics, i, err)
+			}
+		}
+	}
+}

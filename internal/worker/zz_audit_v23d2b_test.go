@@ -749,7 +749,9 @@ func TestAudit_V23d2b_Attack13_BudgetAndFallbackRenewal(t *testing.T) {
 			declines.Add(1)
 			w.WriteHeader(http.StatusNotFound) // unrecognised 404 -> fallback to /result
 		case strings.HasSuffix(r.URL.Path, "/result"):
-			if results.Add(1) == 1 {
+			// 503 until a renewal has landed, so delivery is still retrying when the renewal fires
+			// (FLAKY-5: no timing assumption about which of the two timers runs first).
+			if results.Add(1) == 1 || renews.Load() == 0 {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
 			}
@@ -770,15 +772,27 @@ func TestAudit_V23d2b_Attack13_BudgetAndFallbackRenewal(t *testing.T) {
 		a.ExecuteAndReport(context.Background(), asg)
 		close(done)
 	}()
-	// Advance clock to fire renewal while fallback /result is retrying.
-	for i := 0; i < 4; i++ {
-		time.Sleep(10 * time.Millisecond)
-		clk.Advance(3 * time.Second)
+	// Advance the clock to fire renewals while fallback /result is retrying. Each step first waits
+	// (polling, bounded) until the run finished or the renewal, delivery-budget and delivery-backoff
+	// timers are all armed. 15 steps of 3s stay inside the 60s delivery budget.
+	finished := func() bool {
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			select {
+			case <-done:
+				return true
+			default:
+			}
+			if clk.Pending() >= 3 {
+				return false
+			}
+		}
+		return false
 	}
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("fallback delivery did not finish")
+	for i := 0; !finished(); i++ {
+		if i == 15 {
+			t.Fatalf("fallback delivery did not finish; declines=%d results=%d renews=%d", declines.Load(), results.Load(), renews.Load())
+		}
+		clk.Advance(3 * time.Second)
 	}
 	if declines.Load() != 1 || results.Load() < 2 || renews.Load() < 1 {
 		t.Fatalf("declines=%d results=%d renews=%d", declines.Load(), results.Load(), renews.Load())

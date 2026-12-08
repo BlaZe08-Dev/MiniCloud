@@ -68,15 +68,19 @@ func (a *Agent) sampleMemory(ctx context.Context) (*int64, error) {
 	}
 	ch := make(chan res, 1)
 	go func() {
-		defer a.probeBusy.Store(false)
+		var r res
+		// Clear probeBusy before the send: the receiver may release checkMu at once, and the next
+		// caller must not see the finished call as still busy.
 		defer func() {
-			if r := recover(); r != nil {
-				logAgentPanic("resource_probe", nil, r)
-				ch <- res{err: errors.New("resource probe panicked")}
+			if rec := recover(); rec != nil {
+				logAgentPanic("resource_probe", nil, rec)
+				r = res{err: errors.New("resource probe panicked")}
 			}
+			a.probeBusy.Store(false)
+			ch <- r
 		}()
 		t, err := p.Telemetry(pctx)
-		ch <- res{t.MemoryAvailableBytes, err}
+		r = res{t.MemoryAvailableBytes, err}
 	}()
 	select {
 	case r := <-ch:
