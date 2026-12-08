@@ -40,7 +40,8 @@ type holFixture struct {
 	slots int
 }
 
-func newHOL(t *testing.T, b int) *holFixture {
+// newHOL opts are applied after the default 100ms node lock timeout, so they can override it.
+func newHOL(t *testing.T, b int, opts ...postgres.Option) *holFixture {
 	t.Helper()
 	h, pool, _ := newPostgresPlacementHarnessWith(t)
 	ctx := context.Background()
@@ -52,7 +53,7 @@ func newHOL(t *testing.T, b int) *holFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(traced.Close)
-	repo := postgres.NewRepository(traced, postgres.WithSweepLockTimeout(100*time.Millisecond))
+	repo := postgres.NewRepository(traced, append([]postgres.Option{postgres.WithSweepLockTimeout(100 * time.Millisecond)}, opts...)...)
 	repo.SetPlacementSettings(storage.PlacementSettings{Memory: holMem, Cooldown: time.Minute,
 		WorkerTimeout: storagetest.AssignTestWorkerTimeout, BatchLimit: b})
 
@@ -504,7 +505,9 @@ func TestBackfill_V23g_RulesStillApply(t *testing.T) {
 		}
 	})
 	t.Run("two_workers_never_share", func(t *testing.T) {
-		x := newHOL(t, 50)
+		// Both workers share one node, so one dispatch waits on the other's node lock; 100ms is too
+		// short under load and the wait would time out as ErrNoQueuedJobs (FLAKY-5).
+		x := newHOL(t, 50, postgres.WithSweepLockTimeout(5*time.Second))
 		x.worker("w_1", "sleep")
 		x.worker("w_2", "sleep")
 		x.blocked(50, false)
