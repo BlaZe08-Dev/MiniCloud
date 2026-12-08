@@ -50,8 +50,11 @@ type leaseRig struct {
 	sweeper   *coordinator.LeaseSweeper
 	agent     *worker.Agent
 	task      *holdTask
-	dropRenew atomic.Bool // coordinator unreachable for renewals only
-	dropRes   atomic.Bool // coordinator unreachable for results only
+	dropRenew atomic.Bool  // coordinator unreachable for renewals only
+	dropRes   atomic.Bool  // coordinator unreachable for results only
+	returned  atomic.Bool  // set once ExecuteAndReport returned: later renewals are refused and counted
+	late      atomic.Int64 // renewals that reached the coordinator after ExecuteAndReport returned
+	inFlight  atomic.Int64 // handlers running; counted before returned is read
 	asg       *coordinator.WorkAssignment
 	jobID     string
 	done      chan struct{}
@@ -74,6 +77,13 @@ func newLeaseRig(t *testing.T) *leaseRig {
 	r := &leaseRig{t: t, clk: clk, repo: repo, svc: svc, task: task, done: make(chan struct{})}
 	inner := api.NewServer("127.0.0.1:0", svc).Handler()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.inFlight.Add(1)
+		defer r.inFlight.Add(-1)
+		if r.returned.Load() && strings.HasSuffix(req.URL.Path, "/renew") {
+			r.late.Add(1)
+			http.Error(w, `{"error":{"code":"SERVICE_UNAVAILABLE","message":"down"}}`, http.StatusServiceUnavailable)
+			return
+		}
 		if (r.dropRenew.Load() && strings.HasSuffix(req.URL.Path, "/renew")) || (r.dropRes.Load() && strings.HasSuffix(req.URL.Path, "/result")) {
 			http.Error(w, `{"error":{"code":"SERVICE_UNAVAILABLE","message":"down"}}`, http.StatusServiceUnavailable)
 			return
@@ -263,6 +273,14 @@ func TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob(t *tes
 	}
 	r.clk.Advance(2 * time.Second)
 	r.waitDone() // budget exhausted: the agent returns and renewals stop with it
+	// The renewal timer also fires at +60 s; the agent cancels that request on giving up, but it can
+	// still reach the coordinator after the clock moved on and stamp a later expiry (FLAKY-5). Refuse
+	// renewals from here on and count them: at most that one cancelled request may arrive.
+	r.returned.Store(true)
+	waitFor(func() bool { return r.inFlight.Load() == 0 }) // a handler that missed the flag ends first
+	if n := r.inFlight.Load(); n != 0 {
+		t.Fatalf("%d coordinator requests still in flight", n)
+	}
 	// No more renewals: the lease lapses and the sweeper reclaims the job.
 	for i := 0; i < 8; i++ {
 		r.clk.Advance(5 * time.Second)
@@ -272,5 +290,8 @@ func TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob(t *tes
 	}
 	if js, as := r.state(); js != domain.StateRetrying || as != domain.AttemptLost {
 		t.Fatalf("job %s attempt %s, want RETRYING/LOST after the worker gave up and the lease lapsed", js, as)
+	}
+	if n := r.late.Load(); n > 1 {
+		t.Fatalf("%d renewals after the agent returned over 40 s, want at most the one cancelled request", n)
 	}
 }
