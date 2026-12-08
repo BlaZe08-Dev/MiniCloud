@@ -24,39 +24,15 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| FLAKY-5-audit | Audit FLAKY-5 (`sampleMemory` fix and four test fixes) | Gemini | orchestrator review | agent/gemini/FLAKY-5-audit | in progress |
-| FLAKY-5 | Fix three worker test flakes (one a production race in `sampleMemory`) and `two_workers_never_share` before v1.4.0 | Claude Code | orchestrator review | agent/claude/FLAKY-5 | in progress |
-| GATE-3-followups | Two pre-v1.4.0 investigations (`two_workers_never_share` flake, `round_robin` vs `fifo_pull` throughput) (docs/report only) | Gemini | orchestrator review | agent/gemini/GATE-3-followups | in progress |
-| GATE-3 | V2 release gate (`v1.4.0`): burst and worker-saturation stress tests (`tests/stress/`, `make test-stress`) | Claude Code | orchestrator review | agent/claude/GATE-3 | in progress |
-| FLAKY-5-investigate | Investigate three worker test flakes before v1.4.0 (docs/report only) | Gemini | orchestrator review | agent/gemini/FLAKY-5-investigate | in progress |
+| REL-7 | Prepare release v1.4.0 (the owner tags and publishes) | Claude Code | orchestrator review | agent/claude/REL-7 | in progress |
 | DOC-SYNC-18 | Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-18 | in progress |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
 
-### FLAKY-5-audit — Audit FLAKY-5 (`sampleMemory` fix and four test fixes)
-- Builder: Gemini (auditor of FLAKY-5). Reviewer: orchestrator review. Branch: `agent/gemini/FLAKY-5-audit`, based on `origin/main` at `0462522` (FLAKY-5 merge). Status: in progress.
-- Goal: re-run FLAKY-5's claims (`make gate`, `make test-db`, `make test-security`, `-race -count=500` idle and `-cpu 1` for all five tests), run attacks 1–6 (abandoned-probe/goroutine-leak test, `sampleMemory` mutants, fault-injection on the fixed tests, `export_test.go` surface check, remaining timing patterns, `TASKS.md` check), and write `reports/gemini/FLAKY-5-audit.md`.
-- Owned files: `internal/worker/zz_audit_flaky5_test.go` (test code only), `docs/agents/TASKS.md` (one row and entry), `reports/gemini/FLAKY-5-audit.md`.
-
-### FLAKY-5 — Fix three worker test flakes and `two_workers_never_share` before v1.4.0
-- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/FLAKY-5`, based on `origin/main` at `a76cff8` (contains the FLAKY-5-investigate merge `6e89147`); `origin/main` at `66e834e` merged in. Status: in progress.
-- Goal (owner decision 2026-12-08): from `reports/gemini/FLAKY-5-investigate.md`, fix the production race in `sampleMemory` (clear `probeBusy` before sending the probe result), `TestAudit_V23d2b_Attack13_BudgetAndFallbackRenewal` and `TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob`; also `TestBackfill_V23g_RulesStillApply/two_workers_never_share` (`reports/gemini/GATE-3-followups.md`). Proof: `-race -count=500` idle and `-cpu 1`, mutant proof for the production fix, `make gate` twice, `make test-db`, `make test-security`. Report: `reports/claude/FLAKY-5.md`.
-- Owned files: `internal/worker/resource_check.go` (`sampleMemory` only), new or changed tests in `internal/worker/`, `tests/integration/worker_lease_e2e_test.go`, `internal/storage/postgres/backfill_test.go`, `docs/agents/TASKS.md` (one row and one entry for `FLAKY-5`), `reports/claude/FLAKY-5.md`.
-
-### GATE-3-followups — Two pre-v1.4.0 investigations (`two_workers_never_share` flake, `round_robin` vs `fifo_pull` throughput) (docs/report only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/GATE-3-followups`, based on `origin/main` at `6e89147`. Status: in progress.
-- Goal: (1) reproduce and diagnose `TestBackfill_V23g_RulesStillApply/two_workers_never_share` (`internal/storage/postgres/backfill_test.go:506`) and propose the smallest fix; (2) benchmark `round_robin` vs `fifo_pull` (`12x1` and `3x4`) with `mcbench -scenario s1` at `v1.3.0` and `origin/main`, explain where `round_robin`'s time goes, and determine whether it is a regression; edit no test or production code.
-- Owned files: `docs/agents/TASKS.md`, `reports/gemini/GATE-3-followups.md`.
-
-### GATE-3 — V2 release gate: burst and worker saturation
-- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/GATE-3`, based on `origin/main` at `340061b` (contains the DOC-SYNC-18 merge, PR #115). Status: in progress.
-- Goal: the two `docs/security/test-plan.md` section 2.2 rows of the `v1.4.0` gate (owner decision 2026-12-08): `TestStress_Burst` and `TestStress_WorkerSaturation` with the real coordinator and worker binaries against PostgreSQL, behind the `stress` build tag, run by `make test-stress`; three recorded runs, mutants, gates. No production code.
-- Owned files: `tests/stress/**`, `Makefile` (the `test-stress` target only), `docs/testing-postgres.md` (the `test-stress` target only), `docs/agents/TASKS.md` (one row and one entry for `GATE-3`), `reports/claude/GATE-3.md`.
-
-### FLAKY-5-investigate — Investigate three worker test flakes before v1.4.0 (docs/report only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/FLAKY-5-investigate`, based on `origin/main` at `340061b`. Status: in progress.
-- Goal: reproduce, find the root cause (test bug vs production bug), and propose the smallest fix and proof plan for `TestAudit_V23d2b_Attack13_BudgetAndFallbackRenewal`, `TestWorker_Check_CheckMu_Barrier`, and `TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob` without editing test or production code; add `TestWorker_Check_CheckMu_Barrier` to the known-flake lists.
-- Owned files: `docs/PROJECT_STATE.md`, `docs/agents/TASKS.md`, `docs/roadmap.md`, `reports/gemini/FLAKY-5-investigate.md`.
+### REL-7 — Prepare release v1.4.0 (the owner tags and publishes)
+- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/REL-7`, based on `origin/main` at `ee44780` (contains the FLAKY-5-audit merge, PR #120). Status: in progress.
+- Goal (owner decisions 2026-12-06 and 2026-12-08): `internal/version` at `v1.4.0`; `CHANGELOG.md` `[1.4.0] - 2026-12-08` with what was missing since v1.3.0; `docs/release/v1.4.0-notes.md`, every behaviour statement checked live against v1.4.0 and the published v1.3.0; checklist Step 1 adds `make test-stress` and `make test-compat COMPAT_TAG=v1.3.0`; ADR-0004 Section 2.2 clarification; status docs; checklist dry run with `v1.4.0` (local tag deleted, never pushed); rollback to the published v1.3.0 on schema 11. Never tags, publishes, merges or opens a PR.
+- Owned files: `internal/version/version.go`, `CHANGELOG.md`, `docs/release/v1.4.0-notes.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/adr/0004-version-boundaries-and-compatibility.md` (the amendment only), `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `docs/security/test-plan.md` (section 2.2 rows only), `README.md` (only a wrong release or schema statement), `reports/claude/REL-7.md`.
 
 ### DOC-SYNC-18 — Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-18`, based on `origin/main` at `47a48d7`. Status: in progress.
@@ -77,6 +53,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Merged in |
 |---|---|---|
+| FLAKY-5-audit | Audit FLAKY-5 (`sampleMemory` fix and four test fixes) | PR #120, merge commit ee44780; auditor: Gemini |
+| FLAKY-5 | Fix three worker test flakes (one a production race in `sampleMemory`) and `two_workers_never_share` before v1.4.0 | PR #119, merge commit 0462522; builder: Claude Code; auditor: Gemini (FLAKY-5-audit) |
+| GATE-3-followups | Two pre-v1.4.0 investigations (`two_workers_never_share` flake, `round_robin` vs `fifo_pull` throughput) (docs/report only) | PR #118, merge commit 66e834e; builder: Gemini; auditor: orchestrator review |
+| GATE-3 | V2 release gate (`v1.4.0`): burst and worker-saturation stress tests (`tests/stress/`, `make test-stress`) | PR #117, merge commit a76cff8; builder: Claude Code; auditor: orchestrator review |
+| FLAKY-5-investigate | Investigate three worker test flakes before v1.4.0 (docs/report only) | PR #116, merge commit 6e89147; builder: Gemini; auditor: orchestrator review |
 | V2-3i-audit | Audit V2-3i (`idx_jobs_dispatch_waiting`, migration `000011`) | PR #114, merge commit 47a48d7 (APPROVE, no findings); auditor: Gemini |
 | V2-3i | Add `idx_jobs_dispatch_waiting` (migration `000011`) so the `fifo_pull` first read does not walk finished jobs | PR #113, merge commit 3f7cdbd, audit PR #114, merge commit 47a48d7 (APPROVE, no findings); builder: Claude Code; auditor: Gemini |
 | V2-3h-audit | Audit V2-3h (`idx_jobs_dispatch_no_req`, migration `000010`) | PR #112, merge commit 86081e6 (APPROVE WITH FINDINGS); auditor: Gemini |
@@ -193,7 +174,32 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line). V2-3d2a moved here by DOC-SYNC-14 (text unchanged, except the status line). BENCH-FIX-2, BENCH-FIX-2-audit, V2-3g, and V2-3g-audit moved here by DOC-SYNC-17 (text unchanged, except the status lines). V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, and V2-3i-audit moved here by DOC-SYNC-18 (text unchanged, except the status lines).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line). V2-3d2a moved here by DOC-SYNC-14 (text unchanged, except the status line). BENCH-FIX-2, BENCH-FIX-2-audit, V2-3g, and V2-3g-audit moved here by DOC-SYNC-17 (text unchanged, except the status lines). V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, and V2-3i-audit moved here by DOC-SYNC-18 (text unchanged, except the status lines). FLAKY-5-audit, FLAKY-5, GATE-3-followups, GATE-3 and FLAKY-5-investigate moved here by REL-7 (text unchanged, except the status line).
+
+### FLAKY-5-audit — Audit FLAKY-5 (`sampleMemory` fix and four test fixes)
+- Builder: Gemini (auditor of FLAKY-5). Reviewer: orchestrator review. Branch: `agent/gemini/FLAKY-5-audit`, based on `origin/main` at `0462522` (FLAKY-5 merge). Status: done: PR #120, merge commit ee44780.
+- Goal: re-run FLAKY-5's claims (`make gate`, `make test-db`, `make test-security`, `-race -count=500` idle and `-cpu 1` for all five tests), run attacks 1–6 (abandoned-probe/goroutine-leak test, `sampleMemory` mutants, fault-injection on the fixed tests, `export_test.go` surface check, remaining timing patterns, `TASKS.md` check), and write `reports/gemini/FLAKY-5-audit.md`.
+- Owned files: `internal/worker/zz_audit_flaky5_test.go` (test code only), `docs/agents/TASKS.md` (one row and entry), `reports/gemini/FLAKY-5-audit.md`.
+
+### FLAKY-5 — Fix three worker test flakes and `two_workers_never_share` before v1.4.0
+- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/FLAKY-5`, based on `origin/main` at `a76cff8` (contains the FLAKY-5-investigate merge `6e89147`); `origin/main` at `66e834e` merged in. Status: done: PR #119, merge commit 0462522.
+- Goal (owner decision 2026-12-08): from `reports/gemini/FLAKY-5-investigate.md`, fix the production race in `sampleMemory` (clear `probeBusy` before sending the probe result), `TestAudit_V23d2b_Attack13_BudgetAndFallbackRenewal` and `TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob`; also `TestBackfill_V23g_RulesStillApply/two_workers_never_share` (`reports/gemini/GATE-3-followups.md`). Proof: `-race -count=500` idle and `-cpu 1`, mutant proof for the production fix, `make gate` twice, `make test-db`, `make test-security`. Report: `reports/claude/FLAKY-5.md`.
+- Owned files: `internal/worker/resource_check.go` (`sampleMemory` only), new or changed tests in `internal/worker/`, `tests/integration/worker_lease_e2e_test.go`, `internal/storage/postgres/backfill_test.go`, `docs/agents/TASKS.md` (one row and one entry for `FLAKY-5`), `reports/claude/FLAKY-5.md`.
+
+### GATE-3-followups — Two pre-v1.4.0 investigations (`two_workers_never_share` flake, `round_robin` vs `fifo_pull` throughput) (docs/report only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/GATE-3-followups`, based on `origin/main` at `6e89147`. Status: done: PR #118, merge commit 66e834e.
+- Goal: (1) reproduce and diagnose `TestBackfill_V23g_RulesStillApply/two_workers_never_share` (`internal/storage/postgres/backfill_test.go:506`) and propose the smallest fix; (2) benchmark `round_robin` vs `fifo_pull` (`12x1` and `3x4`) with `mcbench -scenario s1` at `v1.3.0` and `origin/main`, explain where `round_robin`'s time goes, and determine whether it is a regression; edit no test or production code.
+- Owned files: `docs/agents/TASKS.md`, `reports/gemini/GATE-3-followups.md`.
+
+### GATE-3 — V2 release gate: burst and worker saturation
+- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/GATE-3`, based on `origin/main` at `340061b` (contains the DOC-SYNC-18 merge, PR #115). Status: done: PR #117, merge commit a76cff8.
+- Goal: the two `docs/security/test-plan.md` section 2.2 rows of the `v1.4.0` gate (owner decision 2026-12-08): `TestStress_Burst` and `TestStress_WorkerSaturation` with the real coordinator and worker binaries against PostgreSQL, behind the `stress` build tag, run by `make test-stress`; three recorded runs, mutants, gates. No production code.
+- Owned files: `tests/stress/**`, `Makefile` (the `test-stress` target only), `docs/testing-postgres.md` (the `test-stress` target only), `docs/agents/TASKS.md` (one row and one entry for `GATE-3`), `reports/claude/GATE-3.md`.
+
+### FLAKY-5-investigate — Investigate three worker test flakes before v1.4.0 (docs/report only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/FLAKY-5-investigate`, based on `origin/main` at `340061b`. Status: done: PR #116, merge commit 6e89147.
+- Goal: reproduce, find the root cause (test bug vs production bug), and propose the smallest fix and proof plan for `TestAudit_V23d2b_Attack13_BudgetAndFallbackRenewal`, `TestWorker_Check_CheckMu_Barrier`, and `TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob` without editing test or production code; add `TestWorker_Check_CheckMu_Barrier` to the known-flake lists.
+- Owned files: `docs/PROJECT_STATE.md`, `docs/agents/TASKS.md`, `docs/roadmap.md`, `reports/gemini/FLAKY-5-investigate.md`.
 
 ### V2-3i-audit — Audit V2-3i (`idx_jobs_dispatch_waiting`, migration `000011`)
 - Builder (V2-3i): Claude Code. Auditor: Gemini. Branch: `agent/gemini/V2-3i-audit`, based on `origin/main` at `3f7cdbd`. Status: done: PR #114, merge commit 47a48d7 (APPROVE, no findings).
