@@ -1,9 +1,9 @@
 // Package container defines the payload schema, validation rules, and joined
 // resource-limit resolution for the "container" task type (ADR-0024).
 //
-// In V3-1a this package performs validation and limit resolution only: it does
-// not execute containers, invoke Docker, or register the task in any production
-// registry (OD-30 C).
+// From V3-1b the task also runs a container through the docker CLI (runner.go) and has the
+// startup self-check (selfcheck.go). Nothing registers the task in a production registry and no
+// binary imports this package before V3-2 (OD-30 C); only tests configure and call it.
 //
 // Two intentional rules are slightly stricter than ADR-0024 Section 4.2:
 //  1. image must have at least one byte before "@sha256:" (a bare digest is rejected).
@@ -12,11 +12,12 @@
 package container
 
 import (
-	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"sort"
 	"strings"
+	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
@@ -91,12 +92,25 @@ const (
 	TmpfsReserveMB = 8
 )
 
-// Config holds code-provided configuration for the container task (ADR-0024 Section 5, OD-31 A).
-// No environment variables or CLI flags are read.
+// Config holds code-provided configuration for the container task (ADR-0024 Sections 5, 6.4, 7.1).
+// No environment variables or CLI flags are read: before V3-2 only tests set it (OD-30 C).
 type Config struct {
 	// AllowedImages is the exact-match allowlist of permitted container image references.
 	// An empty allowlist fails closed and rejects every image.
 	AllowedImages []string
+	// DockerPath is the absolute path of the docker CLI; it is never looked up in PATH.
+	DockerPath string
+	// DockerHost is the DOCKER_HOST given to the CLI: the mcworker rootless daemon's socket.
+	DockerHost string
+	// ConfigDir is the absolute path of an empty directory passed as --config, so the CLI never
+	// reads the user's Docker configuration or credentials.
+	ConfigDir string
+	// WorkerID labels every container (io.minicloud.worker_id); it must be explicit and stable.
+	WorkerID string
+	// StopGrace is the docker stop grace of the stop path (Section 7.4; V3-1c, unused here).
+	StopGrace time.Duration
+	// StopBudget bounds the cleanup after a run (Section 7.4 step 5); zero means DefaultCleanupBudget.
+	StopBudget time.Duration
 }
 
 // Payload defines the JSON schema for a "container" task payload (ADR-0024 Section 4.1 & 4.2).
@@ -135,10 +149,12 @@ type ResolvedLimits struct {
 	TmpfsMB   int   // limits.tmpfs_mb (MiB for /work), defaulted to DefaultTmpfsMB
 }
 
-// Task implements validation for the "container" task type (ADR-0024 Section 4.2).
-// Execution is not implemented in V3-1a.
+// Task is the "container" task type (ADR-0024). Use it by pointer.
 type Task struct {
 	Config Config
+
+	// broken is set by a verification mismatch: every further job declines until restart (Section 6.3).
+	broken atomic.Bool
 }
 
 // Name returns TaskName ("container").
@@ -150,11 +166,6 @@ func (t *Task) Name() string {
 func (t *Task) Validate(payload []byte) error {
 	_, err := DecodeAndValidate(payload, t.Config)
 	return err
-}
-
-// Execute is not implemented in V3-1a (no Docker calls or container execution).
-func (t *Task) Execute(ctx context.Context, payload []byte) (string, error) {
-	return "", fmt.Errorf("%w: container execution is not implemented before V3-1b", domain.ErrUnknownTaskType)
 }
 
 // DecodeAndValidate strictly decodes payload as a single JSON object using encoding/json/v2

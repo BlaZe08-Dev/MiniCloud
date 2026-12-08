@@ -232,6 +232,10 @@ var DeclineCases = []DeclineCase{
 	{"CooldownProbeUnknownBlocksOnlyTheWorker", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
 		declCooldownCase(t, nh, domain.DeclineProbeUnknown, []declTarget{{"w_a1", "A", false}, {"w_a2", "A", true}, {"w_b1", "B", true}})
 	}},
+	{"CooldownContainerUnavailableBlocksOnlyTheWorker", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
+		// ADR-0024 AM-1 (V3-1b): stored (migration 000012) and worker-scoped like probe_unknown.
+		declCooldownCase(t, nh, domain.DeclineContainerUnavailable, []declTarget{{"w_a1", "A", false}, {"w_a2", "A", true}, {"w_b1", "B", true}})
+	}},
 	{"CooldownWindowBoundary", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
 		// The cool-down is live while finished_at > now - cooldown (V4): a decline exactly cooldown old is not
 		// live, one second younger is. admSettings has a 10 minute cool-down; admRefresh moves the clock 1 s.

@@ -907,7 +907,24 @@ func (a *Agent) ExecuteAndReport(ctx context.Context, assignment *coordinator.Wo
 	}
 
 	timeout := ClampExecutionTimeout(assignment.TimeoutSeconds)
+	// ADR-0024 Section 7.7: requirements.memory_mb and the attempt identity reach the task; the
+	// in-process tasks ignore both.
+	if r := assignment.Requirements; r != nil && r.MemoryMB != nil {
+		taskCtx = executor.WithMemoryMB(taskCtx, *r.MemoryMB)
+	}
+	taskCtx = executor.WithAttempt(taskCtx, executor.AttemptInfo{
+		JobID: assignment.JobID, AttemptID: assignment.AttemptID, TimeoutSeconds: int(timeout / time.Second),
+	})
 	output, exitCode, err := a.registry.Execute(taskCtx, assignment.TaskType, assignment.Payload, timeout)
+
+	// A task may hand the attempt back before its program ran (ADR-0024 Section 7.7 item 2).
+	var declineErr *executor.DeclineError
+	if errors.As(err, &declineErr) {
+		slog.Warn("task declined the attempt without running it",
+			"job_id", assignment.JobID, "attempt_id", assignment.AttemptID, "reason", string(declineErr.Reason))
+		a.deliverDecline(ctx, run, assignment, declineErr.Reason)
+		return
+	}
 
 	// Defensive clamp at the wire boundary: the coordinator answers a deterministic 400 for an
 	// oversize field and the result would be dropped, the attempt lost and retried until the
