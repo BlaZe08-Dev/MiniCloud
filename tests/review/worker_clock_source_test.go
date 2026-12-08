@@ -47,6 +47,10 @@ func TestReviewWorker_TimersGoThroughClock(t *testing.T) {
 				if imp.Name != nil {
 					timeName = imp.Name.Name
 				}
+				// A dot import makes time.After a bare After(...) that the selector check below cannot see (F-TH2-audit-1).
+				if timeName == "." {
+					t.Errorf("%s: dot import of \"time\": worker code must import time by name", fset.Position(imp.Pos()))
+				}
 			}
 		}
 		if timeName == "" {
