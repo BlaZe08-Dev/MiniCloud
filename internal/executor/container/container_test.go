@@ -269,6 +269,9 @@ func TestValidate_LimitsAndStrictDecoding(t *testing.T) {
 		{name: "lone_surrogate_cmd_json_rejected", body: fmt.Sprintf(`{"image":%q,"command":["\udc00"]}`, testImage), wantOK: false},
 		{name: "raw_invalid_utf8_cmd_json_rejected", body: fmt.Sprintf(`{"image":%q,"command":["`+"\xff\xfe"+`"]}`, testImage), wantOK: false},
 		{name: "raw_invalid_utf8_env_json_rejected", body: fmt.Sprintf(`{"image":%q,"command":["true"],"env":{"A":"`+"\xc3"+`"}}`, testImage), wantOK: false},
+		{name: "env_value_null_rejected", body: fmt.Sprintf(`{"image":%q,"command":["true"],"env":{"A":null}}`, testImage), wantOK: false},
+		{name: "env_null_accepted", body: fmt.Sprintf(`{"image":%q,"command":["true"],"env":null}`, testImage), wantOK: true},
+		{name: "limits_null_accepted", body: fmt.Sprintf(`{"image":%q,"command":["true"],"limits":null}`, testImage), wantOK: true},
 		{name: "trailing_data_rejected", body: fmt.Sprintf(`{"image":%q,"command":["true"]} {"extra":1}`, testImage), wantOK: false},
 		{name: "malformed_json_rejected", body: `{`, wantOK: false},
 	}

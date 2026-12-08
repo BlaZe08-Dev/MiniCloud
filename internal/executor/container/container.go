@@ -99,7 +99,17 @@ type Payload struct {
 	Image   string            `json:"image"`
 	Command []string          `json:"command"`
 	Env     map[string]string `json:"env,omitempty"`
-	Limits  *Limits           `json:"limits,omitempty"`
+	// Limits is optional; a JSON null value is treated as absent, matching domain.Requirements.
+	Limits *Limits `json:"limits,omitempty"`
+}
+
+// wirePayload mirrors Payload for JSON decoding so an explicit JSON null value in env
+// (which would otherwise unmarshal as "") is rejected.
+type wirePayload struct {
+	Image   string             `json:"image"`
+	Command []string           `json:"command"`
+	Env     map[string]*string `json:"env,omitempty"`
+	Limits  *Limits            `json:"limits,omitempty"`
 }
 
 // Limits holds optional per-job resource caps inside Payload (ADR-0024 Section 4.2).
@@ -143,14 +153,31 @@ func (t *Task) Execute(ctx context.Context, payload []byte) (string, error) {
 }
 
 // DecodeAndValidate strictly decodes payload as a single JSON object using encoding/json/v2
-// (case-sensitive member names, rejecting unknown fields, duplicate names, invalid UTF-8, and
-// trailing data) and validates every field according to ADR-0024 Section 4.2.
+// (case-sensitive member names, rejecting unknown fields, duplicate names, invalid UTF-8, null
+// env values, and trailing data) and validates every field according to ADR-0024 Section 4.2.
 func DecodeAndValidate(payload []byte, cfg Config) (Payload, error) {
-	var p Payload
-	if err := jsonv2.Unmarshal(payload, &p, jsonv2.RejectUnknownMembers(true)); err != nil {
+	var wp wirePayload
+	if err := jsonv2.Unmarshal(payload, &wp, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return Payload{}, fmt.Errorf("invalid container payload: %w", err)
 	}
 
+	var env map[string]string
+	if wp.Env != nil {
+		env = make(map[string]string, len(wp.Env))
+		for k, v := range wp.Env {
+			if v == nil {
+				return Payload{}, fmt.Errorf("invalid container payload: env[%q] value must be a string, not null", k)
+			}
+			env[k] = *v
+		}
+	}
+
+	p := Payload{
+		Image:   wp.Image,
+		Command: wp.Command,
+		Env:     env,
+		Limits:  wp.Limits,
+	}
 	if err := ValidatePayload(p, cfg); err != nil {
 		return Payload{}, err
 	}
