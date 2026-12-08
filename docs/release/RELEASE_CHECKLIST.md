@@ -119,6 +119,8 @@ This checklist documents the procedure for producing official MiniCloud releases
      --notes-file "/tmp/release-notes-${RELEASE_TAG}.md"
    ```
    *(Fact verified from v1.0.0: Release body begins with `MiniCloud <tag>: ...` and summarizes final gate verification counts).*
+4. **Optional post-publish verification (when run outside the repository):**
+   - Download the published files with `gh release download "${RELEASE_TAG}" -R BlaZe08-Dev/MiniCloud` (the `-R` flag is required outside the repository) and run `sha256sum -c SHA256SUMS.txt`.
 
 ---
 

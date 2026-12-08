@@ -24,41 +24,22 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| REL-7-audit | Audit the v1.4.0 release preparation before the owner tags | Gemini | orchestrator review | agent/gemini/REL-7-audit | in progress |
-| REL-7 | Prepare release v1.4.0 (the owner tags and publishes) | Claude Code | orchestrator review | agent/claude/REL-7 | in progress |
-| DOC-SYNC-18 | Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-18 | in progress |
-| REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
-| DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
+| REL-8 | Post-release updates for v1.4.0 (docs only) | Gemini | orchestrator review | agent/gemini/REL-8 | in progress |
 
-### REL-7-audit — Audit the v1.4.0 release preparation before the owner tags
-- Builder: Gemini (auditor of REL-7). Reviewer: orchestrator review. Branch: `agent/gemini/REL-7-audit`, based on `origin/agent/claude/REL-7` at `b4b72b4`. Status: in progress.
-- Goal: independent audit of REL-7 (`agent/claude/REL-7`) covering scope, `docs/release/v1.4.0-notes.md` against the repo and cited reports, live spot checks (built v1.4.0 vs published v1.3.0), `CHANGELOG.md` `[1.4.0]` vs merges since v1.3.0, `docs/release/RELEASE_CHECKLIST.md` Step 1 chained command, reproducible dry run of Steps 3 and 4, ADR-0004 amendment, status docs, and all required gates (`make gate`, `make test-db`, `make test-security`, `make test-compat COMPAT_TAG=v1.3.0`, `make test-stress`; no `make test-outage`, no tag/push tag).
-- Owned files: `docs/agents/TASKS.md` (one row and entry), `reports/gemini/REL-7-audit.md`.
-
-### REL-7 — Prepare release v1.4.0 (the owner tags and publishes)
-- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/REL-7`, based on `origin/main` at `ee44780` (contains the FLAKY-5-audit merge, PR #120). Status: in progress.
-- Goal (owner decisions 2026-12-06 and 2026-12-08): `internal/version` at `v1.4.0`; `CHANGELOG.md` `[1.4.0] - 2026-12-08` with what was missing since v1.3.0; `docs/release/v1.4.0-notes.md`, every behaviour statement checked live against v1.4.0 and the published v1.3.0; checklist Step 1 adds `make test-stress` and `make test-compat COMPAT_TAG=v1.3.0`; ADR-0004 Section 2.2 clarification; status docs; checklist dry run with `v1.4.0` (local tag deleted, never pushed); rollback to the published v1.3.0 on schema 11. Never tags, publishes, merges or opens a PR.
-- Owned files: `internal/version/version.go`, `CHANGELOG.md`, `docs/release/v1.4.0-notes.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/adr/0004-version-boundaries-and-compatibility.md` (the amendment only), `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `docs/security/test-plan.md` (section 2.2 rows only), `README.md` (only a wrong release or schema statement), `reports/claude/REL-7.md`.
-
-### DOC-SYNC-18 — Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-18`, based on `origin/main` at `47a48d7`. Status: in progress.
-- Goal: record PRs #110–#114 (`V2-3h-measure`, `V2-3h`, `V2-3h-audit`, `V2-3i`, `V2-3i-audit`), migrations `000010` and `000011` (schema version 11), and the 2026-12-06 (V2 released without Redis; V2-4 separate after release) and 2026-12-08 (`fifo_pull` first read fixed before V2 release) owner decisions in `docs/adr/0023-resource-aware-placement.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `docs/post-v1/OPEN_DECISIONS.md`, and `docs/security/test-plan.md` (Redis rows of section 2.1).
-- Owned files: `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/agents/TASKS.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/security/test-plan.md`, `reports/gemini/DOC-SYNC-18.md`.
-
-### REL-6 — Record the v1.3.0 release (docs only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: in progress (owner-approved 2026-12-03).
-- Goal: verify `v1.3.0` tag (`459ff4f`) and published release assets, reproduce the tarball checksum, update `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, and two lines in `docs/adr/0023-resource-aware-placement.md`.
-- Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (release lines and badge only), `docs/roadmap.md` (release line), `docs/agents/TASKS.md`, `docs/adr/0023-resource-aware-placement.md` (two lines), `reports/gemini/REL-6.md`.
-
-### DOC-SYNC-17 — Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-17`, based on `origin/main` at `62ef868`. Status: in progress.
-- Goal: copy kept after-fix `s6` result files (`docs/benchmarks/s6-sim-20261206-62ef868.*`), update `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/agents/TASKS.md`, `docs/benchmarks/README.md`, and `docs/agents/handoffs/V2-2.md` with PRs #105–#108, after-fix `s6` results, and orchestrator decisions.
-- Owned files: `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/agents/TASKS.md`, `docs/benchmarks/README.md`, `docs/agents/handoffs/V2-2.md`, `docs/benchmarks/s6-sim-20261206-62ef868.json`, `docs/benchmarks/s6-sim-20261206-62ef868.md`, `reports/gemini/DOC-SYNC-17.md`.
+### REL-8 — Post-release updates for v1.4.0 (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
+- Goal: record `v1.4.0` release facts (tag on `3a8b91b`, 2026-12-08, PR #122; owner gate counts and archive SHA-256) in `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md` (move merged tasks to Done, add REL-8), `docs/security/test-plan.md` (section 2.2 "Plain Go Load Generator" Executed), and `docs/release/RELEASE_CHECKLIST.md` (optional `-R` download verification note).
+- Owned files: `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `docs/security/test-plan.md`, `docs/release/RELEASE_CHECKLIST.md`, `reports/gemini/REL-8.md`.
 
 ## Done
 
 | ID | Title | Merged in |
 |---|---|---|
+| REL-7-audit | Audit the v1.4.0 release preparation before the owner tags | PR #122, merge commit 3a8b91b; released as v1.4.0 (tag on 3a8b91b, 2026-12-08); auditor: Gemini |
+| REL-7 | Prepare release v1.4.0 (the owner tags and publishes) | PR #121, merge commit 4f67fbc; audit PR #122, merge commit 3a8b91b; builder: Claude Code; auditor: Gemini (REL-7-audit) |
+| DOC-SYNC-18 | Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only) | PR #115, merge commit 340061b; builder: Gemini; auditor: orchestrator review |
+| DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | PR #109, merge commit 05310d7; builder: Gemini; auditor: orchestrator review |
+| REL-6 | Record the v1.3.0 release (docs only) | merge commit 2c30a90; builder: Gemini; auditor: orchestrator review |
 | FLAKY-5-audit | Audit FLAKY-5 (`sampleMemory` fix and four test fixes) | PR #120, merge commit ee44780; auditor: Gemini |
 | FLAKY-5 | Fix three worker test flakes (one a production race in `sampleMemory`) and `two_workers_never_share` before v1.4.0 | PR #119, merge commit 0462522; builder: Claude Code; auditor: Gemini (FLAKY-5-audit) |
 | GATE-3-followups | Two pre-v1.4.0 investigations (`two_workers_never_share` flake, `round_robin` vs `fifo_pull` throughput) (docs/report only) | PR #118, merge commit 66e834e; builder: Gemini; auditor: orchestrator review |
@@ -180,7 +161,32 @@ Rows from PR #31 onward were added from `git log --merges`.
 
 ## Done task details
 
-Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line). V2-3d2a moved here by DOC-SYNC-14 (text unchanged, except the status line). BENCH-FIX-2, BENCH-FIX-2-audit, V2-3g, and V2-3g-audit moved here by DOC-SYNC-17 (text unchanged, except the status lines). V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, and V2-3i-audit moved here by DOC-SYNC-18 (text unchanged, except the status lines). FLAKY-5-audit, FLAKY-5, GATE-3-followups, GATE-3 and FLAKY-5-investigate moved here by REL-7 (text unchanged, except the status line).
+Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PATH status line). NODE-HARDEN moved here by REL-3 (text unchanged, except the status line). REL-3 moved here by REL-4 (text unchanged, except the status line). REL-4 moved here by DOC-SYNC-5 (text unchanged, except the status line). DOC-SYNC-5 moved here by DOC-SYNC-6 (text unchanged, except the status line). V2-3-ADR and DOC-SYNC-9 moved here by REL-5 (text unchanged, except the status line). REL-5 moved here by REL-6 (text unchanged, except the status line). V2-3a moved here by V2-3b (text unchanged, except the status line). V2-3b moved here by DOC-SYNC-11 (text unchanged, except the status line). V2-3d1 moved here by DOC-SYNC-13 (text unchanged, except the status line). V2-3d2a moved here by DOC-SYNC-14 (text unchanged, except the status line). BENCH-FIX-2, BENCH-FIX-2-audit, V2-3g, and V2-3g-audit moved here by DOC-SYNC-17 (text unchanged, except the status lines). V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, and V2-3i-audit moved here by DOC-SYNC-18 (text unchanged, except the status lines). FLAKY-5-audit, FLAKY-5, GATE-3-followups, GATE-3 and FLAKY-5-investigate moved here by REL-7 (text unchanged, except the status line). REL-7-audit, REL-7, DOC-SYNC-18, DOC-SYNC-17, and REL-6 moved here by REL-8 (text unchanged, except the status lines).
+
+### REL-7-audit — Audit the v1.4.0 release preparation before the owner tags
+- Builder: Gemini (auditor of REL-7). Reviewer: orchestrator review. Branch: `agent/gemini/REL-7-audit`, based on `origin/agent/claude/REL-7` at `b4b72b4`. Status: done: PR #122, merge commit 3a8b91b; released as v1.4.0 (tag on 3a8b91b, 2026-12-08).
+- Goal: independent audit of REL-7 (`agent/claude/REL-7`) covering scope, `docs/release/v1.4.0-notes.md` against the repo and cited reports, live spot checks (built v1.4.0 vs published v1.3.0), `CHANGELOG.md` `[1.4.0]` vs merges since v1.3.0, `docs/release/RELEASE_CHECKLIST.md` Step 1 chained command, reproducible dry run of Steps 3 and 4, ADR-0004 amendment, status docs, and all required gates (`make gate`, `make test-db`, `make test-security`, `make test-compat COMPAT_TAG=v1.3.0`, `make test-stress`; no `make test-outage`, no tag/push tag).
+- Owned files: `docs/agents/TASKS.md` (one row and entry), `reports/gemini/REL-7-audit.md`.
+
+### REL-7 — Prepare release v1.4.0 (the owner tags and publishes)
+- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/REL-7`, based on `origin/main` at `ee44780` (contains the FLAKY-5-audit merge, PR #120). Status: done: PR #121, merge commit 4f67fbc (audit PR #122, merge commit 3a8b91b).
+- Goal (owner decisions 2026-12-06 and 2026-12-08): `internal/version` at `v1.4.0`; `CHANGELOG.md` `[1.4.0] - 2026-12-08` with what was missing since v1.3.0; `docs/release/v1.4.0-notes.md`, every behaviour statement checked live against v1.4.0 and the published v1.3.0; checklist Step 1 adds `make test-stress` and `make test-compat COMPAT_TAG=v1.3.0`; ADR-0004 Section 2.2 clarification; status docs; checklist dry run with `v1.4.0` (local tag deleted, never pushed); rollback to the published v1.3.0 on schema 11. Never tags, publishes, merges or opens a PR.
+- Owned files: `internal/version/version.go`, `CHANGELOG.md`, `docs/release/v1.4.0-notes.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/adr/0004-version-boundaries-and-compatibility.md` (the amendment only), `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `docs/security/test-plan.md` (section 2.2 rows only), `README.md` (only a wrong release or schema statement), `reports/claude/REL-7.md`.
+
+### DOC-SYNC-18 — Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-18`, based on `origin/main` at `47a48d7`. Status: done: PR #115, merge commit 340061b.
+- Goal: record PRs #110–#114 (`V2-3h-measure`, `V2-3h`, `V2-3h-audit`, `V2-3i`, `V2-3i-audit`), migrations `000010` and `000011` (schema version 11), and the 2026-12-06 (V2 released without Redis; V2-4 separate after release) and 2026-12-08 (`fifo_pull` first read fixed before V2 release) owner decisions in `docs/adr/0023-resource-aware-placement.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `docs/post-v1/OPEN_DECISIONS.md`, and `docs/security/test-plan.md` (Redis rows of section 2.1).
+- Owned files: `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/agents/TASKS.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/security/test-plan.md`, `reports/gemini/DOC-SYNC-18.md`.
+
+### DOC-SYNC-17 — Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-17`, based on `origin/main` at `62ef868`. Status: done: PR #109, merge commit 05310d7.
+- Goal: copy kept after-fix `s6` result files (`docs/benchmarks/s6-sim-20261206-62ef868.*`), update `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/agents/TASKS.md`, `docs/benchmarks/README.md`, and `docs/agents/handoffs/V2-2.md` with PRs #105–#108, after-fix `s6` results, and orchestrator decisions.
+- Owned files: `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/agents/TASKS.md`, `docs/benchmarks/README.md`, `docs/agents/handoffs/V2-2.md`, `docs/benchmarks/s6-sim-20261206-62ef868.json`, `docs/benchmarks/s6-sim-20261206-62ef868.md`, `reports/gemini/DOC-SYNC-17.md`.
+
+### REL-6 — Record the v1.3.0 release (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-6`, based on `origin/main` at `b20b93f`. Status: done: merge commit 2c30a90.
+- Goal: verify `v1.3.0` tag (`459ff4f`) and published release assets, reproduce the tarball checksum, update `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, and two lines in `docs/adr/0023-resource-aware-placement.md`.
+- Owned files: `docs/PROJECT_STATE.md` (sections 0 and 1), `README.md` (release lines and badge only), `docs/roadmap.md` (release line), `docs/agents/TASKS.md`, `docs/adr/0023-resource-aware-placement.md` (two lines), `reports/gemini/REL-6.md`.
 
 ### FLAKY-5-audit — Audit FLAKY-5 (`sampleMemory` fix and four test fixes)
 - Builder: Gemini (auditor of FLAKY-5). Reviewer: orchestrator review. Branch: `agent/gemini/FLAKY-5-audit`, based on `origin/main` at `0462522` (FLAKY-5 merge). Status: done: PR #120, merge commit ee44780.
