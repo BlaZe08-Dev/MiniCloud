@@ -11,13 +11,13 @@ Builds on [ADR 0005](0005-docker-isolation-in-v3.md) (host safety invariant, "Kn
 ### Labels
 
 - **[Decided: source]**: an accepted ADR, `AGENTS.md`, or merged code (confirmed by code reading on `origin/main`).
-- **[Measured]**: a fact executed on the owner's development machine on 2026-12-08; the real output is in `reports/claude/V3-1-ADR.md` section 1. A measurement of one machine is not a promise about others.
+- **[Measured]**: a fact executed on the owner's development machine on 2026-12-08; the real output is in `reports/claude/V3-1-ADR.md` section 1. **[Measured: FR1 Pn]** points to probe Pn of the same report's section "Fix round 1" (real containers from `busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`). A measurement of one machine is not a promise about others.
 - **[Decided-by-design]**: not optional once containers exist, because it follows from a Decided rule (cited). Changing it means changing that rule.
 - **[Proposed]**: this ADR's choice, binding only after the owner accepts the ADR. **[Proposed; placeholder]** marks a number that is not measured.
 - **[Owner question OD-n]**: a choice this ADR does not make (Section 15).
 - A label on the first line of a section or table covers every statement in it that has no label of its own.
 
-No number in this ADR is a performance measurement.
+No number in this ADR is a performance measurement, except the one-machine timing of Section 1.3 P8.
 
 ## 1. Context
 
@@ -60,6 +60,26 @@ No number in this ADR is a performance measurement.
 | Kernel, host | 7.0.0-44-generic, x86_64, 12 CPUs, 14.85 GiB |
 
 **Conflict found.** `AGENTS.md` section 5 says "Docker is a snap install and cannot read `/tmp`". On this machine Docker is not a snap (table above). Smallest correction, [Proposed]: the docs sync rewrites that line as "Docker was a snap install; on 2026-12-08 it is the apt `docker-ce` package. Keep throwaway worktrees out of `/tmp` anyway." This design does not depend on either answer: no host path is ever passed to Docker (Section 6.2), so the `/tmp` limitation cannot affect it.
+
+### 1.3 Measured Docker behaviour
+
+[Measured: FR1 P1 to P11] Docker 29.10.1 on the Section 1.2 machine, 2026-12-08. Every probe container had `--network none` and the probe labels; none was left behind.
+
+| # | Question | Result |
+|---|---|---|
+| P1 | `docker start --attach` with `--log-driver none` | stdout and stderr arrive on the CLI's own stdout and stderr, separately; `docker logs` fails ("configured logging driver does not support reading") |
+| P2 | Missing or non-executable command | with `--init`: `docker start` exits with the program's code, `State.ExitCode` 127 (missing) or 126 (not executable), `State.Error` empty, `State.Status` `exited`, stderr `[FATAL tini (7)] exec /nonexistent failed: No such file or directory` (or `Permission denied`). Without `--init`: `docker start` exits 1, `State.Status` stays `created`, `State.ExitCode` 127 or 126, `State.Error` holds the runc message. `["sh","-c","nonexistent"]`: exit 127, stderr `sh: nonexistent: not found`, with or without `--init`. A program's own `exit 126` gives 126 with empty stderr |
+| P3 | `tmpfs` writes and `--memory` | `--memory 32m`, `/work` `size=64m`, write 48 MiB: the writer is OOM-killed at about 30 MiB (no ENOSPC); `State.OOMKilled` true; `State.ExitCode` **0**, because the shell (PID 1) survived its killed child |
+| P4 | Smallest `--memory` | `4m` and `5m`: `docker create` fails, "Minimum memory limit allowed is 6MB"; `6m` and `8m` create and run `true` |
+| P5 | `docker inspect` paths after create | see Section 6.3 step 2 for the paths. Notable: `--tmpfs` mounts appear only in `HostConfig.Tmpfs` (a map of path to option string); top-level `Mounts` is `[]` and `HostConfig.Mounts` is `null`; empty lists are `null` (`CapAdd`, `Binds`) or `[]` (`Devices`); private PID and UTS modes are `""`; **`AppArmorProfile` is `""` until the container starts**, then `docker-default` |
+| P6 | Created, not started | `State.Status` `created`, `State.StartedAt` `0001-01-01T00:00:00Z`, `Created` set to the create time |
+| P7 | Non-root and write barrier | `--user 65534:65534 --read-only`: `id` is `nobody`; writes to `/work` and `/tmp` work, to `/` and `/etc` fail "Read-only file system". Docker mounts every `--tmpfs` **`noexec`** by default, and `/tmp` without `mode=` is already `1777` |
+| P8 | Per-run cost, 10 runs (create, inspect, `start -a` of `true`, rm), full Section 6.1 flags | total min 217 ms, median 221.5 ms, max 253 ms; of which `start -a` median 131.5 ms, create 44 ms, rm 24.5 ms, inspect 18 ms |
+| P9 | CLI with `env -i PATH=/usr/bin:/bin` and `--config <empty dir>` | create, start and rm work; the empty config directory stays empty |
+| P10 | `command` element `--privileged` after the image | passed to the program (it prints `--privileged`); `HostConfig.Privileged` false |
+| P11 | Anonymous memory past `--memory 32m` | `State.OOMKilled` true, `State.ExitCode` 137 (PID 1 was the one killed) |
+
+P8 is the only timing in this ADR; it is one machine, one idle run, and not a performance claim.
 
 ## 2. Decision summary
 
@@ -494,4 +514,4 @@ Recommendation: **A**.
 
 - **Positive.** Client-chosen programs can run without touching the host; no new dependency, no migration, no new `/v1` field; container jobs reuse placement, admission, declines, leases and cancellation unchanged; the default stays off.
 - **Negative.** Docker becomes a runtime dependency of container workers; with OD-32 A the worker account is root-equivalent; images must be pulled by hand (OD-31 A); output stays one 64 KiB string; Docker's isolation shares the host kernel (Section 3.3).
-- **Open until measured.** Per-attempt overhead (process calls, shim memory) and container start latency: V3-1d measures them; nothing here claims a number.
+- **Open until measured.** Shim memory per attempt and start latency under load: V3-1d measures them. One idle run of create, inspect, `start -a` and rm took a median 221.5 ms on the measured machine [Measured: FR1 P8]; that is not a claim for any other machine or load.
