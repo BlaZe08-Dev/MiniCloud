@@ -127,6 +127,10 @@ test-db:
 # Run security test suite against a dedicated per-agent test database (refuses minicloud_test early; override with ALLOW_SHARED_DB=1)
 test-security:
 	@...
+
+# Run the GATE-3 burst and worker-saturation stress tests (stress build tag; same database guard)
+test-stress:
+	@...
 ```
 
 ### `make test-db`
@@ -177,3 +181,20 @@ test, when a database test runs in no target or in two. Place a new database tes
 
 A new skip helper must reuse one of the messages listed in `scripts/check-db-coverage.sh` (or be added
 there); a skip message that names the variable but is not listed fails the gate.
+
+### `make test-stress`
+
+GATE-3 release-gate stress tests (`docs/security/test-plan.md` section 2.2, "Submission Burst &
+Saturation" and "Worker Saturation Stress"), in `tests/stress/stress_test.go`. The file carries the
+`stress` build tag, so `make gate`, `make test-db` and `make test-security` never compile it.
+
+- **Database URL and guard:** the same rule as `make test-db` (`tests/require-own-db.sh`): an unset URL, a
+  name not ending in `_test` and the shared `minicloud_test` are refused (exit 2). Each subtest uses its own
+  schema of that database, dropped afterwards.
+- **What it runs:** `go test -tags stress -count=1 -timeout 60m -v ./tests/stress/`. The tests build the
+  `coordinator` and `worker` binaries from the tree into a temporary directory, start them on 127.0.0.1,
+  submit through the HTTP API (built-in `sleep` and `echo` only), and stop every process at the end
+  (SIGTERM, then SIGKILL from `t.Cleanup` on failure). `TestMain` fails the run if any started process
+  is still alive.
+- **Duration:** about 10 minutes. Not part of any default target. Close other work first: the recorded
+  numbers (lines starting `RESULT`) are only comparable on a quiet machine (1-minute load below 1.0).
