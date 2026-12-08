@@ -88,7 +88,7 @@ P8 is the only timing in this ADR; it is one machine, one idle run, and not a pe
 3. **[Proposed; OD-31]** Images are named by digest, from an allowlist, pre-pulled by the operator; the worker never pulls.
 4. **[Proposed]** The worker drives Docker with the `docker` CLI through `os/exec` with an argument array (no shell, absolute path), so no new dependency. The Docker access model (rootful `docker` group or rootless) is OD-32.
 5. **[Decided-by-design]** Every container runs with no network, a read-only root filesystem, a size-capped `tmpfs` workspace, all capabilities dropped, `no-new-privileges`, the default seccomp and AppArmor profiles, a non-root UID, PID, memory (no swap), CPU and file limits, no host mounts, no Docker socket, no host environment, and the `none` log driver. Network access in V3 is OD-33.
-6. **[Proposed]** Create, then inspect and verify every isolation setting, then start. A mismatch is fail-closed (Section 6.3).
+6. **[Proposed]** Create, then inspect and verify every isolation setting, then start; the AppArmor profile, which Docker fills in only at start, is checked after the run and by the startup canary. A mismatch is fail-closed (Section 6.3).
 7. **[Proposed]** One stop path for timeout, cancellation, lease loss and shutdown: `docker stop` with a short grace, then `docker kill`, then `docker rm -f`, with its own time budget. An orphan reaper removes labelled leftovers at worker start and after their deadline (Section 7).
 8. **[Proposed]** A new decline reason `container_unavailable` hands a job back without using a retry when Docker or the image is not usable on this worker (Section 8.2).
 9. **[Proposed]** Tests behind a `docker` build tag, run by `make test-docker`; slices V3-1a to V3-1e (Sections 11, 12).
