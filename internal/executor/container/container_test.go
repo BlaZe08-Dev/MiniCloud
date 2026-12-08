@@ -29,11 +29,13 @@ func TestTaskName(t *testing.T) {
 	}
 }
 
-func TestExecuteStub_ReturnsPermanentError(t *testing.T) {
+// TestExecute_InvalidPayloadIsPermanent replaces V3-1a's stub test: Execute now runs (V3-1b), and an
+// invalid payload is still PERMANENT before any docker call.
+func TestExecute_InvalidPayloadIsPermanent(t *testing.T) {
 	task := &container.Task{Config: testConfig()}
 	_, err := task.Execute(context.Background(), []byte(`{}`))
-	if !errors.Is(err, domain.ErrUnknownTaskType) {
-		t.Fatalf("Execute() err = %v, want wrapping domain.ErrUnknownTaskType", err)
+	if !errors.Is(err, domain.ErrInvalidRequest) {
+		t.Fatalf("Execute() err = %v, want wrapping domain.ErrInvalidRequest", err)
 	}
 	if got := executor.Classify(err); got != domain.ClassPermanent {
 		t.Fatalf("executor.Classify(err) = %q, want %q", got, domain.ClassPermanent)
