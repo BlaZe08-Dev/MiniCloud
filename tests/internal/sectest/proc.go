@@ -120,8 +120,7 @@ func StartProc(t testing.TB, name, bin string, env []string) *Proc {
 	p.cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}, env...)
 	p.cmd.Stdout = p.Out
 	p.cmd.Stderr = p.Out
-	p.cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
-	if err := startOnSpawner(p.cmd); err != nil {
+	if err := StartCmd(p.cmd); err != nil {
 		t.Fatalf("start %s: %v", name, err)
 	}
 	p.PID = p.cmd.Process.Pid
@@ -145,6 +144,16 @@ type spawnCall struct {
 }
 
 var spawnOnce sync.Once
+
+// StartCmd starts cmd with Pdeathsig SIGKILL on the spawner thread, so it dies with the test
+// process. For tests that build their own exec.Cmd (own env, output, restarts or exit checks).
+func StartCmd(cmd *exec.Cmd) error {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Pdeathsig = syscall.SIGKILL
+	return startOnSpawner(cmd)
+}
 
 func startOnSpawner(cmd *exec.Cmd) error {
 	spawnOnce.Do(func() {

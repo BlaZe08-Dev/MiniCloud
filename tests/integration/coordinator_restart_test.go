@@ -20,6 +20,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 func listenWithReuse(addr string) (net.Listener, error) {
@@ -91,7 +92,7 @@ func TestWorker_CoordinatorRestart_AutoReRegistrationAndCompletion(t *testing.T)
 		"MINICLOUD_WORKER_SLOTS=2",
 		"MINICLOUD_HEARTBEAT_INTERVAL=100ms",
 	)
-	if err := workerCmd.Start(); err != nil {
+	if err := sectest.StartCmd(workerCmd); err != nil {
 		t.Fatalf("failed to start worker process: %v", err)
 	}
 	defer func() {

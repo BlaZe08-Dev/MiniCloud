@@ -20,6 +20,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 func TestThreeWorkerBatch_Integration(t *testing.T) {
@@ -70,7 +71,7 @@ func TestThreeWorkerBatch_Integration(t *testing.T) {
 			"MINICLOUD_WORKER_SLOTS=2",
 			"MINICLOUD_HEARTBEAT_INTERVAL=300ms",
 		)
-		if err := cmd.Start(); err != nil {
+		if err := sectest.StartCmd(cmd); err != nil {
 			t.Fatalf("failed to start %s: %v", workerID, err)
 		}
 		workerCmds[i-1] = cmd

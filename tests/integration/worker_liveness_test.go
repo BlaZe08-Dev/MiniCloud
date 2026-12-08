@@ -19,6 +19,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 // TestWorkerLiveness_DeadWorkerReapedAndWorkContinues verifies that when a worker process
@@ -79,7 +80,7 @@ func TestWorkerLiveness_DeadWorkerReapedAndWorkContinues(t *testing.T) {
 		"MINICLOUD_WORKER_SLOTS=2",
 		"MINICLOUD_HEARTBEAT_INTERVAL="+heartbeatInterval,
 	)
-	if err := worker1Cmd.Start(); err != nil {
+	if err := sectest.StartCmd(worker1Cmd); err != nil {
 		t.Fatalf("failed to start worker 1: %v", err)
 	}
 	defer func() {
@@ -95,7 +96,7 @@ func TestWorkerLiveness_DeadWorkerReapedAndWorkContinues(t *testing.T) {
 		"MINICLOUD_WORKER_SLOTS=2",
 		"MINICLOUD_HEARTBEAT_INTERVAL="+heartbeatInterval,
 	)
-	if err := worker2Cmd.Start(); err != nil {
+	if err := sectest.StartCmd(worker2Cmd); err != nil {
 		t.Fatalf("failed to start worker 2: %v", err)
 	}
 	defer func() {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/api"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 // safeBuffer is a thread-safe bytes buffer for capturing subprocess output.
@@ -73,7 +74,7 @@ func TestSecurity_PartD_PoolExhaustion(t *testing.T) {
 	var coordLogs safeBuffer
 	coordCmd.Stdout = &coordLogs
 	coordCmd.Stderr = &coordLogs
-	if err := coordCmd.Start(); err != nil {
+	if err := sectest.StartCmd(coordCmd); err != nil {
 		t.Fatalf("failed to start coordinator: %v", err)
 	}
 	defer func() {
@@ -377,7 +378,7 @@ func TestSecurity_PartD_SlowQuery_ContextDeadline(t *testing.T) {
 	var coordLogs safeBuffer
 	coordCmd.Stdout = &coordLogs
 	coordCmd.Stderr = &coordLogs
-	if err := coordCmd.Start(); err != nil {
+	if err := sectest.StartCmd(coordCmd); err != nil {
 		t.Fatalf("failed to start coordinator: %v", err)
 	}
 	defer func() {
@@ -509,7 +510,7 @@ func TestSecurity_PartD_SQLInjection_EndToEnd(t *testing.T) {
 	var coordLogs safeBuffer
 	coordCmd.Stdout = &coordLogs
 	coordCmd.Stderr = &coordLogs
-	if err := coordCmd.Start(); err != nil {
+	if err := sectest.StartCmd(coordCmd); err != nil {
 		t.Fatalf("failed to start coordinator: %v", err)
 	}
 	defer func() {
@@ -828,7 +829,7 @@ func TestSecurity_PartD_Outage_MidDispatchAndMidCommit(t *testing.T) {
 	var coordLogs safeBuffer
 	coordCmd.Stdout = &coordLogs
 	coordCmd.Stderr = &coordLogs
-	if err := coordCmd.Start(); err != nil {
+	if err := sectest.StartCmd(coordCmd); err != nil {
 		t.Fatalf("failed to start coordinator: %v", err)
 	}
 	defer func() {
@@ -867,7 +868,7 @@ func TestSecurity_PartD_Outage_MidDispatchAndMidCommit(t *testing.T) {
 	var workerLogs safeBuffer
 	workerCmd.Stdout = &workerLogs
 	workerCmd.Stderr = &workerLogs
-	if err := workerCmd.Start(); err != nil {
+	if err := sectest.StartCmd(workerCmd); err != nil {
 		t.Fatalf("failed to start worker: %v", err)
 	}
 	defer func() {
@@ -1046,7 +1047,7 @@ func TestSecurity_PartD_LeakScan(t *testing.T) {
 	var coordLogs safeBuffer
 	coordCmd.Stdout = &coordLogs
 	coordCmd.Stderr = &coordLogs
-	if err := coordCmd.Start(); err != nil {
+	if err := sectest.StartCmd(coordCmd); err != nil {
 		t.Fatalf("failed to start coordinator: %v", err)
 	}
 	defer func() {
