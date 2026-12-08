@@ -4,6 +4,11 @@
 // In V3-1a this package performs validation and limit resolution only: it does
 // not execute containers, invoke Docker, or register the task in any production
 // registry (OD-30 C).
+//
+// Two intentional rules are slightly stricter than ADR-0024 Section 4.2:
+//  1. image must have at least one byte before "@sha256:" (a bare digest is rejected).
+//  2. integer limit fields (cpus_milli, pids, tmpfs_mb) reject non-integer JSON number
+//     forms such as 1e3, 1000.0, or 32.0.
 package container
 
 import (

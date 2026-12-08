@@ -100,6 +100,8 @@ func TestValidate_ImageRules(t *testing.T) {
 		{name: "non_hex_rejected", image: "busybox@sha256:" + strings.Repeat("g", 64), allowed: []string{"busybox@sha256:" + strings.Repeat("g", 64)}, wantOK: false},
 		{name: "empty_allowlist_fail_closed", image: testImage, allowed: nil, wantOK: false},
 		{name: "not_in_allowlist", image: testImage, allowed: []string{"docker.io/library/alpine" + digest}, wantOK: false},
+		{name: "allowlisted_plus_suffix_rejected", image: testImage + "0", allowed: []string{testImage}, wantOK: false},
+		{name: "allowlisted_with_prefix_rejected", image: "x" + testImage, allowed: []string{testImage}, wantOK: false},
 	}
 
 	for _, tc := range cases {
@@ -272,6 +274,8 @@ func TestValidate_LimitsAndStrictDecoding(t *testing.T) {
 		{name: "env_value_null_rejected", body: fmt.Sprintf(`{"image":%q,"command":["true"],"env":{"A":null}}`, testImage), wantOK: false},
 		{name: "env_null_accepted", body: fmt.Sprintf(`{"image":%q,"command":["true"],"env":null}`, testImage), wantOK: true},
 		{name: "limits_null_accepted", body: fmt.Sprintf(`{"image":%q,"command":["true"],"limits":null}`, testImage), wantOK: true},
+		{name: "cpus_1e3_rejected", body: fmt.Sprintf(`{"image":%q,"command":["true"],"limits":{"cpus_milli":1e3}}`, testImage), wantOK: false},
+		{name: "cpus_1000_0_rejected", body: fmt.Sprintf(`{"image":%q,"command":["true"],"limits":{"cpus_milli":1000.0}}`, testImage), wantOK: false},
 		{name: "trailing_data_rejected", body: fmt.Sprintf(`{"image":%q,"command":["true"]} {"extra":1}`, testImage), wantOK: false},
 		{name: "malformed_json_rejected", body: `{`, wantOK: false},
 	}
