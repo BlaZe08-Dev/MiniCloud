@@ -337,10 +337,13 @@ A decline is possible only in steps 1 to 4, before `docker start`. Once the prog
 
 [Proposed] All four already arrive as the task context ending (E6). The task reacts the same way each time, with a **new** context (the job's is already done) and its own budget:
 
-1. `docker stop --time <grace> mc-<attempt_id>` (SIGTERM to the init process, then SIGKILL by Docker after `grace`); grace 5 s. [Proposed; placeholder]
-2. If the stop call itself has not returned within grace + 5 s: `docker kill mc-<attempt_id>`.
-3. `docker rm -f mc-<attempt_id>`.
-4. Whole budget 20 s [Proposed; placeholder]. If it runs out (daemon hung), the worker logs it and returns; the reaper (Section 7.6) finishes the job later.
+Every `docker` call below is an `exec.CommandContext` child of the worker. A call "under a context" means: when that context ends, Go kills the CLI process, and the worker then waits for it (`cmd.Wait`, with `WaitDelay` set so closed pipes cannot hold `Wait` open), so no `docker` CLI process outlives its step, hung or not.
+
+1. Cancel the attached `docker start --attach` process (Section 7.2 step 5) and wait for it, under the stop budget of step 5. Killing the CLI does not stop the container (it only detaches), which is why steps 2 to 4 follow.
+2. `docker stop --time <grace> mc-<attempt_id>` (SIGTERM to the init process, then SIGKILL by Docker after `grace`); grace 5 s [Proposed; placeholder]. It runs under its own context of `grace + 5 s`, so a hung `docker stop` is killed and reaped before step 3.
+3. `docker kill mc-<attempt_id>` only if step 2 did not succeed **and** `docker inspect` does not show `State.Status` `exited` (or the inspect itself fails). A container that `docker stop` already ended is not killed again; "is not running" from `docker kill` counts as success.
+4. `docker rm -f mc-<attempt_id>`.
+5. Whole budget 20 s [Proposed; placeholder], a context that every step above runs under (step 2's context is a child of it). If it runs out (daemon hung), the running CLI process is killed and reaped, the worker logs it and returns, and the reaper (Section 7.6) removes the container later. `Execute` never returns while a `docker` child of this attempt is still running.
 
 The whole process tree dies, because every process of the job is in the container's cgroup and PID namespace; killing the container's init kills them all. This satisfies "process-tree termination" without platform code. [Decided-by-design: roadmap V3-1 row]
 
