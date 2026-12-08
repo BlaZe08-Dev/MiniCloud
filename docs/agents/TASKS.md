@@ -25,6 +25,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | GATE-3-followups | Two pre-v1.4.0 investigations (`two_workers_never_share` flake, `round_robin` vs `fifo_pull` throughput) (docs/report only) | Gemini | orchestrator review | agent/gemini/GATE-3-followups | in progress |
+| GATE-3 | V2 release gate (`v1.4.0`): burst and worker-saturation stress tests (`tests/stress/`, `make test-stress`) | Claude Code | orchestrator review | agent/claude/GATE-3 | in progress |
 | FLAKY-5-investigate | Investigate three worker test flakes before v1.4.0 (docs/report only) | Gemini | orchestrator review | agent/gemini/FLAKY-5-investigate | in progress |
 | DOC-SYNC-18 | Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-18 | in progress |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
@@ -34,6 +35,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/GATE-3-followups`, based on `origin/main` at `6e89147`. Status: in progress.
 - Goal: (1) reproduce and diagnose `TestBackfill_V23g_RulesStillApply/two_workers_never_share` (`internal/storage/postgres/backfill_test.go:506`) and propose the smallest fix; (2) benchmark `round_robin` vs `fifo_pull` (`12x1` and `3x4`) with `mcbench -scenario s1` at `v1.3.0` and `origin/main`, explain where `round_robin`'s time goes, and determine whether it is a regression; edit no test or production code.
 - Owned files: `docs/agents/TASKS.md`, `reports/gemini/GATE-3-followups.md`.
+
+### GATE-3 — V2 release gate: burst and worker saturation
+- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/GATE-3`, based on `origin/main` at `340061b` (contains the DOC-SYNC-18 merge, PR #115). Status: in progress.
+- Goal: the two `docs/security/test-plan.md` section 2.2 rows of the `v1.4.0` gate (owner decision 2026-12-08): `TestStress_Burst` and `TestStress_WorkerSaturation` with the real coordinator and worker binaries against PostgreSQL, behind the `stress` build tag, run by `make test-stress`; three recorded runs, mutants, gates. No production code.
+- Owned files: `tests/stress/**`, `Makefile` (the `test-stress` target only), `docs/testing-postgres.md` (the `test-stress` target only), `docs/agents/TASKS.md` (one row and one entry for `GATE-3`), `reports/claude/GATE-3.md`.
 
 ### FLAKY-5-investigate — Investigate three worker test flakes before v1.4.0 (docs/report only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/FLAKY-5-investigate`, based on `origin/main` at `340061b`. Status: in progress.
