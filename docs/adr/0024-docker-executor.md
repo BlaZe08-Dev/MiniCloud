@@ -334,7 +334,7 @@ Timing against the lease: the renewal loop keeps renewing while the task stops (
 [Proposed] A container outlives its worker only if the worker dies without running Section 7.4 (SIGKILL, power loss, panic in the stop path). Then the container keeps running while the coordinator retries the job elsewhere after lease expiry: a duplicate run (allowed by at-least-once, `AGENTS.md` invariant 5) and unreserved resource use (ADR-0023 released the reservation). Two sweeps bound it:
 
 1. **At worker start**, before advertising `container`: remove every container with `io.minicloud.managed=1` and `io.minicloud.worker_id=<own ID>`. With a stable worker ID (Section 7.1) a restarted worker cleans up after itself at once.
-2. **Every 60 s** [placeholder], on every container worker: remove every managed container on this daemon whose `State.StartedAt + timeout_seconds + 2 x lease duration` is in the past (Docker's clock and the worker's are the same host clock). This catches a worker that never restarts, and leftovers of any worker on the node. The margin keeps a live attempt with a slow stop from being killed by a sibling.
+2. **Every 60 s** [placeholder], on every container worker: remove every managed container on this daemon whose `base + timeout_seconds + 2 x lease duration` is in the past, where `base` is `State.StartedAt` when the container has started and the top-level `Created` otherwise (Docker's clock and the worker's are the same host clock). A created-but-not-started container has `State.StartedAt` `0001-01-01T00:00:00Z` [Measured: FR1 P6]; using it would make every container in the create, verify, start window look expired, and a sibling's reaper would remove it mid-verify. With `Created`, that window is safe, and a worker that crashed between create and start still leaves a bounded orphan. The test is "`State.StartedAt` is the zero time" (equivalently `State.Status == "created"`), never a string compare against a local format. This catches a worker that never restarts, and leftovers of any worker on the node. The margin keeps a live attempt with a slow stop from being killed by a sibling.
 
 The reaper lists with `docker ps --all --filter label=io.minicloud.managed=1`, so unmanaged containers are never seen (Section 7.1). Bound: an orphan lives at most until its worker restarts or its deadline plus margin plus 60 s.
 
@@ -465,7 +465,7 @@ V3-1a can merge alone (it only validates). V3-1b must not be enabled in a releas
 | Terminal escapes in output | stored as text; `mc` already strips escapes (SEC-048) |
 | Container name clash with a leftover | removed before create (Section 7.2 step 3) |
 | Reaper removes another system's container | label filter; tested with a positive control (Section 11.4) |
-| Docker events or time skew | the deadline reaper reads Docker's `StartedAt` and the host clock, same machine |
+| Docker events or time skew | the deadline reaper reads Docker's `StartedAt` (or `Created` before start, Section 7.6) and the host clock, same machine |
 | Worker account compromised | OD-32: root-equivalent with option A |
 
 ## 15. Owner questions
