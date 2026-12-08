@@ -364,7 +364,7 @@ EOF
 
 # Positive control: running directly as owner with MC_LEAK_MARKER=1 must FAIL and report the leak.
 rc=0
-MC_LEAK_MARKER=1 "${SMOKE_DIR}/smoke.test" -test.run=^TestWrapperSmoke$ || rc=$?
+MC_LEAK_MARKER=1 "${SMOKE_DIR}/smoke.test" -test.v || rc=$?
 echo "positive control exit=${rc}"
 
 # Through the wrapper: MC_LEAK_MARKER must be absent and uid must be mcworker.
