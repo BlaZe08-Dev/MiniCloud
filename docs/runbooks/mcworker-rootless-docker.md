@@ -13,7 +13,7 @@ Run these steps from the repository root (`~/MiniCloud`). Where a step says **Pa
 
 ## Step 1: Preflight (read-only)
 
-Verify your current account, that rootful Docker and `minicloud-postgres` are healthy, and that the host prerequisites (`kernel.apparmor_restrict_unprivileged_userns`, `dockerd-rootless-setuptool.sh`, `rootlesskit`) are present. Safe to re-run.
+Verify your current account, that rootful Docker and `minicloud-postgres` are healthy, and that the host prerequisites (`kernel.apparmor_restrict_unprivileged_userns`, `dockerd-rootless-setuptool.sh`, `rootlesskit`, `uidmap` / `newuidmap` / `newgidmap`) are present. Safe to re-run.
 
 ```bash
 id
@@ -21,7 +21,7 @@ docker info --format 'ServerVersion={{.ServerVersion}} CgroupVersion={{.CgroupVe
 docker ps --filter name=minicloud-postgres --format '{{.Names}} {{.Status}}'
 uname -r
 sysctl kernel.apparmor_restrict_unprivileged_userns
-which dockerd-rootless-setuptool.sh rootlesskit
+command -v dockerd-rootless-setuptool.sh rootlesskit newuidmap newgidmap || echo "missing prerequisite(s)"
 ```
 
 **Expected output:**
@@ -29,7 +29,7 @@ which dockerd-rootless-setuptool.sh rootlesskit
 - `docker info` shows `ServerVersion=29.10.1` (or newer), `CgroupVersion=2`, and `SecurityOptions` including `apparmor` and `seccomp`.
 - `minicloud-postgres` shows `Up ... (healthy)`.
 - `sysctl kernel.apparmor_restrict_unprivileged_userns` prints `0` (if `1`, `rootlesskit` needs an AppArmor profile per Docker's rootless docs before Step 4).
-- Both `/usr/bin/dockerd-rootless-setuptool.sh` and `/usr/bin/rootlesskit` are found.
+- `/usr/bin/dockerd-rootless-setuptool.sh` and `/usr/bin/rootlesskit` are found; if `newuidmap`/`newgidmap` are missing, Step 3b installs `uidmap`.
 
 > **Paste back:** the full output of Step 1.
 
@@ -101,6 +101,22 @@ loginctl show-user mcworker -p Linger
 - `Linger=yes`
 
 > **Paste back:** the output of `loginctl show-user mcworker -p Linger`.
+
+---
+
+## Step 3b: Install `uidmap` (`newuidmap`/`newgidmap`) as the owner
+
+`dockerd-rootless-setuptool.sh install` requires `newuidmap` and `newgidmap` from the `uidmap` package (both are setuid-root by design; installing `uidmap` does not touch rootful Docker or `minicloud-postgres`). Safe to re-run.
+
+```bash
+sudo apt-get update && sudo apt-get install -y uidmap
+ls -l /usr/bin/newuidmap /usr/bin/newgidmap
+```
+
+**Expected output:**
+- `/usr/bin/newuidmap` and `/usr/bin/newgidmap` exist with `-rwsr-xr-x` (`root:root`).
+
+> **Paste back:** the `ls -l /usr/bin/newuidmap /usr/bin/newgidmap` output.
 
 ---
 
