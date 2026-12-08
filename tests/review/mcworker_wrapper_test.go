@@ -1,11 +1,16 @@
 package review_test
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func wrapperScriptPath(t *testing.T) string {
@@ -137,6 +142,7 @@ func TestMcworkerWrapper_SourceHardening(t *testing.T) {
 		{"private temp dir", "mktemp -d"},
 		{"temp dir permissions", "chmod 700"},
 		{"cleanup trap", "trap "},
+		{"pdeathsig", "setpriv --pdeathsig KILL"},
 		{"clean environment", "env -i"},
 		{"source guard", `BASH_SOURCE[0]`},
 	}
@@ -181,5 +187,221 @@ func TestMcworkerWrapper_RefusesNonMcworker(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "must run as mcworker") {
 		t.Errorf("expected refusal message in output, got: %s", out)
+	}
+}
+
+// TestMcworkerWrapper_SignalsAndDefaultTimeout runs a temporary copy of the wrapper script as the
+// current user (only TARGET_USER and mc_home are rewritten in the t.TempDir() copy; the installed
+// root-owned script has no test-only override hook and cannot use this path) to verify:
+//  1. SIGTERM, SIGINT, and SIGHUP kill the background test binary promptly, clean up the temp dir,
+//     and return 143, 130, and 129 respectively.
+//  2. When no -test.timeout= flag is given, -test.timeout=15m is appended and env -i strips caller
+//     variables.
+func TestMcworkerWrapper_SignalsAndDefaultTimeout(t *testing.T) {
+	idOut, err := exec.Command("id", "-un").Output()
+	if err != nil {
+		t.Fatalf("id -un: %v", err)
+	}
+	currentUser := strings.TrimSpace(string(idOut))
+
+	tmp := t.TempDir()
+	mcHome := filepath.Join(tmp, "home")
+	if err := os.Mkdir(mcHome, 0o700); err != nil {
+		t.Fatalf("mkdir mcHome: %v", err)
+	}
+
+	rawScript, err := os.ReadFile(wrapperScriptPath(t))
+	if err != nil {
+		t.Fatalf("read wrapper script: %v", err)
+	}
+	scriptSrc := string(rawScript)
+	const origTarget = `readonly TARGET_USER="mcworker"`
+	const origHome = `mc_home="$(getent passwd "${TARGET_USER}" | cut -d: -f6)"`
+	if !strings.Contains(scriptSrc, origTarget) || !strings.Contains(scriptSrc, origHome) {
+		t.Fatalf("wrapper script missing expected TARGET_USER or mc_home lines")
+	}
+	scriptSrc = strings.Replace(scriptSrc, origTarget, fmt.Sprintf(`readonly TARGET_USER=%q`, currentUser), 1)
+	scriptSrc = strings.Replace(scriptSrc, origHome, fmt.Sprintf(`mc_home=%q`, mcHome), 1)
+
+	testScript := filepath.Join(tmp, "mc-test-as-self")
+	if err := os.WriteFile(testScript, []byte(scriptSrc), 0o700); err != nil {
+		t.Fatalf("write test script: %v", err)
+	}
+
+	probeDir := filepath.Join(tmp, "probe")
+	if err := os.Mkdir(probeDir, 0o755); err != nil {
+		t.Fatalf("mkdir probeDir: %v", err)
+	}
+	pidFile := filepath.Join(tmp, "child.pid")
+	doneFile := filepath.Join(tmp, "child.done")
+	envFile := filepath.Join(tmp, "env.txt")
+
+	goMod := "module mcwrapperprobe\ngo 1.27\n"
+	if err := os.WriteFile(filepath.Join(probeDir, "go.mod"), []byte(goMod), 0o644); err != nil {
+		t.Fatalf("write go.mod: %v", err)
+	}
+	probeSrc := fmt.Sprintf(`package probe_test
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSleep(t *testing.T) {
+	if err := os.WriteFile(%q, []byte(fmt.Sprintf("%%d\n", os.Getpid())), 0o644); err != nil {
+		t.Fatalf("write pid: %%v", err)
+	}
+	time.Sleep(10 * time.Second)
+	_ = os.WriteFile(%q, []byte("done\n"), 0o644)
+}
+
+func TestEnv(t *testing.T) {
+	data := "ARGS=" + strings.Join(os.Args, " ") + "\n" + strings.Join(os.Environ(), "\n") + "\n"
+	if err := os.WriteFile(%q, []byte(data), 0o644); err != nil {
+		t.Fatalf("write env: %%v", err)
+	}
+}
+`, pidFile, doneFile, envFile)
+	if err := os.WriteFile(filepath.Join(probeDir, "probe_test.go"), []byte(probeSrc), 0o644); err != nil {
+		t.Fatalf("write probe_test.go: %v", err)
+	}
+
+	probeBin := filepath.Join(tmp, "probe.test")
+	buildCmd := exec.Command("go", "test", "-c", "-o", probeBin, ".")
+	buildCmd.Dir = probeDir
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("go test -c: %v\n%s", err, out)
+	}
+	binBytes, err := os.ReadFile(probeBin)
+	if err != nil {
+		t.Fatalf("read probeBin: %v", err)
+	}
+
+	t.Run("DefaultTimeoutAndCleanEnv", func(t *testing.T) {
+		_ = os.Remove(envFile)
+		cmd := exec.Command("bash", testScript, "-test.run=^TestEnv$")
+		cmd.Stdin = bytes.NewReader(binBytes)
+		cmd.Env = append(os.Environ(), "MC_LEAK_MARKER=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("wrapper failed: %v\n%s", err, out)
+		}
+		envData, err := os.ReadFile(envFile)
+		if err != nil {
+			t.Fatalf("read envFile: %v", err)
+		}
+		envStr := string(envData)
+		if !strings.Contains(envStr, "-test.timeout=15m") {
+			t.Errorf("expected default -test.timeout=15m in args, got:\n%s", envStr)
+		}
+		if strings.Contains(envStr, "MC_LEAK_MARKER") {
+			t.Errorf("caller env leaked into child:\n%s", envStr)
+		}
+		leftover, _ := filepath.Glob(filepath.Join(mcHome, "mc-test.*"))
+		if len(leftover) != 0 {
+			t.Errorf("leaked temp dirs: %v", leftover)
+		}
+	})
+
+	sigCases := []struct {
+		name     string
+		sig      syscall.Signal
+		wantCode int
+	}{
+		{name: "SIGTERM", sig: syscall.SIGTERM, wantCode: 143},
+		{name: "SIGINT", sig: syscall.SIGINT, wantCode: 130},
+		{name: "SIGHUP", sig: syscall.SIGHUP, wantCode: 129},
+	}
+
+	for _, sc := range sigCases {
+		t.Run(sc.name, func(t *testing.T) {
+			_ = os.Remove(pidFile)
+			_ = os.Remove(doneFile)
+
+			var cmd *exec.Cmd
+			if sc.sig == syscall.SIGHUP {
+				// Non-interactive shells cannot trap SIGHUP if the parent runner ignored it (SIG_IGN);
+				// reset SIGHUP to SIG_DFL before execing bash so the test exercises the trap.
+				cmd = exec.Command("python3", "-c",
+					`import os, signal, sys; signal.signal(signal.SIGHUP, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])`,
+					"bash", testScript, "-test.run=^TestSleep$")
+			} else {
+				cmd = exec.Command("bash", testScript, "-test.run=^TestSleep$")
+			}
+			cmd.Stdin = bytes.NewReader(binBytes)
+			var outBuf bytes.Buffer
+			cmd.Stdout = &outBuf
+			cmd.Stderr = &outBuf
+			if err := cmd.Start(); err != nil {
+				t.Fatalf("start wrapper: %v", err)
+			}
+
+			var childPID int
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				if data, err := os.ReadFile(pidFile); err == nil {
+					if pid, convErr := strconv.Atoi(strings.TrimSpace(string(data))); convErr == nil && pid > 0 {
+						childPID = pid
+						break
+					}
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if childPID == 0 {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+				t.Fatalf("child pid file not written in time; output: %s", outBuf.String())
+			}
+
+			startSig := time.Now()
+			if err := cmd.Process.Signal(sc.sig); err != nil {
+				t.Fatalf("send %v: %v", sc.sig, err)
+			}
+
+			waitCh := make(chan error, 1)
+			go func() { waitCh <- cmd.Wait() }()
+
+			var waitErr error
+			select {
+			case waitErr = <-waitCh:
+			case <-time.After(3 * time.Second):
+				_ = cmd.Process.Kill()
+				t.Fatalf("wrapper did not exit within 3s after %v", sc.sig)
+			}
+			elapsed := time.Since(startSig)
+
+			exitErr, ok := waitErr.(*exec.ExitError)
+			if !ok {
+				t.Fatalf("expected ExitError for %v, got %T (%v); output: %s", sc.sig, waitErr, waitErr, outBuf.String())
+			}
+			if exitErr.ExitCode() != sc.wantCode {
+				t.Errorf("exit code = %d, want %d (elapsed %v); output: %s", exitErr.ExitCode(), sc.wantCode, elapsed, outBuf.String())
+			}
+			if _, err := os.Stat(doneFile); err == nil {
+				t.Errorf("child completed sleep despite %v", sc.sig)
+			}
+
+			// Verify child process is dead.
+			childDead := false
+			for i := 0; i < 50; i++ {
+				if err := syscall.Kill(childPID, 0); err == syscall.ESRCH {
+					childDead = true
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if !childDead {
+				_ = syscall.Kill(childPID, syscall.SIGKILL)
+				t.Errorf("child PID %d still alive after wrapper exited on %v", childPID, sc.sig)
+			}
+
+			leftover, _ := filepath.Glob(filepath.Join(mcHome, "mc-test.*"))
+			if len(leftover) != 0 {
+				t.Errorf("leaked temp dirs after %v: %v", sc.sig, leftover)
+			}
+		})
 	}
 }

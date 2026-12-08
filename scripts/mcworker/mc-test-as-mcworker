@@ -213,15 +213,21 @@ main() {
     fi
     chmod 700 "${bin_path}"
 
-    # Rule 5: Run inside tmp_dir with env -i and a fixed environment only; pass exit code through.
+    # Rule 5: Run inside tmp_dir under setpriv --pdeathsig KILL with env -i and a fixed
+    # environment only; forward HUP/INT/TERM to the child, wait, and pass exit code through.
     cd "${tmp_dir}"
-    local rc=0
-    env -i \
+    local rc=0 child
+    setpriv --pdeathsig KILL env -i \
         PATH="/usr/bin:/bin" \
         HOME="${mc_home}" \
         XDG_RUNTIME_DIR="/run/user/${mc_uid}" \
         DOCKER_HOST="unix:///run/user/${mc_uid}/docker.sock" \
-        "${bin_path}" "${run_args[@]}" || rc=$?
+        "${bin_path}" "${run_args[@]}" &
+    child=$!
+    trap 'kill -TERM "${child}" 2>/dev/null; wait "${child}" || true; exit 129' HUP
+    trap 'kill -TERM "${child}" 2>/dev/null; wait "${child}" || true; exit 130' INT
+    trap 'kill -TERM "${child}" 2>/dev/null; wait "${child}" || true; exit 143' TERM
+    wait "${child}" || rc=$?
     exit "${rc}"
 }
 
