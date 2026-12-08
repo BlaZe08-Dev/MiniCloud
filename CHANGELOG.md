@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **`round_robin` runs an assignment pass when a worker slot frees (RR-WAKE, PR #125 `a970e4c`, audit PR #126 `a3e88b1` APPROVE, [ADR-0017](docs/adr/0017-assignment-round-robin.md#amendment-2026-12-08-rr-wake)):** `Service.kickAssignment` wakes the assignment loop after a committed result, an accepted decline, a cancel that ends a `QUEUED` or `RETRYING` job, a lease sweeper tick that swept at least one expired attempt, or an unplaceable sweep that failed at least one job. No new setting; `fifo_pull` unchanged.
+
+### Fixed (tests)
+- **Test-process cleanup and timing-sensitive tests (TEST-HYGIENE-1, PR #127 `d1a837a`, audit PR #128 `01f06ec` APPROVE WITH FINDINGS):** processes started by `tests/internal/sectest` (`StartProc`) die with the test process (`Pdeathsig`); six timing-sensitive tests (`Attack3` `renew_409_while_decline_in_flight` and `goroutine_leak_1000`, `Attack4` `returns_after_2s_abandon_then_recovers`, `Attack6` `status_matrix_200_to_599`, `Attack7`, and `TestWorkerLeaseE2E_WorkerWhoseRenewalsStopIsDeclaredLostAndAborts`) and `F-FLAKY-5-audit-1` (`TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob` goroutine check) were fixed.
+
 ## [1.4.0] - 2026-12-08
 
 MiniCloud v1.4.0 is a minor release that completes the V2 milestone. It adds resource-aware placement (ADR-0023): jobs may state `requirements` (`memory_mb`, `os`, `arch`), the coordinator admits a job only on a machine that fits it, a worker that checks resources makes a final memory check and may decline, and a job no present machine can take is marked unplaceable and fails after `MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT`. It fixes the head-of-line stall behind blocked demand jobs (V2-3g), adds two dispatch indexes, the `mcbench -scenario s6` benchmark and the `make test-stress` gate, and fixes a worker probe race (`sampleMemory`). All `/v1` API changes are additive apart from the OV-12 edge below. Forward-only migrations `000009_resource_placement.sql`, `000010_dispatch_no_req_index.sql` and `000011_dispatch_waiting_index.sql` take the schema from `8` to `11`; `000010` and `000011` build indexes with a plain `CREATE INDEX`, which makes writes to `jobs` wait while it builds. No Redis transport (V2-4 is a separate owner decision after this release).
