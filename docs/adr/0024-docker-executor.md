@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed (2026-12-08; design only, not implemented).** Written by task V3-1-ADR (branch `agent/claude/V3-1-ADR`, based on `origin/main`). The owner accepts it by answering OD-30 to OD-34 (Section 15) and merging. Gemini audits it before acceptance.
+**Proposed (2026-12-08; design only, not implemented).** Written by task V3-1-ADR (branch `agent/claude/V3-1-ADR`, based on `origin/main`). The owner accepts it by answering OD-30 to OD-35 (Section 15) and merging. Gemini audits it before acceptance.
 
 Design only. This task ships no code, no migration and no setting. It changes no other ADR: every amendment to an accepted ADR or to `AGENTS.md` is **proposed here** (Section 13) and applied by the slice that implements it, after acceptance.
 
@@ -11,13 +11,13 @@ Builds on [ADR 0005](0005-docker-isolation-in-v3.md) (host safety invariant, "Kn
 ### Labels
 
 - **[Decided: source]**: an accepted ADR, `AGENTS.md`, or merged code (confirmed by code reading on `origin/main`).
-- **[Measured]**: a fact executed on the owner's development machine on 2026-12-08; the real output is in `reports/claude/V3-1-ADR.md` section 1. A measurement of one machine is not a promise about others.
+- **[Measured]**: a fact executed on the owner's development machine on 2026-12-08; the real output is in `reports/claude/V3-1-ADR.md` section 1. **[Measured: FR1 Pn]** points to probe Pn of the same report's section "Fix round 1" (real containers from `busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`). A measurement of one machine is not a promise about others.
 - **[Decided-by-design]**: not optional once containers exist, because it follows from a Decided rule (cited). Changing it means changing that rule.
 - **[Proposed]**: this ADR's choice, binding only after the owner accepts the ADR. **[Proposed; placeholder]** marks a number that is not measured.
 - **[Owner question OD-n]**: a choice this ADR does not make (Section 15).
 - A label on the first line of a section or table covers every statement in it that has no label of its own.
 
-No number in this ADR is a performance measurement.
+No number in this ADR is a performance measurement, except the one-machine timing of Section 1.3 P8.
 
 ## 1. Context
 
@@ -61,6 +61,26 @@ No number in this ADR is a performance measurement.
 
 **Conflict found.** `AGENTS.md` section 5 says "Docker is a snap install and cannot read `/tmp`". On this machine Docker is not a snap (table above). Smallest correction, [Proposed]: the docs sync rewrites that line as "Docker was a snap install; on 2026-12-08 it is the apt `docker-ce` package. Keep throwaway worktrees out of `/tmp` anyway." This design does not depend on either answer: no host path is ever passed to Docker (Section 6.2), so the `/tmp` limitation cannot affect it.
 
+### 1.3 Measured Docker behaviour
+
+[Measured: FR1 P1 to P11] Docker 29.10.1 on the Section 1.2 machine, 2026-12-08. Every probe container had `--network none` and the probe labels; none was left behind.
+
+| # | Question | Result |
+|---|---|---|
+| P1 | `docker start --attach` with `--log-driver none` | stdout and stderr arrive on the CLI's own stdout and stderr, separately; `docker logs` fails ("configured logging driver does not support reading") |
+| P2 | Missing or non-executable command | with `--init`: `docker start` exits with the program's code, `State.ExitCode` 127 (missing) or 126 (not executable), `State.Error` empty, `State.Status` `exited`, stderr `[FATAL tini (7)] exec /nonexistent failed: No such file or directory` (or `Permission denied`). Without `--init`: `docker start` exits 1, `State.Status` stays `created`, `State.ExitCode` 127 or 126, `State.Error` holds the runc message. `["sh","-c","nonexistent"]`: exit 127, stderr `sh: nonexistent: not found`, with or without `--init`. A program's own `exit 126` gives 126 with empty stderr |
+| P3 | `tmpfs` writes and `--memory` | `--memory 32m`, `/work` `size=64m`, write 48 MiB: the writer is OOM-killed at about 30 MiB (no ENOSPC); `State.OOMKilled` true; `State.ExitCode` **0**, because the shell (PID 1) survived its killed child |
+| P4 | Smallest `--memory` | `4m` and `5m`: `docker create` fails, "Minimum memory limit allowed is 6MB"; `6m` and `8m` create and run `true` |
+| P5 | `docker inspect` paths after create | see Section 6.3 step 2 for the paths. Notable: `--tmpfs` mounts appear only in `HostConfig.Tmpfs` (a map of path to option string); top-level `Mounts` is `[]` and `HostConfig.Mounts` is `null`; empty lists are `null` (`CapAdd`, `Binds`) or `[]` (`Devices`); private PID and UTS modes are `""`; **`AppArmorProfile` is `""` until the container starts**, then `docker-default` |
+| P6 | Created, not started | `State.Status` `created`, `State.StartedAt` `0001-01-01T00:00:00Z`, `Created` set to the create time |
+| P7 | Non-root and write barrier | `--user 65534:65534 --read-only`: `id` is `nobody`; writes to `/work` and `/tmp` work, to `/` and `/etc` fail "Read-only file system". Docker mounts every `--tmpfs` **`noexec`** by default, and `/tmp` without `mode=` is already `1777` |
+| P8 | Per-run cost, 10 runs (create, inspect, `start -a` of `true`, rm), full Section 6.1 flags | total min 217 ms, median 221.5 ms, max 253 ms; of which `start -a` median 131.5 ms, create 44 ms, rm 24.5 ms, inspect 18 ms |
+| P9 | CLI with `env -i PATH=/usr/bin:/bin` and `--config <empty dir>` | create, start and rm work; the empty config directory stays empty |
+| P10 | `command` element `--privileged` after the image | passed to the program (it prints `--privileged`); `HostConfig.Privileged` false |
+| P11 | Anonymous memory past `--memory 32m` | `State.OOMKilled` true, `State.ExitCode` 137 (PID 1 was the one killed) |
+
+P8 is the only timing in this ADR; it is one machine, one idle run, and not a performance claim.
+
 ## 2. Decision summary
 
 1. **[Proposed]** A new task type `container`, carried in the existing `task_type` and `payload` fields; no new `/v1` field, no migration. `requirements.memory_mb` is required for it and is the container's memory limit (Section 4).
@@ -68,7 +88,7 @@ No number in this ADR is a performance measurement.
 3. **[Proposed; OD-31]** Images are named by digest, from an allowlist, pre-pulled by the operator; the worker never pulls.
 4. **[Proposed]** The worker drives Docker with the `docker` CLI through `os/exec` with an argument array (no shell, absolute path), so no new dependency. The Docker access model (rootful `docker` group or rootless) is OD-32.
 5. **[Decided-by-design]** Every container runs with no network, a read-only root filesystem, a size-capped `tmpfs` workspace, all capabilities dropped, `no-new-privileges`, the default seccomp and AppArmor profiles, a non-root UID, PID, memory (no swap), CPU and file limits, no host mounts, no Docker socket, no host environment, and the `none` log driver. Network access in V3 is OD-33.
-6. **[Proposed]** Create, then inspect and verify every isolation setting, then start. A mismatch is fail-closed (Section 6.3).
+6. **[Proposed]** Create, then inspect and verify every isolation setting, then start; the AppArmor profile, which Docker fills in only at start, is checked after the run and by the startup canary. A mismatch is fail-closed (Section 6.3).
 7. **[Proposed]** One stop path for timeout, cancellation, lease loss and shutdown: `docker stop` with a short grace, then `docker kill`, then `docker rm -f`, with its own time budget. An orphan reaper removes labelled leftovers at worker start and after their deadline (Section 7).
 8. **[Proposed]** A new decline reason `container_unavailable` hands a job back without using a retry when Docker or the image is not usable on this worker (Section 8.2).
 9. **[Proposed]** Tests behind a `docker` build tag, run by `make test-docker`; slices V3-1a to V3-1e (Sections 11, 12).
@@ -140,14 +160,16 @@ No new top-level field: `task_type`, `payload`, `requirements`, `timeout_seconds
 
 | Field | Rule |
 |---|---|
-| `image` | required; at most 255 bytes; printable ASCII; must end in `@sha256:` plus 64 lowercase hex (OD-31 option A or B); must be in the configured allowlist (OD-31 option A) |
+| `image` | required; at most 255 bytes; printable ASCII with no space or other whitespace; must not start with `-`; must end in `@sha256:` plus 64 lowercase hex (OD-31 option A or B); must be in the configured allowlist (OD-31 option A) |
 | `command` | required; 1 to 64 elements; each 1 to 4096 bytes; no NUL byte; valid UTF-8 |
 | `env` | optional; at most 32 entries; name matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`; value at most 4096 bytes, no NUL byte, valid UTF-8 |
 | `limits.cpus_milli` | optional, default 1000; 100 to 64000 |
 | `limits.pids` | optional, default 256; 16 to 4096 |
-| `limits.tmpfs_mb` | optional, default 64; 1 to 4096; **must be less than `requirements.memory_mb`**, because `tmpfs` pages count against the container's memory limit |
-| `requirements.memory_mb` | **required** for `container`; it is the container's `--memory` |
+| `limits.tmpfs_mb` | optional, default 16; 1 to 4096; **`tmpfs_mb + 8 < requirements.memory_mb`**: both `tmpfs` mounts (`/work` and the 8 MiB `/tmp`, Section 6.1) count against the container's memory limit [Measured: FR1 P3], so the program keeps at least the remainder |
+| `requirements.memory_mb` | **required** for `container`; at least 32 for `container` (the general rule allows 1, E4); it is the container's `--memory`. Docker refuses below 6 MiB at `docker create` [Measured: FR1 P4]; 32 leaves room for the 16 MiB default `/work`, the 8 MiB `/tmp` and a small program |
 | unknown payload fields | rejected (unlike `/v1` bodies, this payload is a new schema, so strict decoding breaks no existing client) |
+
+The two rules that join `limits` and `requirements` cannot run in the task's `Validate`, which sees only the payload (E1). The coordinator checks them at submission, where it has both (`SubmitJobWithRequirements`, for `task_type` `container` only), and the worker checks them again before create (Section 7.7). The same check on both sides keeps a job that Docker would refuse from ever being stored.
 
 `env` values are **not secret**. The payload is stored in PostgreSQL in plain text and the values appear on the `docker` command line (visible to local users in the process list). V3-1 has no job-secret mechanism; Section 6.4 covers host secrets.
 
@@ -190,7 +212,7 @@ The coordinator registers the `container` validator only when a setting such as 
 |---|---|
 | Network | `--network none` (OD-33 for anything else) |
 | Root filesystem | `--read-only` |
-| Workspace | `--tmpfs /work:rw,nosuid,nodev,size=<tmpfs_mb>m,mode=1777` and `--workdir /work`; also `--tmpfs /tmp:rw,nosuid,nodev,size=8m` [Proposed; placeholder] |
+| Workspace | `--tmpfs /work:rw,nosuid,nodev,size=<tmpfs_mb>m,mode=1777` and `--workdir /work`; also `--tmpfs /tmp:rw,nosuid,nodev,size=8m` [Proposed; placeholder]. Docker adds `noexec` to both [Measured: FR1 P7]; kept, so a job runs only programs that are in the image |
 | Privilege | `--cap-drop ALL`, `--security-opt no-new-privileges`, no `--privileged`, no `--device`, no `--cap-add` |
 | Kernel filters | default seccomp and AppArmor: no `seccomp=unconfined`, no `apparmor=unconfined`; the self-check requires both to be active (Section 8.1) |
 | User | `--user 65534:65534` (nobody), always, whatever the image says |
@@ -212,7 +234,7 @@ The coordinator registers the `container` validator only when a setting such as 
 [Proposed] The V3-1 workspace is the `/work` `tmpfs`, not a host directory. This is the smallest design that meets every requirement at once:
 
 - **Per attempt:** it is created with the container and is empty.
-- **Size cap:** the `tmpfs` size; writes past it fail with "no space left on device" inside the container. A host directory has no size cap without loop devices or filesystem quotas.
+- **Size cap:** the `tmpfs` size; writes past it fail with "no space left on device" inside the container, as long as the container's total memory (program plus both `tmpfs`) stays under `memory_mb`. If memory runs out first, the kernel OOM-kills the writer instead [Measured: FR1 P3]; Section 4.2's `tmpfs_mb + 8 < memory_mb` keeps ENOSPC reachable for a small program, and the OOM outcome is handled by Section 7.5. A host directory has no size cap without loop devices or filesystem quotas.
 - **Cleanup:** it disappears with the container on every path, including a worker crash (the reaper removes the container).
 - **No host path:** nothing on the host is mounted, so there is no host path to traverse, no symlink attack, no ownership mismatch between container and host UIDs, and the snap `/tmp` limitation cannot apply.
 - **Cost:** it is memory, counted in `memory_mb` (Section 4.2 rule on `tmpfs_mb`).
@@ -224,7 +246,32 @@ Input files and output artifacts larger than the payload and output caps are V4-
 [Proposed] Docker can accept a flag and not apply it (an old daemon, a missing cgroup controller in rootless mode, a security option the host lacks). The worker therefore never uses `docker run`:
 
 1. `docker create` with the Section 6.1 arguments.
-2. `docker inspect` the created container and compare against the required values: `HostConfig.NetworkMode == "none"`, `ReadonlyRootfs`, `CapDrop` contains `ALL` and `CapAdd` is empty, `SecurityOpt` contains `no-new-privileges` and no `unconfined`, `Privileged == false`, `Memory` and `MemorySwap` equal the demand, `NanoCpus` and `PidsLimit` equal the requested values, `Binds` and `Mounts` empty apart from the two `tmpfs`, `Devices` empty, `IpcMode`, `PidMode`, `UsernsMode` not `host`, `Config.User == "65534:65534"`, `LogConfig.Type == "none"`, `AppArmorProfile` not empty and not `unconfined`.
+2. `docker inspect` the created container and compare against the required values. Paths and the values a correct container shows were measured on a container created with the full Section 6.1 flags [Measured: FR1 P5]. "Empty" means JSON `null` or `[]`; both occur.
+
+   | JSON path | Required value |
+   |---|---|
+   | `HostConfig.NetworkMode` | `"none"` |
+   | `HostConfig.ReadonlyRootfs` | `true` |
+   | `HostConfig.Privileged` | `false` |
+   | `HostConfig.CapDrop` / `HostConfig.CapAdd` | `["ALL"]` / empty |
+   | `HostConfig.SecurityOpt` | exactly `["no-new-privileges"]`: no `seccomp=` or `apparmor=` entry, so the daemon defaults apply |
+   | `HostConfig.Memory`, `HostConfig.MemorySwap` | both `memory_mb x 1048576` |
+   | `HostConfig.NanoCpus` | `cpus_milli x 1000000` |
+   | `HostConfig.PidsLimit` | `pids` |
+   | `HostConfig.Ulimits` | exactly `{core 0/0, nofile 1024/1024}` (order not significant) |
+   | `HostConfig.Tmpfs` | exactly `{"/work": "rw,nosuid,nodev,size=<tmpfs_mb>m,mode=1777", "/tmp": "rw,nosuid,nodev,size=8m"}` |
+   | `HostConfig.Binds`, `HostConfig.Mounts`, `HostConfig.VolumesFrom`, top-level `Mounts` | empty (`--tmpfs` mounts appear only in `HostConfig.Tmpfs`, not in `Mounts`) |
+   | `HostConfig.Devices` | empty |
+   | `HostConfig.IpcMode` | `"private"` |
+   | `HostConfig.PidMode`, `HostConfig.UTSMode`, `HostConfig.UsernsMode` | `""` (the private default; never `"host"`) |
+   | `HostConfig.CgroupnsMode` | `"private"` |
+   | `HostConfig.Init` | `true` |
+   | `HostConfig.RestartPolicy.Name` | `"no"` |
+   | `HostConfig.LogConfig.Type` | `"none"` |
+   | `Config.User` / `Config.WorkingDir` | `"65534:65534"` / `"/work"` |
+   | `Config.Cmd` | the payload's `command`, element for element |
+
+   **AppArmor is not checked here.** The top-level `AppArmorProfile` is `""` on a created container and becomes `docker-default` only when it starts [Measured: FR1 P5], so a pre-start check would refuse every job. The pre-start guarantee is the `SecurityOpt` row (nothing overrides the default profile) plus the self-check (Section 8.1 items 4 and 7). After the run, Section 7.2 step 6 reads `AppArmorProfile`; with OD-32 A (rootful, AppArmor active) anything but `docker-default` reports the job's result as usual (it ran with every other setting) and marks the capability broken as in step 3.
 3. Any mismatch: `docker rm -f`, decline with `container_unavailable`, log the mismatching field names (never values from the payload), and mark this worker's container capability broken until restart: it declines every further container job. A mismatch on one job means the daemon or host changed, so continuing would be unsafe.
 4. Only then `docker start --attach`.
 
@@ -263,12 +310,14 @@ A worker that advertises `container` must have an explicit `MINICLOUD_WORKER_ID`
 [Proposed] Inside `Execute(ctx, payload)` of the `container` task:
 
 1. Validate the payload (E1 already did; the worker re-checks the image allowlist).
-2. Check the image is present (`docker image inspect`); absent: decline (Section 8.2).
+2. Check the image is present (`docker image inspect`); absent: decline (Section 8.2) by returning `executor.DeclineError` (Section 7.7).
 3. If a container named `mc-<attempt_id>` already exists (a crashed earlier run of this worker), remove it.
 4. Create, verify, start (Section 6.3).
 5. Read stdout and stderr from the attached `docker start` process.
-6. When the process ends, `docker inspect` for `State.ExitCode`, `State.OOMKilled` and `State.Error`, then `docker rm -f`.
-7. Map the result (Section 7.5).
+6. When the process ends, `docker inspect` for `State.Status`, `State.ExitCode`, `State.OOMKilled`, `State.Error` and `AppArmorProfile` (Section 6.3), then `docker rm -f`. The exit code of `docker start --attach` itself mirrors the program's code [Measured: FR1 P2], so it cannot tell a program failure from a Docker failure; only the inspected state is used.
+7. Map the result (Section 7.5) and return it as `executor.ExitError` (Section 7.7).
+
+A decline is possible only in steps 1 to 4, before `docker start`. Once the program may have run, the task always returns a result, so a run is never hidden from retry accounting.
 
 ### 7.3 Output capture
 
@@ -294,27 +343,53 @@ Timing against the lease: the renewal loop keeps renewing while the task stops (
 
 ### 7.5 Exit mapping to failure classes
 
-[Proposed] (ADR-0015 classes; E7.)
+[Proposed] (ADR-0015 classes; E7.) The rows are checked in this order; the first match wins.
 
 | Outcome | Detected by | Exit code reported | Class |
 |---|---|---|---|
-| Program exits 0 | `State.ExitCode == 0` | 0 | success |
-| Program exits non-zero | `State.ExitCode` | the program's code (1..255) | UNKNOWN (retryable, as any task failure today) |
-| Memory limit hit | `State.OOMKilled` | 137 | OD-34 (recommendation: PERMANENT) |
 | Timeout | job context deadline | 1 (as today) | TRANSIENT (as today, `ErrTaskTimeout`) |
 | Cancelled | renewal `cancel_requested` | as today | cancel wins (ADR-0016) |
 | Lease lost | renewal loop | nothing reported | `LEASE_EXPIRED` by the sweeper (as today) |
-| Command not in image, not executable | `docker start` fails, `State.Error` names the executable | 127 or 126 | PERMANENT |
+| Memory limit hit | `State.OOMKilled` true, **whatever `State.ExitCode` says**: an OOM-killed child under a surviving PID 1 leaves exit code 0 [Measured: FR1 P3], a killed PID 1 leaves 137 [Measured: FR1 P11] | 137 | OD-34 (recommendation: PERMANENT) |
+| Daemon fails during the run | `State.Status` not `exited`, or `State.Error` not empty (the shape of a start that never ran the program, [Measured: FR1 P2] without `--init`) | 1 | UNKNOWN |
+| Program exits 0 | `State.ExitCode == 0` | 0 | success |
+| Command not in image, or not executable | `State.ExitCode` 127 or 126 **and** the stderr tail contains the docker-init line `[FATAL tini (<pid>)] exec <command[0]> failed:`. With `--init`, `docker start` succeeds, `State.Error` is empty and only this line names the cause [Measured: FR1 P2] | 127 or 126 | PERMANENT |
+| Any other exit 126 or 127 | for example `["sh","-c","missing"]` (`sh: missing: not found`, 127) or a program's own `exit 126` [Measured: FR1 P2] | the program's code | OD-35 (recommendation: UNKNOWN, as the next row) |
+| Program exits non-zero | `State.ExitCode` | the program's code (1..255) | UNKNOWN (retryable, as any task failure today) |
 | Invalid payload, image not allowed | `Validate` | 1 | PERMANENT (as today) |
 | Image missing, daemon unreachable before start, verification mismatch | Sections 6.3, 8.2 | none: declined | not a failure (decline) |
-| Daemon fails during the run | `docker start` CLI error, no exit state | 1 | UNKNOWN |
+
+A job can print a fake docker-init line itself; that only makes its own failure PERMANENT, which harms nobody else.
+
+The earlier draft of this table said a missing command makes `docker start` fail with `State.Error` set. That is true only without `--init` [Measured: FR1 P2]; Section 6.1 always uses `--init`, so the audit (F-V3-1-ADR-audit-3) was right.
+
+### 7.7 Executor and worker changes (V3-1b)
+
+[Proposed] Today `Registry.Execute` reports exit code 1 for every task error, and `ExecuteAndReport` declines only from the memory check before the executor runs (`internal/executor/executor.go` `Registry.Execute`, `internal/worker/client.go` `ExecuteAndReport`; F-V3-1-ADR-audit-4). The `container` task needs three things the code cannot carry yet: the program's exit code and class, a decline from inside the run, and `requirements.memory_mb` (its `--memory`). V3-1b makes exactly these additive changes; the `Task` interface does not change, and the three in-process tasks never use any of them.
+
+`internal/executor`:
+
+1. New `type ExitError struct { Code int; Class domain.ErrorClass; Msg string }` with `Error() string` returning `Msg`. The `container` task returns it for every program that ran and failed (Section 7.5 rows "Memory limit hit" to "Program exits non-zero").
+2. `Registry.Execute`: when the task error is not the deadline and `errors.As(err, &exitErr)`, return `exitErr.Code` instead of 1 if it is 1..255 (else 1). Output is clamped as today; the timeout branch is unchanged and wins.
+3. `Classify`: `errors.As(err, &exitErr)` with `Class` one of PERMANENT, TRANSIENT, UNKNOWN returns that class; any other `Class` (empty, or `LEASE_EXPIRED`, which is the coordinator's alone) gives UNKNOWN. Checked after the existing validation and timeout cases, before the default.
+4. New `type DeclineError struct { Reason domain.DeclineReason }`. `Registry.Execute` returns it unchanged as the error (it already passes task errors through).
+5. New `WithMemoryMB(ctx, mb int64) context.Context` and `MemoryMB(ctx) (int64, bool)`. The `container` task reads it; absent means an invalid job (`domain.ErrInvalidRequest`, so PERMANENT): the coordinator never hands out a container job without `memory_mb` (Section 4.2).
+
+`internal/worker`, `ExecuteAndReport` only:
+
+1. Before `registry.Execute`: when `assignment.Requirements.MemoryMB` is set, `taskCtx = executor.WithMemoryMB(taskCtx, *mb)`.
+2. Right after `registry.Execute`, before the result path: `errors.As(err, &declineErr)` calls the existing `logDecline`-style log and `a.deliverDecline(ctx, run, assignment, declineErr.Reason)`, then returns. `deliverDecline` already brings the lost-lease, budget, backoff and old-coordinator fallback rules (ADR-0023 Section 7.5), so nothing else changes.
+
+`internal/domain` and the coordinator (AM-1): `DeclineContainerUnavailable DeclineReason = "container_unavailable"`, accepted by the decline endpoint, with the worker-scoped cool-down of `probe_unknown` (`DeclineCooldownScope`).
+
+V3-1b tests (unit, no Docker): a fake task returning `ExitError{Code: 3, Class: PERMANENT}` gives exit code 3 and PERMANENT; `Code` 0 or 300 gives 1; an `ExitError` with `Class` `LEASE_EXPIRED` gives UNKNOWN; a fake task returning `DeclineError` makes `ExecuteAndReport` call the decline endpoint and never `/result` (httptest), and sends nothing when the lease was lost; `MemoryMB` reaches the task.
 
 ### 7.6 Orphan reaper
 
 [Proposed] A container outlives its worker only if the worker dies without running Section 7.4 (SIGKILL, power loss, panic in the stop path). Then the container keeps running while the coordinator retries the job elsewhere after lease expiry: a duplicate run (allowed by at-least-once, `AGENTS.md` invariant 5) and unreserved resource use (ADR-0023 released the reservation). Two sweeps bound it:
 
 1. **At worker start**, before advertising `container`: remove every container with `io.minicloud.managed=1` and `io.minicloud.worker_id=<own ID>`. With a stable worker ID (Section 7.1) a restarted worker cleans up after itself at once.
-2. **Every 60 s** [placeholder], on every container worker: remove every managed container on this daemon whose `State.StartedAt + timeout_seconds + 2 x lease duration` is in the past (Docker's clock and the worker's are the same host clock). This catches a worker that never restarts, and leftovers of any worker on the node. The margin keeps a live attempt with a slow stop from being killed by a sibling.
+2. **Every 60 s** [placeholder], on every container worker: remove every managed container on this daemon whose `base + timeout_seconds + 2 x lease duration` is in the past, where `base` is `State.StartedAt` when the container has started and the top-level `Created` otherwise (Docker's clock and the worker's are the same host clock). A created-but-not-started container has `State.StartedAt` `0001-01-01T00:00:00Z` [Measured: FR1 P6]; using it would make every container in the create, verify, start window look expired, and a sibling's reaper would remove it mid-verify. With `Created`, that window is safe, and a worker that crashed between create and start still leaves a bounded orphan. The test is "`State.StartedAt` is the zero time" (equivalently `State.Status == "created"`), never a string compare against a local format. This catches a worker that never restarts, and leftovers of any worker on the node. The margin keeps a live attempt with a slow stop from being killed by a sibling.
 
 The reaper lists with `docker ps --all --filter label=io.minicloud.managed=1`, so unmanaged containers are never seen (Section 7.1). Bound: an orphan lives at most until its worker restarts or its deadline plus margin plus 60 s.
 
@@ -327,17 +402,17 @@ The reaper lists with `docker ps --all --filter label=io.minicloud.managed=1`, s
 1. `MINICLOUD_WORKER_ID` is set; node reporting is on (`memory_mb` needs the worker's live memory check, E4).
 2. The configured `docker` binary exists at its absolute path.
 3. `docker version` reaches the daemon; server API version at least 1.40 (the oldest the measured daemon accepts).
-4. `docker info`: `CgroupVersion` 2; seccomp listed in `SecurityOptions`; AppArmor or SELinux listed; with rootless Docker, the `cpu`, `memory` and `pids` controllers are delegated (measured: they are).
+4. `docker info`: `CgroupVersion` 2; seccomp listed in `SecurityOptions`; with rootful Docker (OD-32 A, C, D), AppArmor or SELinux listed; with rootless Docker (OD-32 B), `rootless` listed instead of AppArmor (rootless Docker usually cannot load AppArmor profiles; not measured here, rootless is not set up), and the `cpu`, `memory` and `pids` controllers are delegated (measured: they are).
 5. The OD-32 access model matches the configuration (for example `rootless` listed in `SecurityOptions` when rootless is required).
 6. At least one allowlisted image is present.
-7. Create (not start) a canary container from a present allowlisted image with the full Section 6.1 settings, verify it (Section 6.3), remove it.
-8. The startup reaper sweep (Section 7.6 item 1) succeeded.
+7. Create a canary container named `mc-canary-<random hex>`, labelled `io.minicloud.managed=1` and `io.minicloud.worker_id=<own ID>` (no job or attempt labels), from a present allowlisted image with the full Section 6.1 settings and verify it (Section 6.3 step 2). Then start it with a `command` that cannot exist (for example `/minicloud-canary-does-not-exist`), so docker-init fails its exec and no image code runs (exit 127, [Measured: FR1 P2]), and require `AppArmorProfile == "docker-default"` under rootful Docker (not required under rootless, item 4). Remove it. Whether `AppArmorProfile` is filled in when docker-init's exec fails is not measured (P5 measured it for a command that ran); V3-1b confirms it, and uses a known command of the test image if not.
+8. The startup reaper sweep (Section 7.6 item 1) succeeded. It runs **before** item 7 as well as here, so a canary left by a worker killed during an earlier self-check is removed by the next start; the label is what lets it find the canary. A sibling's deadline reaper treats a managed container without a valid `io.minicloud.timeout_seconds` label (the canary) as timeout 0, so its deadline is `base + 2 x lease duration`.
 
 The worker does not re-register to withdraw `container` when Docker breaks later; it declines instead (Section 8.2), which needs no protocol change.
 
 ### 8.2 Decline reason `container_unavailable`
 
-[Proposed] An additive value for the ADR-0023 decline endpoint, used when the job could not be started on this worker for a reason that is about the worker, not the job: daemon unreachable, image missing, verification mismatch, capability marked broken. Like `probe_unknown`, its cool-down skips only the declining worker; like every decline it uses no retry, and the per-job decline cap ends a job no worker can start with `JOB_FAILED {reason: declined_cap}`. [Decided: E5 for the mechanism] An old coordinator would reject the unknown reason, but an old coordinator never hands out container jobs (Section 4.4).
+[Proposed] An additive value for the ADR-0023 decline endpoint, used when the job could not be started on this worker for a reason that is about the worker, not the job: daemon unreachable, image missing, verification mismatch, capability marked broken. The task returns `executor.DeclineError` before `docker start`, and `ExecuteAndReport` delivers it (Section 7.7). Like `probe_unknown`, its cool-down skips only the declining worker; like every decline it uses no retry, and the per-job decline cap ends a job no worker can start with `JOB_FAILED {reason: declined_cap}`. [Decided: E5 for the mechanism] An old coordinator would reject the unknown reason, but an old coordinator never hands out container jobs (Section 4.4).
 
 ## 9. Interplay with resource-aware placement and slots
 
@@ -384,9 +459,9 @@ Proposed: the CLI, absolute path, explicit environment (Section 6.4), no shell. 
 |---|---|---|
 | Host filesystem | read `/etc/shadow`, `/proc/1/root`, mount `proc` or a block device, find any host path | only image and `tmpfs` contents; mounts fail (no `CAP_SYS_ADMIN`) |
 | Write barrier | write to `/`, `/usr`, `/etc` | `EROFS`; only `/work` and `/tmp` writable |
-| Privilege escalation | `CapEff` in `/proc/self/status`; run a setuid binary; `unshare -U`; `NoNewPrivs` | `CapEff` 0, `NoNewPrivs` 1, setuid gives nothing, user namespace creation fails or gives no host rights |
+| Privilege escalation | `CapEff` in `/proc/self/status`; run a setuid-root binary of the test image; `unshare -U`; `NoNewPrivs` | `CapEff` 0, `NoNewPrivs` 1, the setuid binary still runs as UID 65534, user namespace creation fails or gives no host rights. Positive control: the test first finds a file with the setuid bit and owner root in the image (fails if there is none, instead of passing), and a control container without `--cap-drop ALL` and `no-new-privileges` (still non-root, no network) shows a non-zero `CapEff` or `NoNewPrivs` 0, so the reading itself is proven |
 | Docker socket | look for `/var/run/docker.sock`; connect to `127.0.0.1:2375` | absent; refused (loopback only) |
-| Network egress | list interfaces; resolve a name; connect to a public IP and to the host's LAN address | only `lo`; DNS fails; connects fail |
+| Network egress | list interfaces (`/proc/net/dev`); resolve a name; connect to a public IP and to the host's LAN address | `/proc/net/dev` lists only `lo`; DNS fails; connects fail. The interface list is the primary assertion, because a host without internet fails the connects for the wrong reason. Positive control: the same probe in a control container on the default bridge network lists `eth0` too |
 | cgroup breakout | write `/sys/fs/cgroup/*`, `cgroup.procs`, `release_agent` | read-only or `EACCES` |
 | Host processes and devices | `ps`; `mknod`; `/proc/sysrq-trigger`; `/dev` listing | only own processes; `mknod` fails; sysrq not writable; minimal `/dev` |
 | Host environment | `env` | only image defaults and payload `env`; a planted marker variable in the worker's environment is absent (positive control: the test first proves the marker is set in the worker) |
@@ -398,7 +473,8 @@ Proposed: the CLI, absolute path, explicit environment (Section 6.4), no shell. 
 | OOM bomb | allocate past `memory_mb` | `OOMKilled`, class per OD-34; worker RSS and host free memory recover; other jobs unaffected |
 | Fork bomb | fork until failure | stops at `pids`; container still killable within the stop budget; host process count rises by at most `pids` |
 | CPU spin | spin on all cores with `cpus_milli` 500 | container CPU usage near 0.5 CPU (cgroup `cpu.stat`), not all cores |
-| Disk fill | write to `/work` until error | `ENOSPC` at `tmpfs_mb`; Docker root directory size unchanged |
+| Disk fill | write to `/work` until error, small program, `tmpfs_mb + 8 < memory_mb` | `ENOSPC` at `tmpfs_mb`; Docker root directory size unchanged |
+| `tmpfs` over memory | hold memory in a child process, then fill `/work` and `/tmp` so the total passes `memory_mb` | the writer is OOM-killed, not ENOSPC; mapped as an OOM (Section 7.5) even when the program's exit code is 0 [Measured: FR1 P3] |
 | Output flood | write 1 GiB to stdout and stderr | stored output exactly 64 KiB with the marker; worker RSS bounded; no host log file |
 | Oversized request | every Section 4.2 limit plus one | 400 at submission; nothing stored |
 
@@ -417,7 +493,7 @@ The rows "Container Escape Probing", "Resource Limit Constraints" and "Filesyste
 | Slice | Content | Builder (proposed) |
 |---|---|---|
 | V3-1a | `container` payload schema and `Validate`; coordinator setting (off by default) and image allowlist; `memory_mb` required for `container`; 400 cases; no execution | Gemini |
-| V3-1b | Docker CLI runner: create, verify, start, output caps, exit mapping; worker settings (docker path, allowlist, worker ID check); self-check and `container` advertisement; decline reason `container_unavailable` | Claude Code |
+| V3-1b | Docker CLI runner: create, verify, start, output caps, exit mapping; the Section 7.7 changes to `internal/executor` and `ExecuteAndReport`; worker settings (docker path, allowlist, worker ID check); self-check and `container` advertisement; decline reason `container_unavailable` | Claude Code |
 | V3-1c | Stop path for timeout, cancel, lease loss and shutdown; cleanup on every path; startup and deadline reapers | Claude Code |
 | V3-1d | `docker` build tag, `make test-docker`, escape, limit and lifecycle tests (Section 11), mutation proofs; overhead measurement (Section 4.3) | Claude Code builds, Gemini audits and adds attacks |
 | V3-1e | OD-32 setup runbook (for example rootless Docker for a dedicated account), test-plan rows, gate evidence for V3-1 | Gemini |
@@ -429,7 +505,7 @@ V3-1a can merge alone (it only validates). V3-1b must not be enabled in a releas
 | ID | Target | Change |
 |---|---|---|
 | AM-1 | ADR-0023 Section 7.5 and `docs/protocol.md` | add decline reason `container_unavailable` (worker-scoped cool-down) |
-| AM-2 | ADR-0015 | the Section 7.5 mapping, including the OD-34 answer |
+| AM-2 | ADR-0015 | the Section 7.5 mapping, including the OD-34 and OD-35 answers |
 | AM-3 | `AGENTS.md` section 5 | `make test-docker` is heavy; correct the snap line (Section 1.2) |
 | AM-4 | `docs/security/field-limits.md` | the Section 4.2 caps |
 | AM-5 | `docs/configuration.md` | the new coordinator and worker settings, with defaults off |
@@ -441,11 +517,11 @@ V3-1a can merge alone (it only validates). V3-1b must not be enabled in a releas
 |---|---|
 | Daemon silently ignores an isolation flag | verify after create (Section 6.3) |
 | Payload smuggles a flag (for example `command` element `--privileged`) | `command` goes after the image name, so Docker passes it to the program; flags before the image are built only by the worker; tested in V3-1d (planned test) |
-| Image name injects a flag (starts with `-`) | digest format check rejects it |
+| Image name injects a flag (starts with `-`) | the `image` rule rejects a leading `-` and any whitespace whatever the OD-31 answer (Section 4.2); with OD-31 A the allowlist rejects it too |
 | Terminal escapes in output | stored as text; `mc` already strips escapes (SEC-048) |
 | Container name clash with a leftover | removed before create (Section 7.2 step 3) |
 | Reaper removes another system's container | label filter; tested with a positive control (Section 11.4) |
-| Docker events or time skew | the deadline reaper reads Docker's `StartedAt` and the host clock, same machine |
+| Docker events or time skew | the deadline reaper reads Docker's `StartedAt` (or `Created` before start, Section 7.6) and the host clock, same machine |
 | Worker account compromised | OD-32: root-equivalent with option A |
 
 ## 15. Owner questions
@@ -469,7 +545,7 @@ Recommendation: **A** for V3-1. B can come later additively.
 ### OD-32: Docker access model
 
 - **A. Rootful daemon, worker user in group `docker` (as measured today).** Consequence: works now with no setup; the worker is root-equivalent, so a worker bug or a taken-over worker account owns the machine.
-- **B. Rootless Docker for a dedicated worker account.** Consequence: a container escape or a worker compromise gets only that account; one-time setup (`dockerd-rootless-setuptool.sh`, already installed); limits work because `cpu`, `memory` and `pids` are delegated (measured), but `io` and `cpuset` are not (not needed here); rootless networking is slower (irrelevant with no network).
+- **B. Rootless Docker for a dedicated worker account.** Consequence: a container escape or a worker compromise gets only that account; one-time setup (`dockerd-rootless-setuptool.sh`, already installed); limits work because `cpu`, `memory` and `pids` are delegated (measured), but `io` and `cpuset` are not (not needed here); rootless networking is slower (irrelevant with no network); AppArmor is usually not applied under rootless Docker, so the AppArmor checks of Sections 6.3 and 8.1 give way to a `rootless` check and the user namespace becomes the main barrier besides seccomp (not measured here).
 - **C. Rootful daemon with `userns-remap`.** Consequence: container root maps to an unprivileged host UID, but the socket is still root-equivalent; it is a daemon-wide change that also affects `minicloud-postgres` and its volume ownership.
 - **D. A socket proxy that allows only the needed API calls.** Consequence: limits what a compromised worker can ask Docker to do; an extra component to run and audit, and its filter must understand create options to be meaningful.
 
@@ -490,8 +566,18 @@ Recommendation: **A**. "Network default-deny where practical" is fully met; B or
 
 Recommendation: **A**.
 
+### OD-35: Which exits 126 and 127 are PERMANENT
+
+Exit 126 and 127 mean "not executable" and "not found" by shell convention, but with `--init` they arrive the same way whether docker-init could not start the command, a shell inside the job could not find a program, or the program chose that code [Measured: FR1 P2].
+
+- **A. Only a docker-init exec failure.** Exit 126 or 127 with the docker-init `exec ... failed` line in stderr is PERMANENT; every other 126 or 127 is UNKNOWN like any non-zero exit. Consequence: a wrong `command[0]` fails once; a script that fails with 127 because of something transient is still retried; the worker reads the stderr tail it already keeps (Section 7.3).
+- **B. Every exit 126 or 127.** Consequence: simplest rule; a job whose program uses 126 or 127 for its own reasons is never retried.
+- **C. None.** All non-zero exits are UNKNOWN. Consequence: consistent with in-process tasks; a typo in `command[0]` burns every `max_attempts`.
+
+Recommendation: **A**.
+
 ## 16. Consequences
 
 - **Positive.** Client-chosen programs can run without touching the host; no new dependency, no migration, no new `/v1` field; container jobs reuse placement, admission, declines, leases and cancellation unchanged; the default stays off.
 - **Negative.** Docker becomes a runtime dependency of container workers; with OD-32 A the worker account is root-equivalent; images must be pulled by hand (OD-31 A); output stays one 64 KiB string; Docker's isolation shares the host kernel (Section 3.3).
-- **Open until measured.** Per-attempt overhead (process calls, shim memory) and container start latency: V3-1d measures them; nothing here claims a number.
+- **Open until measured.** Shim memory per attempt and start latency under load: V3-1d measures them. One idle run of create, inspect, `start -a` and rm took a median 221.5 ms on the measured machine [Measured: FR1 P8]; that is not a claim for any other machine or load.

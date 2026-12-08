@@ -245,3 +245,466 @@ Your questions:
 - OD-34 out-of-memory kill: recommend PERMANENT (no retry).
 
 Branch `agent/claude/V3-1-ADR`, work tip `a82ae47`, report in the next commit. Gemini audits next.
+
+
+---
+
+## Fix round 1
+
+Task: V3-1-ADR fix round 1 (audit `reports/gemini/V3-1-ADR-audit.md` on `origin/agent/gemini/V3-1-ADR-audit`, tip `3f2dbc9`, verdict CHANGES REQUIRED). Branch `agent/claude/V3-1-ADR`, from `7146fd5`, `origin/main` merged first (`7bf0904`; `docs/agents/TASKS.md` conflict: both sides kept, nothing else changed). Date 2026-12-08. Only the ADR, the TASKS.md entry and this report changed; no Go code, no Makefile, no tests, no migration.
+
+### FR1.1 Findings
+
+| Finding | Result | Commit | What changed and why |
+|---|---|---|---|
+| F-V3-1-ADR-audit-1 (Major, reaper race) | **Fixed**; audit right | `452a49a` | Section 7.6 item 2: deadline base is `State.StartedAt` once started, else top-level `Created`. P6 measured `StartedAt` = `0001-01-01T00:00:00Z` and `Status` `created` after create, so the old rule would have removed containers mid-verify. Section 14 row updated. |
+| F-V3-1-ADR-audit-2 (Major, memory minimum) | **Fixed**; audit right | `4282e12` | Section 4.2: `memory_mb` at least 32 for `container` (P4: Docker refuses below 6 MiB, "Minimum memory limit allowed is 6MB"); `tmpfs_mb` default 16 (was 64); rule `tmpfs_mb + 8 < memory_mb` (P3: `tmpfs` pages count against `--memory`). The cross-field check runs in the coordinator at submission (the task's `Validate` sees only the payload) and again on the worker. Section 6.2 and Section 11.3: past memory the writer is OOM-killed, not ENOSPC; new limit test. |
+| F-V3-1-ADR-audit-3 (Major, 126/127 with `--init`) | **Fixed**; audit right, the ADR was wrong | `2300ef7` | P2: with `--init`, `docker start` succeeds, `State.Error` is `""`, exit 127/126, stderr `[FATAL tini (7)] exec ... failed: ...`; `State.Error` is set only without `--init`. Section 7.5 rewritten as an ordered table: OOM first, then daemon failure (`State.Status` not `exited` or `State.Error` set), success, docker-init exec failure (PERMANENT), other 126/127 (OD-35), other non-zero (UNKNOWN). Section 7.2 step 6: the CLI exit code mirrors the program's code (P2), so only the inspected state is used. **New owner question OD-35** (which 126/127 are PERMANENT; the task named this as the missing question). AM-2 names OD-35. |
+| F-V3-1-ADR-audit-4 (Major, exit code and decline) | **Fixed** (design only) | `bee178d` | New Section 7.7: `executor.ExitError{Code, Class, Msg}` read by `Registry.Execute` (code 1..255, else 1) and `Classify` (`LEASE_EXPIRED` or empty gives UNKNOWN); `executor.DeclineError{Reason}` passed through and turned into `deliverDecline` by `ExecuteAndReport` right after `registry.Execute`; `executor.WithMemoryMB`/`MemoryMB` context helpers so the task gets `requirements.memory_mb` (its `--memory`), which the audit did not raise but the task cannot work without. Decline only before `docker start`. `Task` interface unchanged. Unit tests for V3-1b listed. Sections 7.2, 8.2 and the V3-1b slice row point to it. |
+| F-V3-1-ADR-audit-5 (Minor, inspect paths) | **Fixed**, with one correction to the audit | `fdacea0`, `a7e7376` | Section 6.3 step 2 is now a table of exact JSON paths and required values, all measured in P5, including `Init`, `CgroupnsMode`, `Ulimits`, `RestartPolicy.Name`, `Tmpfs`, `Config.Cmd`. **Audit correction:** `--tmpfs` mounts do **not** appear in top-level `Mounts` (P5: `Mounts` is `[]`, `HostConfig.Mounts` `null`); they appear only in `HostConfig.Tmpfs`. **New fact the audit and the ADR both missed:** `AppArmorProfile` is `""` until start, then `docker-default` (P5), so the old pre-start check would have refused every job. AppArmor is now checked after the run (Section 7.2 step 6) and by a started canary (Section 8.1 item 7, docker-init exec of a missing command so no image code runs; whether the profile is filled in on that path is not measured, V3-1b confirms). Rootless note added to Section 8.1 item 4 and OD-32 B (not measured; rootless is not set up). Section 6.1: Docker mounts `--tmpfs` `noexec` (P7), kept. Decision summary item 6 updated. |
+| F-V3-1-ADR-audit-6 (Minor, leading `-`) | **Fixed**; audit right | `d125f75` | Section 4.2 `image`: no whitespace, must not start with `-`, whatever OD-31 says. Section 14 row updated. |
+| F-V3-1-ADR-audit-7 (Minor, positive controls, canary) | **Fixed**; audit right | `53a7cda` | Section 11.2: network egress asserts `/proc/net/dev` lists only `lo` (control: default bridge shows `eth0`); privilege escalation first finds a setuid-root file in the image (fails if none) and proves the `CapEff`/`NoNewPrivs` reading in a control container. Section 8.1: canary named `mc-canary-<random hex>` with `io.minicloud.managed=1` and `io.minicloud.worker_id`; startup reaper runs before the canary too; a label-only canary (no timeout label) gets timeout 0 in the deadline reaper. |
+
+Also changed: `6ab5a4f` adds ADR Section 1.3 "Measured Docker behaviour" (P1 to P11, `[Measured: FR1 Pn]` label defined in the Labels list) and replaces "Open until measured" with the one-machine P8 number. OD-30 to OD-34 are unchanged and still open.
+
+Gemini's other claims checked against Part 2: P1 (attach with `--log-driver none` streams both, separately): audit right. P3 (`tmpfs` counts against `--memory`): audit right, but the outcome is an OOM kill of the writer with `OOMKilled` true and possibly exit code **0** (P3), not necessarily 137; Section 7.5 now checks `OOMKilled` before the exit code. P10 (flag smuggling): audit right, `Privileged` false.
+
+### FR1.2 Part 2 results (real containers)
+
+Image pulled once: `docker pull busybox:1.37`, digest `sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`; afterwards only `busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`. Image kept for V3-1d. Every container `--network none`, labels `io.minicloud.managed=1` and `io.minicloud.test_run=v3-1-probe`, name `mc-probe-<n>`. Scripts in `~/mc-docker-probe/`, deleted at the end. No sudo, no daemon change, `minicloud-postgres` untouched.
+
+| # | Result (Docker 29.10.1, this machine, 2026-12-08) | ADR or audit contradicted? |
+|---|---|---|
+| P1 | stdout and stderr separate on `start -a`; `docker logs` errors | no |
+| P2 | `--init`: exit 127/126, `State.Error` `""`, tini line on stderr, `docker start` rc = program code. No init: `docker start` rc 1, `Status` `created`, `State.Error` set. `sh -c nonexistent`: 127 both ways | **ADR wrong** (Section 7.5); audit right |
+| P3 | 48 MiB into 64 MiB `tmpfs` under `--memory 32m`: writer killed at ~30 MiB, `OOMKilled` true, `ExitCode` 0 | ADR rule incomplete (fixed); audit's "137" not always true |
+| P4 | 4m, 5m refused ("Minimum memory limit allowed is 6MB"); 6m, 8m run | ADR lacked a minimum (fixed) |
+| P5 | paths in ADR Section 6.3; `Mounts` `[]` with `--tmpfs`; `AppArmorProfile` `""` before start | **ADR wrong** (AppArmor pre-start); **audit wrong** (`Mounts` holds tmpfs) |
+| P6 | `Status` `created`, `StartedAt` zero, `Created` set | ADR wrong (Section 7.6); audit right |
+| P7 | nobody; `/work`, `/tmp` writable; `/`, `/etc` EROFS; `--tmpfs` is `noexec` | no (noexec now stated) |
+| P8 | total min 217 / median 221.5 / max 253 ms (10 runs) | no claim before |
+| P9 | `env -i PATH=/usr/bin:/bin` + empty `--config`: create, start, rm work | no |
+| P10 | `--privileged` after image reaches the program; `Privileged` false | no |
+| P11 | `OOMKilled` true, `ExitCode` 137 | no |
+
+### FR1.3 Probe commands and real output
+
+Probe script (`~/mc-docker-probe/probes.sh`, run as `bash ~/mc-docker-probe/probes.sh 2>&1 | tee ~/mc-docker-probe/probes.log`):
+
+```bash
+#!/bin/bash
+# V3-1-ADR fix round 1, Part 2 probes. Every container: --network none, probe labels, name mc-probe-<n>.
+cd "$(dirname "$0")"
+IMG=busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+L=(--network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe)
+n=0
+run() { echo "\$ $*"; "$@"; echo "[rc=$?]"; }
+st() { docker inspect "$1" --format 'ExitCode={{.State.ExitCode}} Error={{printf "%q" .State.Error}} OOMKilled={{.State.OOMKilled}} Status={{.State.Status}}'; }
+nm() { n=$((n+1)); N=mc-probe-$n; }
+
+echo "=== P1 attach with --log-driver none"
+nm; run docker create --name $N "${L[@]}" --log-driver none $IMG sh -c 'echo to-stdout; echo to-stderr >&2'
+echo "\$ docker start -a $N >p1.out 2>p1.err"; docker start -a $N >p1.out 2>p1.err; echo "[rc=$?]"
+echo "p1.out: $(cat p1.out)"; echo "p1.err: $(cat p1.err)"
+run docker logs $N
+docker rm -f $N >/dev/null
+
+echo "=== P2 missing / non-executable command"
+p2() { # $1 label, rest: create args after name/labels
+  local lab=$1; shift; nm
+  echo "--- $lab"
+  run docker create --name $N "${L[@]}" --log-driver none "$@"
+  echo "\$ docker start -a $N"; docker start -a $N >p2.out 2>p2.err; echo "[rc=$?]"
+  echo "stdout: $(cat p2.out)"; echo "stderr: $(cat p2.err)"; st $N
+  docker rm -f $N >/dev/null
+}
+p2 "nonexistent, --init"     --init $IMG /nonexistent
+p2 "nonexistent, no init"    $IMG /nonexistent
+p2 "non-executable, --init"  --init $IMG /etc/passwd
+p2 "non-executable, no init" $IMG /etc/passwd
+p2 "sh -c nonexistent, --init" --init $IMG sh -c nonexistent
+p2 "sh -c nonexistent, no init" $IMG sh -c nonexistent
+p2 "sh -c 'exit 126', --init" --init $IMG sh -c 'exit 126'
+
+echo "=== P3 tmpfs writes vs --memory"
+nm; run docker create --name $N "${L[@]}" --log-driver none --memory 32m --memory-swap 32m --tmpfs /work:rw,size=64m $IMG sh -c 'dd if=/dev/zero of=/work/f bs=1M count=48; echo dd_rc=$?; ls -l /work/f'
+echo "\$ docker start -a $N"; docker start -a $N; echo "[rc=$?]"; st $N
+docker rm -f $N >/dev/null
+
+echo "=== P4 smallest --memory"
+for m in 4m 5m 6m 8m; do nm; run docker create --name $N "${L[@]}" --memory $m $IMG true; docker rm -f $N >/dev/null 2>&1; done
+echo "--- 6m and 8m actually start?"
+for m in 6m 8m; do nm; docker create --name $N "${L[@]}" --log-driver none --memory $m --memory-swap $m $IMG true >/dev/null; echo "\$ docker start -a $N (memory $m)"; docker start -a $N; echo "[rc=$?]"; st $N; docker rm -f $N >/dev/null; done
+
+echo "=== P5/P6 full ADR 6.1 flag set, created not started"
+nm; P5=$N
+run docker create --name $P5 "${L[@]}" --read-only \
+  --tmpfs /work:rw,nosuid,nodev,size=64m,mode=1777 --workdir /work --tmpfs /tmp:rw,nosuid,nodev,size=8m \
+  --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
+  --memory 256m --memory-swap 256m --cpus 1 --pids-limit 256 \
+  --ulimit nofile=1024:1024 --ulimit core=0 --ipc private --cgroupns private --init \
+  --log-driver none --restart no $IMG sh -c 'echo hello'
+docker inspect $P5 > p5.json
+jq '.[0] | {
+ "HostConfig.NetworkMode":.HostConfig.NetworkMode, "HostConfig.ReadonlyRootfs":.HostConfig.ReadonlyRootfs,
+ "HostConfig.CapDrop":.HostConfig.CapDrop, "HostConfig.CapAdd":.HostConfig.CapAdd,
+ "HostConfig.SecurityOpt":.HostConfig.SecurityOpt, "HostConfig.Privileged":.HostConfig.Privileged,
+ "HostConfig.Memory":.HostConfig.Memory, "HostConfig.MemorySwap":.HostConfig.MemorySwap,
+ "HostConfig.NanoCpus":.HostConfig.NanoCpus, "HostConfig.PidsLimit":.HostConfig.PidsLimit,
+ "HostConfig.Binds":.HostConfig.Binds, "HostConfig.Mounts":.HostConfig.Mounts, "Mounts":.Mounts,
+ "HostConfig.Tmpfs":.HostConfig.Tmpfs, "HostConfig.Devices":.HostConfig.Devices,
+ "HostConfig.IpcMode":.HostConfig.IpcMode, "HostConfig.PidMode":.HostConfig.PidMode,
+ "HostConfig.UTSMode":.HostConfig.UTSMode, "HostConfig.UsernsMode":.HostConfig.UsernsMode,
+ "HostConfig.CgroupnsMode":.HostConfig.CgroupnsMode, "HostConfig.Init":.HostConfig.Init,
+ "HostConfig.Ulimits":.HostConfig.Ulimits, "HostConfig.RestartPolicy":.HostConfig.RestartPolicy,
+ "HostConfig.LogConfig":.HostConfig.LogConfig, "HostConfig.VolumesFrom":.HostConfig.VolumesFrom,
+ "Config.User":.Config.User, "Config.WorkingDir":.Config.WorkingDir, "Config.Entrypoint":.Config.Entrypoint, "Config.Cmd":.Config.Cmd,
+ "AppArmorProfile":.AppArmorProfile, "HostConfig.AppArmorProfile":.HostConfig.AppArmorProfile,
+ "Created":.Created, "State.Status":.State.Status, "State.StartedAt":.State.StartedAt, "State.FinishedAt":.State.FinishedAt }' p5.json
+echo "--- P5 start it once (canary sanity)"; echo "\$ docker start -a $P5"; docker start -a $P5; echo "[rc=$?]"
+docker inspect $P5 --format 'after start: AppArmorProfile={{.AppArmorProfile}} StartedAt={{.State.StartedAt}}'
+docker rm -f $P5 >/dev/null
+
+echo "=== P7 non-root + read-only write barrier (ADR /tmp flags, no mode on /tmp)"
+nm; run docker create --name $N "${L[@]}" --log-driver none --user 65534:65534 --read-only \
+  --tmpfs /work:rw,nosuid,nodev,size=16m,mode=1777 --workdir /work --tmpfs /tmp:rw,nosuid,nodev,size=8m $IMG sh -c '
+  id; for p in /work/a /tmp/a /a /etc/a; do if echo x > $p 2>/tmp/e || echo x > $p 2>/work/e; then echo "write $p: ok"; else echo "write $p: FAIL $(cat /work/e 2>/dev/null)"; fi; done
+  ls -ld /work /tmp; grep -E "/work|/tmp" /proc/mounts'
+echo "\$ docker start -a $N"; docker start -a $N 2>&1; echo "[rc=$?]"
+docker rm -f $N >/dev/null
+
+echo "=== P9 minimal env + empty config"
+nm
+run env -i PATH=/usr/bin:/bin docker --config $PWD/emptycfg create --name $N "${L[@]}" --log-driver none $IMG echo p9-ok
+run env -i PATH=/usr/bin:/bin docker --config $PWD/emptycfg start -a $N
+run env -i PATH=/usr/bin:/bin docker --config $PWD/emptycfg rm $N
+echo "emptycfg contents after: $(ls -A emptycfg)"
+
+echo "=== P10 flag smuggling after image"
+nm; run docker create --name $N "${L[@]}" --log-driver none $IMG echo --privileged
+echo "\$ docker start -a $N"; docker start -a $N; echo "[rc=$?]"
+docker inspect $N --format 'HostConfig.Privileged={{.HostConfig.Privileged}} Config.Cmd={{json .Config.Cmd}}'
+docker rm -f $N >/dev/null
+
+echo "=== P11 OOM kill (anonymous memory past --memory 32m)"
+nm; run docker create --name $N "${L[@]}" --log-driver none --memory 32m --memory-swap 32m $IMG sh -c 'x=$(head -c 64000000 /dev/zero | tr "\0" a); echo len=${#x}'
+echo "\$ docker start -a $N"; docker start -a $N; echo "[rc=$?]"; st $N
+docker rm -f $N >/dev/null
+```
+
+Pull:
+
+```
+$ docker pull busybox:1.37
+Digest: sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+Status: Downloaded newer image for busybox:1.37
+docker.io/library/busybox:1.37
+$ docker image inspect busybox:1.37 --format '{{index .RepoDigests 0}} {{.Id}}'
+busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+```
+
+Output of the probe script (P1 to P7, P9 to P11):
+
+```
+=== P1 attach with --log-driver none
+$ docker create --name mc-probe-1 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec sh -c echo to-stdout; echo to-stderr >&2
+44722c592314941ed3b2c62d328499c3d108d29e91b6ff3e75f06b0708e46cf8
+[rc=0]
+$ docker start -a mc-probe-1 >p1.out 2>p1.err
+[rc=0]
+p1.out: to-stdout
+p1.err: to-stderr
+$ docker logs mc-probe-1
+Error response from daemon: configured logging driver does not support reading
+[rc=1]
+=== P2 missing / non-executable command
+--- nonexistent, --init
+$ docker create --name mc-probe-2 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none --init busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec /nonexistent
+e930b2b5b78f4bca30d7b108a4aabf0c10860b40cb155854b32e962a6185a3c0
+[rc=0]
+$ docker start -a mc-probe-2
+[rc=127]
+stdout: 
+stderr: [FATAL tini (7)] exec /nonexistent failed: No such file or directory
+ExitCode=127 Error="" OOMKilled=false Status=exited
+--- nonexistent, no init
+$ docker create --name mc-probe-3 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec /nonexistent
+fb9f43a8abe438efbb3ae359f519e286653c3475bc85d04028cbc3ac1d9881d0
+[rc=0]
+$ docker start -a mc-probe-3
+[rc=1]
+stdout: 
+stderr: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: "/nonexistent": stat /nonexistent: no such file or directory
+ExitCode=127 Error="failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: \"/nonexistent\": stat /nonexistent: no such file or directory" OOMKilled=false Status=created
+--- non-executable, --init
+$ docker create --name mc-probe-4 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none --init busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec /etc/passwd
+1b9f318c0cb7dbdf73c94d9c36f87bde5fd66ad9027eeb9c4f19394ea7b6ed42
+[rc=0]
+$ docker start -a mc-probe-4
+[rc=126]
+stdout: 
+stderr: [FATAL tini (7)] exec /etc/passwd failed: Permission denied
+ExitCode=126 Error="" OOMKilled=false Status=exited
+--- non-executable, no init
+$ docker create --name mc-probe-5 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec /etc/passwd
+e9a7246667617010874b88ab93c4d12345c2afff60a7375c339cde691ef5d882
+[rc=0]
+$ docker start -a mc-probe-5
+[rc=1]
+stdout: 
+stderr: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: "/etc/passwd": permission denied
+ExitCode=126 Error="failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: \"/etc/passwd\": permission denied" OOMKilled=false Status=created
+--- sh -c nonexistent, --init
+$ docker create --name mc-probe-6 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none --init busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec sh -c nonexistent
+6b51d72031e49eb63b9f7f6e0fa4c6a30237d7be54b471d8aa5efc30aaa3de75
+[rc=0]
+$ docker start -a mc-probe-6
+[rc=127]
+stdout: 
+stderr: sh: nonexistent: not found
+ExitCode=127 Error="" OOMKilled=false Status=exited
+--- sh -c nonexistent, no init
+$ docker create --name mc-probe-7 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec sh -c nonexistent
+196b757535e1961add75182a9fa75dc739620ccb60f4306439b3bff0d0576fc2
+[rc=0]
+$ docker start -a mc-probe-7
+[rc=127]
+stdout: 
+stderr: sh: nonexistent: not found
+ExitCode=127 Error="" OOMKilled=false Status=exited
+--- sh -c 'exit 126', --init
+$ docker create --name mc-probe-8 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none --init busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec sh -c exit 126
+8e9bdde5b537ee9de84f30e0ed6d9d68c70624b8f849029333c26ce41263953b
+[rc=0]
+$ docker start -a mc-probe-8
+[rc=126]
+stdout: 
+stderr: 
+ExitCode=126 Error="" OOMKilled=false Status=exited
+=== P3 tmpfs writes vs --memory
+$ docker create --name mc-probe-9 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none --memory 32m --memory-swap 32m --tmpfs /work:rw,size=64m busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec sh -c dd if=/dev/zero of=/work/f bs=1M count=48; echo dd_rc=$?; ls -l /work/f
+2c160c03b5905a975bbbf99b87ea9c0e2e37b412cf94a801b54a06e50f5c7b31
+[rc=0]
+$ docker start -a mc-probe-9
+Killed
+dd_rc=137
+-rw-r--r--    1 root     root      31375360 Dec  8 18:06 /work/f
+[rc=0]
+ExitCode=0 Error="" OOMKilled=true Status=exited
+=== P4 smallest --memory
+$ docker create --name mc-probe-10 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --memory 4m busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec true
+Error response from daemon: Minimum memory limit allowed is 6MB
+[rc=1]
+$ docker create --name mc-probe-11 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --memory 5m busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec true
+Error response from daemon: Minimum memory limit allowed is 6MB
+[rc=1]
+$ docker create --name mc-probe-12 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --memory 6m busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec true
+d26dc5d1bd1f76df5564e0c01fa8cce1b0ae7e122227d6a82bf84373c913a48a
+[rc=0]
+$ docker create --name mc-probe-13 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --memory 8m busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec true
+3ca3e10af8e298a718ce9a1cba696c675c2e294ffd3f6466ab15cddd2bc2dbe5
+[rc=0]
+--- 6m and 8m actually start?
+$ docker start -a mc-probe-14 (memory 6m)
+[rc=0]
+ExitCode=0 Error="" OOMKilled=false Status=exited
+$ docker start -a mc-probe-15 (memory 8m)
+[rc=0]
+ExitCode=0 Error="" OOMKilled=false Status=exited
+=== P5/P6 full ADR 6.1 flag set, created not started
+$ docker create --name mc-probe-16 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --read-only --tmpfs /work:rw,nosuid,nodev,size=64m,mode=1777 --workdir /work --tmpfs /tmp:rw,nosuid,nodev,size=8m --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 256m --memory-swap 256m --cpus 1 --pids-limit 256 --ulimit nofile=1024:1024 --ulimit core=0 --ipc private --cgroupns private --init --log-driver none --restart no busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec sh -c echo hello
+063b848ffdc7c1e00488afcb438f68a2de95a36de9a2de083a3c83492520bdd6
+[rc=0]
+{
+  "HostConfig.NetworkMode": "none",
+  "HostConfig.ReadonlyRootfs": true,
+  "HostConfig.CapDrop": [
+    "ALL"
+  ],
+  "HostConfig.CapAdd": null,
+  "HostConfig.SecurityOpt": [
+    "no-new-privileges"
+  ],
+  "HostConfig.Privileged": false,
+  "HostConfig.Memory": 268435456,
+  "HostConfig.MemorySwap": 268435456,
+  "HostConfig.NanoCpus": 1000000000,
+  "HostConfig.PidsLimit": 256,
+  "HostConfig.Binds": null,
+  "HostConfig.Mounts": null,
+  "Mounts": [],
+  "HostConfig.Tmpfs": {
+    "/tmp": "rw,nosuid,nodev,size=8m",
+    "/work": "rw,nosuid,nodev,size=64m,mode=1777"
+  },
+  "HostConfig.Devices": [],
+  "HostConfig.IpcMode": "private",
+  "HostConfig.PidMode": "",
+  "HostConfig.UTSMode": "",
+  "HostConfig.UsernsMode": "",
+  "HostConfig.CgroupnsMode": "private",
+  "HostConfig.Init": true,
+  "HostConfig.Ulimits": [
+    {
+      "Name": "core",
+      "Hard": 0,
+      "Soft": 0
+    },
+    {
+      "Name": "nofile",
+      "Hard": 1024,
+      "Soft": 1024
+    }
+  ],
+  "HostConfig.RestartPolicy": {
+    "Name": "no",
+    "MaximumRetryCount": 0
+  },
+  "HostConfig.LogConfig": {
+    "Type": "none",
+    "Config": {}
+  },
+  "HostConfig.VolumesFrom": null,
+  "Config.User": "65534:65534",
+  "Config.WorkingDir": "/work",
+  "Config.Entrypoint": null,
+  "Config.Cmd": [
+    "sh",
+    "-c",
+    "echo hello"
+  ],
+  "AppArmorProfile": "",
+  "HostConfig.AppArmorProfile": null,
+  "Created": "2026-12-08T18:06:39.554411246Z",
+  "State.Status": "created",
+  "State.StartedAt": "0001-01-01T00:00:00Z",
+  "State.FinishedAt": "0001-01-01T00:00:00Z"
+}
+--- P5 start it once (canary sanity)
+$ docker start -a mc-probe-16
+hello
+[rc=0]
+after start: AppArmorProfile=docker-default StartedAt=2026-12-08T18:06:39.615168103Z
+=== P7 non-root + read-only write barrier (ADR /tmp flags, no mode on /tmp)
+$ docker create --name mc-probe-17 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none --user 65534:65534 --read-only --tmpfs /work:rw,nosuid,nodev,size=16m,mode=1777 --workdir /work --tmpfs /tmp:rw,nosuid,nodev,size=8m busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec sh -c 
+  id; for p in /work/a /tmp/a /a /etc/a; do if echo x > $p 2>/tmp/e || echo x > $p 2>/work/e; then echo "write $p: ok"; else echo "write $p: FAIL $(cat /work/e 2>/dev/null)"; fi; done
+  ls -ld /work /tmp; grep -E "/work|/tmp" /proc/mounts
+fcf36c2da0e99aa6c53ad198c6dafb52c598f8a5c4c20ae19d45a02b73787506
+[rc=0]
+$ docker start -a mc-probe-17
+uid=65534(nobody) gid=65534(nobody) groups=65534(nobody)
+write /work/a: ok
+write /tmp/a: ok
+sh: can't create /a: Read-only file system
+sh: can't create /a: Read-only file system
+write /a: FAIL 
+sh: can't create /etc/a: Read-only file system
+sh: can't create /etc/a: Read-only file system
+write /etc/a: FAIL 
+drwxrwxrwt    2 root     root            80 Dec  8 18:06 /tmp
+drwxrwxrwt    2 root     root            60 Dec  8 18:06 /work
+overlay / overlay ro,relatime,lowerdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/136/fs:/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/107/fs,upperdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/137/fs,workdir=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/137/work,nouserxattr 0 0
+tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,relatime,size=8192k,inode64 0 0
+tmpfs /work tmpfs rw,nosuid,nodev,noexec,relatime,size=16384k,inode64 0 0
+[rc=0]
+=== P9 minimal env + empty config
+$ env -i PATH=/usr/bin:/bin docker --config /home/neelesh/mc-docker-probe/emptycfg create --name mc-probe-18 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec echo p9-ok
+6762e75ed2310f77dcc107002cda4939254157651542d2d15d7ab5ea74440e2c
+[rc=0]
+$ env -i PATH=/usr/bin:/bin docker --config /home/neelesh/mc-docker-probe/emptycfg start -a mc-probe-18
+p9-ok
+[rc=0]
+$ env -i PATH=/usr/bin:/bin docker --config /home/neelesh/mc-docker-probe/emptycfg rm mc-probe-18
+mc-probe-18
+[rc=0]
+emptycfg contents after: 
+=== P10 flag smuggling after image
+$ docker create --name mc-probe-19 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec echo --privileged
+48662b7f3ff41914675fbfca16059beb7138ed8ec3f4f55d8493566226d86dce
+[rc=0]
+$ docker start -a mc-probe-19
+--privileged
+[rc=0]
+HostConfig.Privileged=false Config.Cmd=["echo","--privileged"]
+=== P11 OOM kill (anonymous memory past --memory 32m)
+$ docker create --name mc-probe-20 --network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe --log-driver none --memory 32m --memory-swap 32m busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec sh -c x=$(head -c 64000000 /dev/zero | tr "\0" a); echo len=${#x}
+fda096ea3294f8282c61acd7ce45909c51416f8822f9967c58c11b0d0bee35e4
+[rc=0]
+$ docker start -a mc-probe-20
+[rc=137]
+ExitCode=137 Error="" OOMKilled=true Status=exited
+```
+
+P8 (`~/mc-docker-probe/p8.sh`), one heavy-lock hold for the whole loop:
+
+```bash
+#!/bin/bash
+IMG=busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+L=(--network none --label io.minicloud.managed=1 --label io.minicloud.test_run=v3-1-probe)
+ms() { echo $(( ($(date +%s%N) - $1) / 1000000 )); }
+for i in $(seq 1 10); do
+  N=mc-probe-p8-$i
+  t0=$(date +%s%N)
+  docker create --name $N "${L[@]}" --read-only --tmpfs /work:rw,nosuid,nodev,size=64m,mode=1777 --workdir /work --tmpfs /tmp:rw,nosuid,nodev,size=8m --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 256m --memory-swap 256m --cpus 1 --pids-limit 256 --ulimit nofile=1024:1024 --ulimit core=0 --ipc private --cgroupns private --init --log-driver none --restart no $IMG true >/dev/null; c=$(ms $t0)
+  t1=$(date +%s%N); docker inspect $N >/dev/null; in=$(ms $t1)
+  t2=$(date +%s%N); docker start -a $N; s=$(ms $t2)
+  t3=$(date +%s%N); docker rm $N >/dev/null; r=$(ms $t3)
+  echo "run $i create=${c}ms inspect=${in}ms start_a=${s}ms rm=${r}ms total=$(ms $t0)ms"
+done
+```
+
+```
+$ flock ~/.minicloud-heavy.lock bash p8.sh
+run 1 create=70ms inspect=19ms start_a=133ms rm=24ms total=253ms
+run 2 create=46ms inspect=19ms start_a=131ms rm=23ms total=226ms
+run 3 create=43ms inspect=19ms start_a=125ms rm=23ms total=217ms
+run 4 create=42ms inspect=19ms start_a=134ms rm=24ms total=226ms
+run 5 create=40ms inspect=17ms start_a=132ms rm=25ms total=221ms
+run 6 create=45ms inspect=19ms start_a=125ms rm=25ms total=221ms
+run 7 create=39ms inspect=16ms start_a=132ms rm=25ms total=220ms
+run 8 create=43ms inspect=17ms start_a=128ms rm=26ms total=222ms
+run 9 create=43ms inspect=15ms start_a=129ms rm=24ms total=219ms
+run 10 create=45ms inspect=17ms start_a=135ms rm=26ms total=229ms
+--- totals sorted
+217 219 220 221 221 222 226 226 229 253
+```
+
+Step medians from the same 10 runs: create 44 ms, inspect 18 ms, `start -a` 131.5 ms, rm 24.5 ms. One machine, idle, not a performance claim.
+
+End check (after deleting `~/mc-docker-probe/`):
+
+```
+$ docker ps -a --filter label=io.minicloud.test_run=v3-1-probe
+CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
+$ docker ps --filter name=minicloud-postgres
+CONTAINER ID   IMAGE                COMMAND                  CREATED       STATUS                    PORTS                      NAMES
+b27e5f0bf291   postgres:16-alpine   "docker-entrypoint.s…"   2 weeks ago   Up 10 minutes (healthy)   127.0.0.1:5433->5432/tcp   minicloud-postgres
+$ docker image ls busybox
+REPOSITORY   TAG       DIGEST                                                                    IMAGE ID       CREATED       SIZE
+busybox      1.37      sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec   a7dbc319b143   2 years ago   6.77MB
+$ ls -d ~/mc-docker-probe
+ls: cannot access '/home/neelesh/mc-docker-probe': No such file or directory
+```
+
+### FR1.4 Gates (executed, on `8da696a`)
+
+```
+$ make test-docs
+go test ./tests/docs
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.706s
+$ make gate   (tail)
+ok:     go build ./...
+ok:     make test-docs
+ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+ok:     DB COVERAGE OK: 660 database skips, each in exactly one target
+PASS 875 SKIP 239 FAIL 0
+GATE PASSED (239 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+```
+
+`make test-db` not run (design only, no persistence change).
+
+### FR1.5 Open after this round
+
+- OD-30 to OD-35 open for the owner (OD-35 new).
+- Not measured: `AppArmorProfile` after a docker-init exec failure (the Section 8.1 canary path); rootless Docker AppArmor behaviour (rootless not set up). V3-1b and V3-1e cover them.
+- Gemini Section D notes not raised as findings and not changed: `docker stop` child kill before `docker kill`, and an image `ENTRYPOINT` with `command` appended (Section 6.3 now checks `Config.Cmd`; `Config.Entrypoint` is left as the image sets it).

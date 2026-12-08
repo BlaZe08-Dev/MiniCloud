@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 // startDefaultPolicyCoordinator builds and starts the real coordinator binary on the schema URL with
@@ -29,7 +31,7 @@ func startDefaultPolicyCoordinator(t *testing.T, schemaURL string) string {
 	)
 	var logs safeBuffer
 	cmd.Stdout, cmd.Stderr = &logs, &logs
-	if err := cmd.Start(); err != nil {
+	if err := sectest.StartCmd(cmd); err != nil {
 		t.Fatalf("failed to start coordinator: %v", err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })

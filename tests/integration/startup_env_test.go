@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 // TestStartup_BadEnvStopsProcess proves SEC-062 end to end: a set but invalid value for an older
@@ -43,7 +45,7 @@ func TestStartup_BadEnvStopsProcess(t *testing.T) {
 			)
 			var out bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &out
-			if err := cmd.Start(); err != nil {
+			if err := sectest.StartCmd(cmd); err != nil {
 				t.Fatalf("start: %v", err)
 			}
 			done := make(chan error, 1)

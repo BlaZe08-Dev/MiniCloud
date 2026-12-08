@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -203,7 +204,7 @@ func TestPostgresWiring_CoordinatorRestartRecovery(t *testing.T) {
 	}
 
 	coordCmd1 := startCoordCmd()
-	if err := coordCmd1.Start(); err != nil {
+	if err := sectest.StartCmd(coordCmd1); err != nil {
 		t.Fatalf("failed to start coordinator 1: %v", err)
 	}
 
@@ -236,7 +237,7 @@ func TestPostgresWiring_CoordinatorRestartRecovery(t *testing.T) {
 	)
 	workerCmd.Stdout = io.Discard
 	workerCmd.Stderr = os.Stderr
-	if err := workerCmd.Start(); err != nil {
+	if err := sectest.StartCmd(workerCmd); err != nil {
 		_ = coordCmd1.Process.Kill()
 		t.Fatalf("failed to start worker process: %v", err)
 	}
@@ -284,7 +285,7 @@ func TestPostgresWiring_CoordinatorRestartRecovery(t *testing.T) {
 
 	// Start Coordinator 2 on the same address with the same durable schema
 	coordCmd2 := startCoordCmd()
-	if err := coordCmd2.Start(); err != nil {
+	if err := sectest.StartCmd(coordCmd2); err != nil {
 		t.Fatalf("failed to start coordinator 2: %v", err)
 	}
 	defer func() {
@@ -377,7 +378,7 @@ func TestPostgresWiring_DatabaseOutageAndRecovery(t *testing.T) {
 	)
 	coordCmd.Stdout = io.Discard
 	coordCmd.Stderr = os.Stderr
-	if err := coordCmd.Start(); err != nil {
+	if err := sectest.StartCmd(coordCmd); err != nil {
 		t.Fatalf("failed to start coordinator: %v", err)
 	}
 	defer func() {
@@ -529,7 +530,7 @@ func TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart(t *test
 	}
 
 	coordCmd := startCoordCmd()
-	if err := coordCmd.Start(); err != nil {
+	if err := sectest.StartCmd(coordCmd); err != nil {
 		t.Fatalf("failed to start coordinator: %v", err)
 	}
 
@@ -564,7 +565,7 @@ func TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart(t *test
 		)
 		wCmd.Stdout = io.Discard
 		wCmd.Stderr = os.Stderr
-		if err := wCmd.Start(); err != nil {
+		if err := sectest.StartCmd(wCmd); err != nil {
 			_ = coordCmd.Process.Kill()
 			t.Fatalf("failed to start worker %d: %v", i, err)
 		}
@@ -623,7 +624,7 @@ func TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart(t *test
 
 	// Restart coordinator
 	coordCmd = startCoordCmd()
-	if err := coordCmd.Start(); err != nil {
+	if err := sectest.StartCmd(coordCmd); err != nil {
 		t.Fatalf("failed to restart coordinator: %v", err)
 	}
 	waitForServerReady()
