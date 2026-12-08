@@ -25,7 +25,10 @@ This checklist documents the procedure for producing official MiniCloud releases
      # The guard refuses the shared minicloud_test that ~/MiniCloud/.env points at: export an idle agent's `.env`
      # (~/MiniCloud-claude/.env for minicloud_claude_test, or ~/MiniCloud-gemini/.env for minicloud_gemini_test).
      ( export MINICLOUD_TEST_DATABASE_URL="$(grep -E '^MINICLOUD_TEST_DATABASE_URL=' ~/MiniCloud-claude/.env | cut -d= -f2-)"
-       make test-db && make test-security )                       # the subshell keeps the export out of later commands
+       make test-db && make test-security
+       make test-compat COMPAT_TAG=v1.3.0                         # schema 8 -> 11 since v1.3.0 (item 3 below)
+       uptime && make test-stress && uptime )                     # about 10 minutes; start with every agent idle and load below 1.0
+                                                                  # the subshell keeps the export out of later commands
      make test-outage CONFIRM=minicloud-postgres                  # run last with every agent idle
      ```
    - `make gate` prints the top-level `PASS`/`SKIP`/`FAIL` counts; for the database targets, count top-level lines starting with `--- PASS`, `--- SKIP`, and `--- FAIL`.
@@ -37,7 +40,7 @@ This checklist documents the procedure for producing official MiniCloud releases
 ### Step 2 [Decided]: Version verification
 
 1. Check compiled version in `internal/version/version.go`:
-   - `internal/version.Version` must match the release tag (e.g. `v1.3.0`).
+   - `internal/version.Version` must match the release tag (e.g. `v1.4.0`).
    - If overriding via build flags, pass `-ldflags "-X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=<tag>"`.
 
 ---
@@ -47,7 +50,7 @@ This checklist documents the procedure for producing official MiniCloud releases
 1. **Create the annotated tag locally on `main` (do not push yet):**
    Go stamps the module version into each binary from git (`vX.Y.Z` when the tag exists on `HEAD`, or a pseudo-version when it does not). Tagging locally before `go build` ensures the binaries carry the release version and any normal clone reproduces the exact checksum, while nothing is published yet. If anything fails in Step 3 or Step 4, delete the local tag with `git tag -d "${RELEASE_TAG}"` before fixing.
    ```bash
-   RELEASE_TAG="v1.3.0"
+   RELEASE_TAG="v1.4.0"
    git tag -a "${RELEASE_TAG}" -m "MiniCloud ${RELEASE_TAG}: minor release"
    ```
 2. **Build static binaries for `linux/amd64` in a folder outside the repository:**
@@ -89,7 +92,7 @@ This checklist documents the procedure for producing official MiniCloud releases
 2. **Inspect archive contents:**
    - Ensure the tarball unpacks into `minicloud-${RELEASE_TAG}-linux-amd64/` holding `README.md` and the four binaries (`coordinator`, `worker`, `mc`, `migrate`).
 3. **Verify binary behavior:**
-   - Binaries under `cmd/` do not provide a `-version` or `--version` flag. `go version -m <binary>` prints the Go version (must be `go1.27.4`) and the release version on the `mod` line (for example `mod	github.com/BlaZe08-Dev/MiniCloud	v1.3.0`), because the annotated tag was created locally on `HEAD` in Step 3; with `-trimpath` it does not record `-ldflags`. Only `worker` links `internal/version`: `strings worker | grep -cx "${RELEASE_TAG}"` must print `1`. `coordinator`, `mc` and `migrate` carry no version string.
+   - Binaries under `cmd/` do not provide a `-version` or `--version` flag. `go version -m <binary>` prints the Go version (must be `go1.27.4`) and the release version on the `mod` line (for example `mod	github.com/BlaZe08-Dev/MiniCloud	v1.4.0`), because the annotated tag was created locally on `HEAD` in Step 3; with `-trimpath` it does not record `-ldflags`. Only `worker` links `internal/version`: `strings worker | grep -cx "${RELEASE_TAG}"` must print `1`. `coordinator`, `mc` and `migrate` carry no version string.
    - If any check fails, delete the local tag before fixing (`git tag -d "${RELEASE_TAG}"`); nothing has been pushed yet.
    - `mc help` or `mc --help` prints usage.
    - To verify worker runtime version reporting, register a test worker and check the `version` attribute in `GET /v1/workers`.
