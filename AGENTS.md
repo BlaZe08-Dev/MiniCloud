@@ -172,7 +172,7 @@ correction. Do not silently choose one.
 - Each worktree has its own gitignored `.env`, and its own test database
   (`minicloud_claude_test`, `minicloud_gemini_test`) so
   concurrent test runs never touch each other's data. The exact commands are in section 9.
-- Docker is a snap install and cannot read `/tmp`. Throwaway worktrees (mutation
+- Docker on the owner laptop is the apt package `docker-ce` (`29.10.1`, ADR-0024 Section 1.2), not a snap. Throwaway worktrees (mutation
   tests) go under `~/mc-mut-<agent>`, never `/tmp`. Copy `.env` in and remove the
   worktree afterwards.
 - Database tests skip when `MINICLOUD_TEST_DATABASE_URL` is unset. A skipped test is
