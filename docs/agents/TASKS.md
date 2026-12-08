@@ -24,6 +24,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
+| FLAKY-5-audit | Audit FLAKY-5 (`sampleMemory` fix and four test fixes) | Gemini | orchestrator review | agent/gemini/FLAKY-5-audit | in progress |
 | FLAKY-5 | Fix three worker test flakes (one a production race in `sampleMemory`) and `two_workers_never_share` before v1.4.0 | Claude Code | orchestrator review | agent/claude/FLAKY-5 | in progress |
 | GATE-3-followups | Two pre-v1.4.0 investigations (`two_workers_never_share` flake, `round_robin` vs `fifo_pull` throughput) (docs/report only) | Gemini | orchestrator review | agent/gemini/GATE-3-followups | in progress |
 | GATE-3 | V2 release gate (`v1.4.0`): burst and worker-saturation stress tests (`tests/stress/`, `make test-stress`) | Claude Code | orchestrator review | agent/claude/GATE-3 | in progress |
@@ -31,6 +32,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | DOC-SYNC-18 | Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-18 | in progress |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
+
+### FLAKY-5-audit — Audit FLAKY-5 (`sampleMemory` fix and four test fixes)
+- Builder: Gemini (auditor of FLAKY-5). Reviewer: orchestrator review. Branch: `agent/gemini/FLAKY-5-audit`, based on `origin/main` at `0462522` (FLAKY-5 merge). Status: in progress.
+- Goal: re-run FLAKY-5's claims (`make gate`, `make test-db`, `make test-security`, `-race -count=500` idle and `-cpu 1` for all five tests), run attacks 1–6 (abandoned-probe/goroutine-leak test, `sampleMemory` mutants, fault-injection on the fixed tests, `export_test.go` surface check, remaining timing patterns, `TASKS.md` check), and write `reports/gemini/FLAKY-5-audit.md`.
+- Owned files: `internal/worker/zz_audit_flaky5_test.go` (test code only), `docs/agents/TASKS.md` (one row and entry), `reports/gemini/FLAKY-5-audit.md`.
 
 ### FLAKY-5 — Fix three worker test flakes and `two_workers_never_share` before v1.4.0
 - Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/FLAKY-5`, based on `origin/main` at `a76cff8` (contains the FLAKY-5-investigate merge `6e89147`); `origin/main` at `66e834e` merged in. Status: in progress.
