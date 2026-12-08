@@ -27,8 +27,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | REL-8 | Post-release updates for v1.4.0 (docs only) | Gemini | orchestrator review | agent/gemini/REL-8 | in progress |
 | DOC-SYNC-19 | Record RR-WAKE and TEST-HYGIENE-1, back to one Claude (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-19 | in progress |
 | WORKER-REPOLL | The worker polls again quickly right after a commit | Claude Code (claude) | Gemini | agent/claude/WORKER-REPOLL | in progress |
+| TEST-HYGIENE-2 | Close TEST-HYGIENE-1 audit follow-ups F-TH1-audit-1 and F-TH1-audit-3 (test only) | Claude Code (claude) | orchestrator choice | agent/claude/TEST-HYGIENE-2 | in progress |
 | WORKER-REPOLL-audit | Audit WORKER-REPOLL quick re-polls | — | Gemini | agent/gemini/WORKER-REPOLL-audit | in progress |
 | V3-1-ADR | Design the Docker executor, ADR-0024 (design only) | Claude Code (claude) | Gemini | agent/claude/V3-1-ADR | in progress |
+| TEST-HYGIENE-2-audit | Light audit of TEST-HYGIENE-2 (test only) | Claude Code (claude) | Gemini | agent/gemini/TEST-HYGIENE-2-audit | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
@@ -45,6 +47,12 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: orchestrator option B (owner preference 2026-12-08, evidence `reports/gemini/RR-WAKE-audit.md` attack 6): after a committed result, the empty polls that follow sleep 10, 20 and 40 ms before the normal 200 ms idle interval; idle workers that did not just commit, failed polls (backoff) and `WORKER_UNHEALTHY` unchanged. No new setting, no coordinator or protocol change.
 - Owned files: `internal/worker/client.go` (the work loop), tests in `internal/worker/`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/WORKER-REPOLL.md`.
 
+### TEST-HYGIENE-2 — Close TEST-HYGIENE-1 audit follow-ups (test only)
+- Builder: Claude Code (`claude`). Auditor: orchestrator choice. Branch: `agent/claude/TEST-HYGIENE-2`, based on `origin/main` at `7d50f83`. Status: in progress.
+- Goal: F-TH1-audit-1 (`reports/claude/TEST-HYGIENE-1-audit.md`): a positive control for the goroutine scan in `TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob`, and a source check in `tests/review/` that keeps worker timers on the agent clock; F-TH1-audit-3: integration tests that start `coordinator` or `worker` binaries start them with `Pdeathsig` through `tests/internal/sectest`.
+- Owned files: `tests/integration/*.go` (process start code and the lease test), `tests/review/worker_clock_source_test.go`, `tests/internal/sectest/proc.go`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/TEST-HYGIENE-2.md`.
+- Out of scope: production code; non-test files in `internal/worker/` (audited in parallel).
+
 ### WORKER-REPOLL-audit — Audit WORKER-REPOLL quick re-polls
 - Auditor: Gemini. Branch: `agent/gemini/WORKER-REPOLL-audit`, based on `origin/main` at `7d50f83`. Status: in progress.
 - Goal: re-run WORKER-REPOLL gates, 2 stress runs, `mcbench s1` (`round_robin` and `fifo_pull`, 12x1 and 3x4, `-dry-run`), verify >=4/7 mutants, and run attacks 1–8 (scope, re-poll safety and multi-slot burst bound, 30s idle load, saturation drain poll rate, 5/10/20 and 20/40/80 ms tuning, multi-slot in-flight 200ms sleep, shutdown + real-binary SIGTERM, `fifo_pull` slots=2 spread).
@@ -54,6 +62,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1-ADR`, based on `origin/main`. Status: in progress.
 - Goal: write `docs/adr/0024-docker-executor.md` (Status Proposed) for roadmap V3-1: scope and trust, the `container` task type, image policy, Docker access, isolation settings, lifecycle, fail closed, resource interplay, testing plan, slices V3-1a to V3-1e, and owner questions OD-30 to OD-34. No code, no migration, no setting; the Docker installation is not changed.
 - Owned files: `docs/adr/0024-docker-executor.md` (new), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-ADR.md`.
+
+### TEST-HYGIENE-2-audit — Light audit of TEST-HYGIENE-2 (test only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/TEST-HYGIENE-2-audit`, based on `origin/agent/claude/TEST-HYGIENE-2` (`6ef6d69`). Status: in progress.
+- Goal: light audit of `TEST-HYGIENE-2` (scope, `sectest.StartCmd` and all 21 call sites, by-hand `kill -9` child cleanup proof, mutation proofs and alias check for `worker_clock_source_test.go` and lease-test positive control, `-race -count=50` on changed non-outage tests, `make gate`, `make test-db`; `make test-outage` not run).
+- Owned files: `docs/agents/TASKS.md` (this row and entry), `reports/gemini/TEST-HYGIENE-2-audit.md`.
 
 ## Done
 

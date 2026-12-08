@@ -22,6 +22,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
+	"github.com/BlaZe08-Dev/MiniCloud/tests/internal/sectest"
 )
 
 func TestLocalCore_MultiProcessIntegration(t *testing.T) {
@@ -82,7 +83,7 @@ func TestLocalCore_MultiProcessIntegration(t *testing.T) {
 		"MINICLOUD_WORKER_SLOTS=2",
 		"MINICLOUD_HEARTBEAT_INTERVAL=500ms",
 	)
-	if err := worker1Cmd.Start(); err != nil {
+	if err := sectest.StartCmd(worker1Cmd); err != nil {
 		t.Fatalf("failed to start worker 1: %v", err)
 	}
 	defer func() { _ = worker1Cmd.Process.Kill() }()
@@ -94,7 +95,7 @@ func TestLocalCore_MultiProcessIntegration(t *testing.T) {
 		"MINICLOUD_WORKER_SLOTS=2",
 		"MINICLOUD_HEARTBEAT_INTERVAL=500ms",
 	)
-	if err := worker2Cmd.Start(); err != nil {
+	if err := sectest.StartCmd(worker2Cmd); err != nil {
 		t.Fatalf("failed to start worker 2: %v", err)
 	}
 	defer func() { _ = worker2Cmd.Process.Kill() }()
