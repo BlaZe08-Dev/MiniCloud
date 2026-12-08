@@ -41,7 +41,7 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 | OD-15 | UI technology? | Keep it a small API client. Choose stack only when the UI task is approved; no IDE features. | V4-5 |
 | OD-16 | SDK language? | Go SDK first is the natural default; add other languages only with concrete need. | V4-5 |
 | OD-17 | Coordinator failover? | Defer. If needed, evaluate Raft or database-backed leader leases with fencing. Design PostgreSQL HA separately. | Later |
-| OD-18 | Redis Streams? | Preserve the existing V2 evaluation. Do not introduce Redis as source of truth or before a measured need. | V2-4 |
+| OD-18 | Redis Streams? | Preserve the existing V2 evaluation. Do not introduce Redis as source of truth or before a measured need. **Owner decision (2026-12-06):** V2 is released without Redis; V2-4 (Redis) is a separate decision after the release. | V2-4 |
 | OD-19 | Node identity before V3 authentication | How a stable node ID is chosen and kept (for example a configured ID or a persisted generated ID). V3-2 later binds it to an authenticated enrollment. **Answered 2026-11-20, ADR-0022.** | V2-1 |
 | OD-20 | Workers per node | How many worker processes one node runs, and whether one agent process hosts several worker identities. | V3-3 |
 | OD-21 | Placement score function and tie-break (proposed filter-and-score, [`NODE_CAPABILITIES.md`](NODE_CAPABILITIES.md)) | **Answered 2026-12-03:** capacity-only scoring (most free RAM/CPU headroom), with ties in ADR-0017 round-robin order. Speed comes later, once it is measured. Amended 2026-12-03 by the owner (ADR-0023 OV-6): capacity is a filter, then round-robin; no ranking. Owner: owner. | V2-3 |

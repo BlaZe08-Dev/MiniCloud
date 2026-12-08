@@ -86,9 +86,9 @@ Assignment tests that exist, by property (names verified in the repository on ma
 ### 2.1 Queue Transport & Dispatch Comparison
 | Test Category | Description / Attack Vector | Target Invariant | Status |
 | :--- | :--- | :--- | :--- |
-| **Duplicate Message Delivery** | Simulating duplicate delivery of job IDs from Redis Streams or Postgres queue. | Coordinator and storage idempotently acknowledge duplicate without creating duplicate attempts. | `TestService_Claim_Redelivery_NoDuplicateAttempt` (`internal/coordinator/service_test.go`) *(In-memory queue)*<br>**designed, not executed** *(Redis Streams transport)* |
+| **Duplicate Message Delivery** | Simulating duplicate delivery of job IDs from Redis Streams or Postgres queue. | Coordinator and storage idempotently acknowledge duplicate without creating duplicate attempts. | `TestService_Claim_Redelivery_NoDuplicateAttempt` (`internal/coordinator/service_test.go`) *(In-memory queue)*<br>**designed, not executed** *(Redis Streams transport; deferred with V2-4 (owner, 2026-12-06), not part of the V2 release)* |
 | **Queue Precedence & Invariant Alignment** | Dispatch claiming dead jobs with unhealthy workers across both queue engines. | Unhealthy worker with dead job dropped and acknowledged, never released back to queue (SEC-002). | `TestService_Claim_JobNotQueuedAndWorkerUnhealthy_DroppedAndAckedNeverReleased` (`internal/coordinator/service_test.go`), Conformance Suite (`internal/storage/storagetest/conformance.go`) |
-| **Broker Interruption & Reconnection** | Message broker disconnected during continuous job submission and polling. | System buffers or returns 503; auto-reconnects without loss of durable state. | **designed, not executed** |
+| **Broker Interruption & Reconnection** | Message broker disconnected during continuous job submission and polling. | System buffers or returns 503; auto-reconnects without loss of durable state. | **designed, not executed** *(deferred with V2-4 (owner, 2026-12-06), not part of the V2 release)* |
 
 ### 2.2 Controlled Load Generation
 | Test Category | Description / Methodology | Target Metric / Invariant | Status |
