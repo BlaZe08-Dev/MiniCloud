@@ -1,0 +1,366 @@
+// Package container defines the payload schema, validation rules, and joined
+// resource-limit resolution for the "container" task type (ADR-0024).
+//
+// In V3-1a this package performs validation and limit resolution only: it does
+// not execute containers, invoke Docker, or register the task in any production
+// registry (OD-30 C).
+package container
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+)
+
+// TaskName is the task_type identifier for container jobs (ADR-0024 Section 4.1).
+const TaskName = "container"
+
+// Validation and cap constants (ADR-0024 Section 4.2; all numeric bounds are placeholders).
+const (
+	// MaxImageBytes is the maximum byte length of payload.image (ADR-0024 Section 4.2).
+	MaxImageBytes = 255
+
+	// SHA256DigestPrefix is the required digest algorithm prefix on payload.image (ADR-0024 Section 4.2).
+	SHA256DigestPrefix = "@sha256:"
+
+	// SHA256HexLen is the exact lowercase hex digit count after SHA256DigestPrefix (ADR-0024 Section 4.2).
+	SHA256HexLen = 64
+
+	// MinCommandArgs is the minimum number of elements in payload.command (ADR-0024 Section 4.2).
+	MinCommandArgs = 1
+
+	// MaxCommandArgs is the maximum number of elements in payload.command (ADR-0024 Section 4.2).
+	MaxCommandArgs = 64
+
+	// MinCommandArgBytes is the minimum byte length of each payload.command element (ADR-0024 Section 4.2).
+	MinCommandArgBytes = 1
+
+	// MaxCommandArgBytes is the maximum byte length of each payload.command element (ADR-0024 Section 4.2).
+	MaxCommandArgBytes = 4096
+
+	// MaxEnvEntries is the maximum number of entries in payload.env (ADR-0024 Section 4.2).
+	MaxEnvEntries = 32
+
+	// MaxEnvNameBytes is the maximum byte length of a payload.env key matching ^[A-Za-z_][A-Za-z0-9_]{0,63}$ (ADR-0024 Section 4.2).
+	MaxEnvNameBytes = 64
+
+	// MaxEnvValueBytes is the maximum byte length of each payload.env value (ADR-0024 Section 4.2).
+	MaxEnvValueBytes = 4096
+
+	// DefaultCPUsMilli is the default value of limits.cpus_milli when absent (ADR-0024 Section 4.2).
+	DefaultCPUsMilli = 1000
+
+	// MinCPUsMilli is the minimum allowed value of limits.cpus_milli (ADR-0024 Section 4.2).
+	MinCPUsMilli = 100
+
+	// MaxCPUsMilli is the maximum allowed value of limits.cpus_milli (ADR-0024 Section 4.2).
+	MaxCPUsMilli = 64000
+
+	// DefaultPIDs is the default value of limits.pids when absent (ADR-0024 Section 4.2).
+	DefaultPIDs = 256
+
+	// MinPIDs is the minimum allowed value of limits.pids (ADR-0024 Section 4.2).
+	MinPIDs = 16
+
+	// MaxPIDs is the maximum allowed value of limits.pids (ADR-0024 Section 4.2).
+	MaxPIDs = 4096
+
+	// DefaultTmpfsMB is the default value of limits.tmpfs_mb when absent (ADR-0024 Section 4.2).
+	DefaultTmpfsMB = 16
+
+	// MinTmpfsMB is the minimum allowed value of limits.tmpfs_mb (ADR-0024 Section 4.2).
+	MinTmpfsMB = 1
+
+	// MaxTmpfsMB is the maximum allowed value of limits.tmpfs_mb (ADR-0024 Section 4.2).
+	MaxTmpfsMB = 4096
+
+	// MinMemoryMB is the minimum requirements.memory_mb for container jobs (ADR-0024 Section 4.2).
+	MinMemoryMB = 32
+
+	// TmpfsReserveMB is the 8 MiB /tmp tmpfs mount size that counts against memory_mb alongside /work (ADR-0024 Section 4.2 & 6.1).
+	TmpfsReserveMB = 8
+)
+
+// Config holds code-provided configuration for the container task (ADR-0024 Section 5, OD-31 A).
+// No environment variables or CLI flags are read.
+type Config struct {
+	// AllowedImages is the exact-match allowlist of permitted container image references.
+	// An empty allowlist fails closed and rejects every image.
+	AllowedImages []string
+}
+
+// Payload defines the JSON schema for a "container" task payload (ADR-0024 Section 4.1 & 4.2).
+type Payload struct {
+	Image   string            `json:"image"`
+	Command []string          `json:"command"`
+	Env     map[string]string `json:"env,omitempty"`
+	Limits  *Limits           `json:"limits,omitempty"`
+}
+
+// Limits holds optional per-job resource caps inside Payload (ADR-0024 Section 4.2).
+// Pointer fields distinguish an absent field (nil -> use default) from a present-but-zero
+// field (non-nil 0 -> rejected as below minimum).
+type Limits struct {
+	CPUsMilli *int `json:"cpus_milli,omitempty"`
+	PIDs      *int `json:"pids,omitempty"`
+	TmpfsMB   *int `json:"tmpfs_mb,omitempty"`
+}
+
+// ResolvedLimits holds the validated, defaulted resource limits for a container attempt,
+// ready for V3-1b to format as Docker CLI flags (ADR-0024 Section 4.2 & 6.1).
+type ResolvedLimits struct {
+	MemoryMB  int64 // requirements.memory_mb (MiB), >= MinMemoryMB
+	CPUsMilli int   // limits.cpus_milli (millicores), defaulted to DefaultCPUsMilli
+	PIDs      int   // limits.pids, defaulted to DefaultPIDs
+	TmpfsMB   int   // limits.tmpfs_mb (MiB for /work), defaulted to DefaultTmpfsMB
+}
+
+// Task implements validation for the "container" task type (ADR-0024 Section 4.2).
+// Execution is not implemented in V3-1a.
+type Task struct {
+	Config Config
+}
+
+// Name returns TaskName ("container").
+func (t *Task) Name() string {
+	return TaskName
+}
+
+// Validate decodes and validates a container task payload against t.Config (ADR-0024 Section 4.2).
+func (t *Task) Validate(payload []byte) error {
+	_, err := DecodeAndValidate(payload, t.Config)
+	return err
+}
+
+// Execute is not implemented in V3-1a (no Docker calls or container execution).
+func (t *Task) Execute(ctx context.Context, payload []byte) (string, error) {
+	return "", errors.New("container execution is not implemented")
+}
+
+// DecodeAndValidate strictly decodes payload as a single JSON object (rejecting unknown fields
+// and trailing data) and validates every field according to ADR-0024 Section 4.2.
+func DecodeAndValidate(payload []byte, cfg Config) (Payload, error) {
+	var p Payload
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
+		return Payload{}, fmt.Errorf("invalid container payload: %w", err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return Payload{}, fmt.Errorf("invalid container payload: trailing data after JSON object")
+	}
+
+	if err := ValidatePayload(p, cfg); err != nil {
+		return Payload{}, err
+	}
+	return p, nil
+}
+
+// ValidatePayload validates a decoded Payload against cfg according to ADR-0024 Section 4.2.
+func ValidatePayload(p Payload, cfg Config) error {
+	if err := validateImage(p.Image, cfg.AllowedImages); err != nil {
+		return err
+	}
+	if err := validateCommand(p.Command); err != nil {
+		return err
+	}
+	if err := validateEnv(p.Env); err != nil {
+		return err
+	}
+	if err := validateLimits(p.Limits); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ResolveLimits validates the joined payload limits and job requirements for a container job
+// (ADR-0024 Section 4.2) and returns the resolved resource limits with defaults applied.
+func ResolveLimits(p Payload, req *domain.Requirements) (ResolvedLimits, error) {
+	if req == nil || req.MemoryMB == nil {
+		return ResolvedLimits{}, fmt.Errorf("%w: requirements.memory_mb is required for container tasks", domain.ErrInvalidRequest)
+	}
+	memMB := *req.MemoryMB
+	if memMB < MinMemoryMB {
+		return ResolvedLimits{}, fmt.Errorf("%w: requirements.memory_mb must be at least %d (got %d)", domain.ErrInvalidRequest, MinMemoryMB, memMB)
+	}
+	if err := validateLimits(p.Limits); err != nil {
+		return ResolvedLimits{}, fmt.Errorf("%w: %v", domain.ErrInvalidRequest, err)
+	}
+
+	cpusMilli := DefaultCPUsMilli
+	pids := DefaultPIDs
+	tmpfsMB := DefaultTmpfsMB
+	if p.Limits != nil {
+		if p.Limits.CPUsMilli != nil {
+			cpusMilli = *p.Limits.CPUsMilli
+		}
+		if p.Limits.PIDs != nil {
+			pids = *p.Limits.PIDs
+		}
+		if p.Limits.TmpfsMB != nil {
+			tmpfsMB = *p.Limits.TmpfsMB
+		}
+	}
+
+	if int64(tmpfsMB)+TmpfsReserveMB >= memMB {
+		return ResolvedLimits{}, fmt.Errorf(
+			"%w: limits.tmpfs_mb (%d) + %d MiB /tmp reserve must be less than requirements.memory_mb (%d)",
+			domain.ErrInvalidRequest, tmpfsMB, TmpfsReserveMB, memMB,
+		)
+	}
+
+	return ResolvedLimits{
+		MemoryMB:  memMB,
+		CPUsMilli: cpusMilli,
+		PIDs:      pids,
+		TmpfsMB:   tmpfsMB,
+	}, nil
+}
+
+func validateImage(image string, allowed []string) error {
+	if image == "" {
+		return fmt.Errorf("image is required")
+	}
+	if len(image) > MaxImageBytes {
+		return fmt.Errorf("image length %d exceeds maximum %d bytes", len(image), MaxImageBytes)
+	}
+	if strings.HasPrefix(image, "-") {
+		return fmt.Errorf("image must not start with '-'")
+	}
+	for i := 0; i < len(image); i++ {
+		b := image[i]
+		if b < 0x21 || b > 0x7E {
+			return fmt.Errorf("image must contain only printable ASCII without whitespace")
+		}
+	}
+	suffixLen := len(SHA256DigestPrefix) + SHA256HexLen
+	if len(image) <= suffixLen {
+		return fmt.Errorf("image must end with %s followed by %d lowercase hex characters", SHA256DigestPrefix, SHA256HexLen)
+	}
+	prefixEnd := len(image) - suffixLen
+	if image[prefixEnd:prefixEnd+len(SHA256DigestPrefix)] != SHA256DigestPrefix {
+		return fmt.Errorf("image must end with %s followed by %d lowercase hex characters", SHA256DigestPrefix, SHA256HexLen)
+	}
+	hexPart := image[prefixEnd+len(SHA256DigestPrefix):]
+	for i := 0; i < len(hexPart); i++ {
+		c := hexPart[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return fmt.Errorf("image sha256 digest must be %d lowercase hex characters", SHA256HexLen)
+		}
+	}
+
+	if len(allowed) == 0 {
+		return fmt.Errorf("image is not in the configured allowlist (allowlist is empty)")
+	}
+	for _, entry := range allowed {
+		if image == entry {
+			return nil
+		}
+	}
+	return fmt.Errorf("image %q is not in the configured allowlist", image)
+}
+
+func validateCommand(cmd []string) error {
+	if len(cmd) < MinCommandArgs {
+		return fmt.Errorf("command must have at least %d element", MinCommandArgs)
+	}
+	if len(cmd) > MaxCommandArgs {
+		return fmt.Errorf("command length %d exceeds maximum %d elements", len(cmd), MaxCommandArgs)
+	}
+	for i, arg := range cmd {
+		if len(arg) < MinCommandArgBytes {
+			return fmt.Errorf("command[%d] must be at least %d byte", i, MinCommandArgBytes)
+		}
+		if len(arg) > MaxCommandArgBytes {
+			return fmt.Errorf("command[%d] length %d exceeds maximum %d bytes", i, len(arg), MaxCommandArgBytes)
+		}
+		if strings.IndexByte(arg, 0) >= 0 {
+			return fmt.Errorf("command[%d] must not contain NUL bytes", i)
+		}
+		if !utf8.ValidString(arg) {
+			return fmt.Errorf("command[%d] must be valid UTF-8", i)
+		}
+	}
+	return nil
+}
+
+func validateEnv(env map[string]string) error {
+	if len(env) > MaxEnvEntries {
+		return fmt.Errorf("env has %d entries, exceeds maximum %d", len(env), MaxEnvEntries)
+	}
+	if len(env) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if !isValidEnvName(k) {
+			return fmt.Errorf("env name %q must match ^[A-Za-z_][A-Za-z0-9_]{0,63}$", k)
+		}
+		v := env[k]
+		if len(v) > MaxEnvValueBytes {
+			return fmt.Errorf("env[%q] value length %d exceeds maximum %d bytes", k, len(v), MaxEnvValueBytes)
+		}
+		if strings.IndexByte(v, 0) >= 0 {
+			return fmt.Errorf("env[%q] value must not contain NUL bytes", k)
+		}
+		if !utf8.ValidString(v) {
+			return fmt.Errorf("env[%q] value must be valid UTF-8", k)
+		}
+	}
+	return nil
+}
+
+func isValidEnvName(name string) bool {
+	if len(name) == 0 || len(name) > MaxEnvNameBytes {
+		return false
+	}
+	c0 := name[0]
+	if !((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || c0 == '_') {
+		return false
+	}
+	for i := 1; i < len(name); i++ {
+		c := name[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func validateLimits(l *Limits) error {
+	if l == nil {
+		return nil
+	}
+	if l.CPUsMilli != nil {
+		v := *l.CPUsMilli
+		if v < MinCPUsMilli || v > MaxCPUsMilli {
+			return fmt.Errorf("limits.cpus_milli %d must be between %d and %d", v, MinCPUsMilli, MaxCPUsMilli)
+		}
+	}
+	if l.PIDs != nil {
+		v := *l.PIDs
+		if v < MinPIDs || v > MaxPIDs {
+			return fmt.Errorf("limits.pids %d must be between %d and %d", v, MinPIDs, MaxPIDs)
+		}
+	}
+	if l.TmpfsMB != nil {
+		v := *l.TmpfsMB
+		if v < MinTmpfsMB || v > MaxTmpfsMB {
+			return fmt.Errorf("limits.tmpfs_mb %d must be between %d and %d", v, MinTmpfsMB, MaxTmpfsMB)
+		}
+	}
+	return nil
+}
