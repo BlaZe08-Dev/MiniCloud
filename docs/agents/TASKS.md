@@ -29,6 +29,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | WORKER-REPOLL | The worker polls again quickly right after a commit | Claude Code (claude) | Gemini | agent/claude/WORKER-REPOLL | in progress |
 | TEST-HYGIENE-2 | Close TEST-HYGIENE-1 audit follow-ups F-TH1-audit-1 and F-TH1-audit-3 (test only) | Claude Code (claude) | orchestrator choice | agent/claude/TEST-HYGIENE-2 | in progress |
 | WORKER-REPOLL-audit | Audit WORKER-REPOLL quick re-polls | — | Gemini | agent/gemini/WORKER-REPOLL-audit | in progress |
+| V3-1-ADR | Design the Docker executor, ADR-0024 (design only) | Claude Code (claude) | Gemini | agent/claude/V3-1-ADR | in progress |
 | TEST-HYGIENE-2-audit | Light audit of TEST-HYGIENE-2 (test only) | Claude Code (claude) | Gemini | agent/gemini/TEST-HYGIENE-2-audit | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
@@ -56,6 +57,13 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Auditor: Gemini. Branch: `agent/gemini/WORKER-REPOLL-audit`, based on `origin/main` at `7d50f83`. Status: in progress.
 - Goal: re-run WORKER-REPOLL gates, 2 stress runs, `mcbench s1` (`round_robin` and `fifo_pull`, 12x1 and 3x4, `-dry-run`), verify >=4/7 mutants, and run attacks 1–8 (scope, re-poll safety and multi-slot burst bound, 30s idle load, saturation drain poll rate, 5/10/20 and 20/40/80 ms tuning, multi-slot in-flight 200ms sleep, shutdown + real-binary SIGTERM, `fifo_pull` slots=2 spread).
 - Owned files: `internal/worker/zz_audit_repoll_test.go` (test code only), `docs/agents/TASKS.md` (this row and entry), `reports/gemini/WORKER-REPOLL-audit.md`.
+
+### V3-1-ADR — Design the Docker executor, ADR-0024 (design only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1-ADR`, based on `origin/main`. Status: in progress.
+- Goal: write `docs/adr/0024-docker-executor.md` (Status Proposed) for roadmap V3-1: scope and trust, the `container` task type, image policy, Docker access, isolation settings, lifecycle, fail closed, resource interplay, testing plan, slices V3-1a to V3-1e, and owner questions OD-30 to OD-34. No code, no migration, no setting; the Docker installation is not changed.
+- Owned files: `docs/adr/0024-docker-executor.md` (new), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-ADR.md`.
+- Fix round 1 (2026-12-08): F-V3-1-ADR-audit-1 to -7 fixed in the ADR, one commit each; Docker facts measured with real `busybox:1.37` containers (owner approval 2026-12-08, probes P1 to P11, new ADR Section 1.3); new owner question OD-35 (which exits 126 and 127 are PERMANENT). Report: `reports/claude/V3-1-ADR.md` section "Fix round 1".
+- Fix round 2 (2026-12-09): F-V3-1-ADR-audit-8 (`--entrypoint ""`, probe P12) and F-V3-1-ADR-audit-9 (stop path reaps hung CLI processes) fixed; Section 7.6 moved before 7.7. Report: `reports/claude/V3-1-ADR.md` section "Fix round 2".
 
 ### TEST-HYGIENE-2-audit — Light audit of TEST-HYGIENE-2 (test only)
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/TEST-HYGIENE-2-audit`, based on `origin/agent/claude/TEST-HYGIENE-2` (`6ef6d69`). Status: in progress.
