@@ -165,18 +165,30 @@ correction. Do not silently choose one.
 ## 5. Environment
 
 - Worktrees: `~/MiniCloud` (main only, merges by the owner), `~/MiniCloud-claude`,
-  `~/MiniCloud-gemini`. All share one `.git`.
+  `~/MiniCloud-claude2`, `~/MiniCloud-gemini`. All share one `.git`.
 - PostgreSQL runs in one Docker Compose container on `127.0.0.1:5433`. Start it only
   from `~/MiniCloud` (`make db-up`). Starting it from another worktree creates a second
   compose project that fights for the same port.
 - Each worktree has its own gitignored `.env`, and its own test database
-  (`minicloud_claude_test`, `minicloud_gemini_test`) so concurrent test runs never
-  touch each other's data. The exact commands are in section 9.
+  (`minicloud_claude_test`, `minicloud_claude2_test`, `minicloud_gemini_test`) so
+  concurrent test runs never touch each other's data. The exact commands are in section 9.
 - Docker is a snap install and cannot read `/tmp`. Throwaway worktrees (mutation
   tests) go under `~/mc-mut-<agent>`, never `/tmp`. Copy `.env` in and remove the
   worktree afterwards.
 - Database tests skip when `MINICLOUD_TEST_DATABASE_URL` is unset. A skipped test is
   not a passed test: report PASS, SKIP and FAIL counts separately.
+
+### Heavy runs (one at a time)
+*(Decided: orchestrator, 2026-12-08)*
+- Every heavy command runs under one shared lock so agents on this machine never run two
+  at once: `flock ~/.minicloud-heavy.lock <command>`.
+- **Heavy (lock required):** `make test-db`, `make test-security`, `make test-stress`,
+  `make test-compat`, `make bench`, `make bench-db`, any `go test` with `-count` above 20,
+  and any timing measurement.
+- **Not heavy (no lock):** editing, `go build`, `go vet`, single-package `go test`,
+  `make test-docs`, `make gate`.
+- A waiting agent says it is waiting for the lock; it never deletes or bypasses the lock
+  file. `make test-outage` stays owner-only with every agent idle.
 
 ## 6. Quality gates (every task, before the handoff, and again before merge)
 
@@ -209,11 +221,18 @@ To wait for a background command, wait on that job itself (its PID or the tool's
 ### Who builds what
 - **Claude Code builds complex and hard tasks**: state machines, concurrency, locking
   and transactions, migrations and repository code, lease/retry/cancellation logic,
-  recovery paths, schedulers, and anything touching shared touch points.
+  recovery paths, schedulers, and anything touching shared touch points. Claude Code
+  runs as two independent agents (Decided: orchestrator, 2026-12-08): `claude`
+  (`~/MiniCloud-claude`, branches `agent/claude/<id>`, reports `reports/claude/`) and
+  `claude2` (`~/MiniCloud-claude2`, branches `agent/claude2/<id>`, reports
+  `reports/claude2/`). The orchestrator gives each a task in a different file area, and
+  one task owns a file at a time.
 - **Gemini builds the other tasks**: small isolated packages, validation and limits,
   CLI and config plumbing, docs updates, extra test cases for an already-designed
   behavior.
-- The agent that did not build a task audits it. Every task has exactly one builder.
+- Gemini audits by default; the orchestrator may name the other Claude agent as auditor
+  for a test-only or docs-only task (Decided: orchestrator, 2026-12-08). The builder
+  never audits its own task. Every task has exactly one builder.
 - The Auditor's claims are re-run like the Builder's: a review finding without real
   output counts as unverified.
 
@@ -226,7 +245,10 @@ To wait for a background command, wait on that job itself (its PID or the tool's
    files, out of scope, builder, auditor, migration number if any) and the task entry
    in `docs/agents/TASKS.md`. Since 2026-11-29 the owner keeps task specs and decision
    logs private: they are not committed, and the committed record is the task entry
-   plus the reports below.
+   plus the reports below. **Parallel `docs/agents/TASKS.md` rule** (Decided:
+   orchestrator, 2026-12-08): add new rows only at the END of a table and new entries
+   only at the END of their section; never reorder or reflow other rows. When a merge
+   conflicts in `docs/agents/TASKS.md`, keep both sides and change nothing else.
 2. **Build**: the Builder works on `agent/<builder>/<task-id>`, commits small, runs the
    gates, writes the handoff (section 8 format) into its report
    `reports/<builder>/<TASK-ID>.md`, commits it alone, pushes, stops.
@@ -298,25 +320,30 @@ Verified by task P0-01 (real output in `docs/agents/handoffs/P0-01.md`).
 
 Names must end in `_test`: every Postgres test helper refuses any other database name
 with `SAFETY VIOLATION`. The per-worktree databases are therefore
-`minicloud_claude_test` (`~/MiniCloud-claude`) and `minicloud_gemini_test`
-(`~/MiniCloud-gemini`). `minicloud_test` stays for `~/MiniCloud`.
+`minicloud_claude_test` (`~/MiniCloud-claude`), `minicloud_claude2_test`
+(`~/MiniCloud-claude2`), and `minicloud_gemini_test` (`~/MiniCloud-gemini`).
+`minicloud_test` stays for `~/MiniCloud`.
 
 The container must already be running (started from `~/MiniCloud` with `make db-up`).
 The commands below use `docker exec` on the container by name, so they are safe from
 any worktree and never start a second compose project. They print no credentials.
 
-**Create both databases (once; idempotent, existing ones are skipped):**
+**Create the agent databases (once; idempotent, existing ones are skipped):**
 ```bash
 docker exec -i minicloud-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' <<'SQL'
 SELECT 'CREATE DATABASE minicloud_claude_test'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'minicloud_claude_test')\gexec
+SELECT 'CREATE DATABASE minicloud_claude2_test'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'minicloud_claude2_test')\gexec
 SELECT 'CREATE DATABASE minicloud_gemini_test'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'minicloud_gemini_test')\gexec
 SQL
 ```
 
-**Point this worktree's `.env` at its database** (shown for Claude; Gemini uses
-`minicloud_gemini_test`). Copy `.env` from `~/MiniCloud` first if it is missing:
+**Point this worktree's `.env` at its database** (shown for `claude`; `claude2` uses
+`minicloud_claude2_test` and `gemini` uses `minicloud_gemini_test`). The `.env` update
+and preflight below already work for any agent worktree. Copy `.env` from `~/MiniCloud`
+first if it is missing:
 ```bash
 sed -i -E 's#^(MINICLOUD_TEST_DATABASE_URL=.*/)minicloud_test\?#\1minicloud_claude_test?#' .env
 grep -E '^MINICLOUD_TEST_DATABASE_URL=' .env | sed -E 's#//[^@]*@#//***@#'   # check, password redacted

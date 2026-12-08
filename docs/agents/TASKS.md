@@ -25,11 +25,17 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | REL-8 | Post-release updates for v1.4.0 (docs only) | Gemini | orchestrator review | agent/gemini/REL-8 | in progress |
+| AGENTS-1 | AGENTS.md rules for a third agent (claude2) and parallel work (docs only) | Gemini | orchestrator review | agent/gemini/AGENTS-1 | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
 - Goal: record `v1.4.0` release facts (tag on `3a8b91b`, 2026-12-08, PR #122; owner gate counts and archive SHA-256) in `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md` (move merged tasks to Done, add REL-8), `docs/security/test-plan.md` (section 2.2 "Plain Go Load Generator" Executed), and `docs/release/RELEASE_CHECKLIST.md` (optional `-R` download verification note).
 - Owned files: `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `docs/security/test-plan.md`, `docs/release/RELEASE_CHECKLIST.md`, `reports/gemini/REL-8.md`.
+
+### AGENTS-1 — AGENTS.md rules for a third agent (`claude2`) and parallel work (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/AGENTS-1`, based on `origin/main` at `3a8b91b`. Status: in progress.
+- Goal: add `claude2` (`~/MiniCloud-claude2`, `minicloud_claude2_test`, `agent/claude2/<id>`, `reports/claude2/`), the heavy-run `flock ~/.minicloud-heavy.lock` rule, and the parallel `docs/agents/TASKS.md` append/conflict rule to `AGENTS.md` (sections 5, 7, 9); check `CLAUDE.md` (no change needed); add `AGENTS-1` row/entry and replace the stale `FLAKY-4` queued line in `docs/agents/TASKS.md`.
+- Owned files: `AGENTS.md`, `docs/agents/TASKS.md`, `reports/gemini/AGENTS-1.md`.
 
 ## Done
 
@@ -156,6 +162,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V2-OD23 | Measure telemetry gaps for OD-23 (benchmark scenario s5) | merge commit 5e59429; audit merge commit 5aa4b5c |
 | V2-1 | Node and capability model (D3) and migration 000007 (parent; ADR-0022 Accepted 2026-11-21) | all five slices merged: V2-1a to V2-1e (rows above) |
 | MOD-PATH | Rename the Go module path to match the repository (`github.com/BlaZe08-Dev/MiniCloud`) | merge commit c8cb10e; auditor: orchestrator review (owner decision 2026-11-30, no Gemini audit) |
+| FLAKY-4 | Fix `TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart` to assert at-least-once guarantees per job (test-only) | merge commit 2411342; builder: Claude Code; report: reports/claude/FLAKY-4.md |
 
 Rows from PR #31 onward were added from `git log --merges`.
 
@@ -618,7 +625,7 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 ## Not started, not approved
 
 - [Owner-approved 2026-12-03, next] V2-3a: migration 000009 (ADR-0023 §9, §15 slice 1).
-- [Owner-approved 2026-12-03, queued, not started] FLAKY-4: `TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart` (`tests/integration/postgres_wiring_test.go:495`) is intermittent: 51 attempts for 50 jobs, 32.7 s instead of about 3 s, seen once in `make test-db` during C4 part 1 (finding F-1 in `reports/claude/C4-PART1.md`); it passed on rerun. Builder: Claude Code, test first (reproduce before fixing).
+- [Done by FLAKY-4, merge commit 2411342; see Done table] `TestPostgresWiring_BurstConcurrentJobs_WithMidRunCoordinatorRestart` (`tests/integration/postgres_wiring_test.go`): was intermittent (51 attempts for 50 jobs, 32.7 s instead of about 3 s, seen once in `make test-db` during C4 part 1, finding F-1 in `reports/claude/C4-PART1.md`); fixed to assert at-least-once guarantees per job (the extra attempt was a correct lease expiry after a claim lost to SIGKILL).
 - [Owner-approved 2026-12-03, queued, not started] C4 part 2 (V2-2b): run the `make bench-db` matrix on an idle machine and record the results in `docs/benchmarks/`; the hold-time option for part 2 ((a), (b) or (c), `reports/claude/C4-PART1.md`) is the owner's decision. Gemini audits the results.
 - [Taken by NODE-HARDEN] V2-1d audit follow-ups F-AUDIT-1 (four surviving mutants) and F-AUDIT-2 (`telT` not stopped in `apply()` on re-attach), citing `reports/gemini/V2-1d-audit.md`.
 - [Fixed by FLAKY-3, merge commit `b97c07c`] `TestLocalCore_MultiProcessIntegration` (`tests/integration/local_core_test.go`, test-only) ran under `fifo_pull`, which does not promise spreading work; it now waits until both workers have polled and starts the queue with two 1 s sleep jobs (22/50 failures under CPU load before fix, 0/50 after).
