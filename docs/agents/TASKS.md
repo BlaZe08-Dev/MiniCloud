@@ -627,6 +627,32 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - Owned files: `docs/phase4-plan.md`, `docs/protocol.md`, `docs/state-machine.md`, `docs/adr/**`, `docs/security/**`, `docs/agents/**`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `tests/docs/citation_allowlist.txt`, `docs/roadmap.md`.
 - Out of scope: any code under `internal/`, `cmd/`, `tests/` (except `tests/docs/citation_allowlist.txt`), any database migrations.
 
+### AGENTS-1 — AGENTS.md rules for a third agent (`claude2`) and parallel work (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/AGENTS-1`, based on `origin/main` at `3a8b91b`. Status: done: PR #124, merge commit 5f9d133.
+- Goal: add `claude2` (`~/MiniCloud-claude2`, `minicloud_claude2_test`, `agent/claude2/<id>`, `reports/claude2/`), the heavy-run `flock ~/.minicloud-heavy.lock` rule, and the parallel `docs/agents/TASKS.md` append/conflict rule to `AGENTS.md` (sections 5, 7, 9); check `CLAUDE.md` (no change needed); add `AGENTS-1` row/entry and replace the stale `FLAKY-4` queued line in `docs/agents/TASKS.md`.
+- Owned files: `AGENTS.md`, `docs/agents/TASKS.md`, `reports/gemini/AGENTS-1.md`.
+
+### RR-WAKE — round_robin runs an assignment pass when a worker slot frees
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/RR-WAKE`, based on `origin/main` at `5f9d133` (contains the AGENTS-1 merge). Status: done: PR #125, merge commit a970e4c.
+- Goal: owner decision 2026-12-08 (fix the once-per-interval hand-out v1.4.0 documented): send the submit's non-blocking `assignKick` whenever a slot frees (committed result, accepted decline, cancel that ends a queued job, swept lease); keep every pass rule; no new setting; `fifo_pull` unchanged; amend ADR-0017; tests, mutants, before/after `make test-stress` and `mcbench s1`.
+- Owned files: `internal/coordinator/*.go`, `docs/adr/0017-assignment-round-robin.md` (dated amendment), `docs/agents/TASKS.md` (one row and entry), `reports/claude/RR-WAKE.md`.
+
+### RR-WAKE-audit — Audit the round_robin wake-on-freed-slot change (RR-WAKE)
+- Auditor: Gemini. Branch: `agent/gemini/RR-WAKE-audit`, based on `origin/main` at `a970e4c` (contains RR-WAKE merge). Status: done: PR #126, merge commit a3e88b1.
+- Goal: re-run RR-WAKE gates, 3x `make test-stress`, `mcbench s1`, >=6 mutants, and attacks B.1–B.8 (scope, kick sites/locks, running-cancel->sweep, pass storm/CPU/DB cost, fifo_pull, 200ms idle-poll gap, fairness, docs).
+- Owned files: `internal/coordinator/zz_audit_rrwake_test.go`, `docs/agents/TASKS.md` (one row and entry), `reports/gemini/RR-WAKE-audit.md`.
+
+### TEST-HYGIENE-1 — No leftover test processes, fewer timing-sensitive tests (test only)
+- Builder: Claude Code (`claude2`). Auditor: orchestrator choice. Branch: `agent/claude2/TEST-HYGIENE-1`, based on `origin/main` at `5f9d133`. Status: done: PR #127, merge commit d1a837a.
+- Goal: (1) processes started by `tests/internal/sectest` `StartProc` die with the test process (`Pdeathsig`, GATE-3 open question 1), with a SIGKILL proof; (2) FLAKY-6: replace the sleeps and unsynchronised fake-clock steps listed in `reports/gemini/FLAKY-5-investigate.md` section 4 (Attack3, 4, 6, 7 in `internal/worker/zz_audit_v23d2b_test.go`; `TestWorkerLeaseE2E_WorkerWhoseRenewalsStopIsDeclaredLostAndAborts`) and fix `F-FLAKY-5-audit-1`, keeping what each test proves.
+- Owned files: `tests/internal/sectest/**`, `internal/worker/zz_audit_v23d2b_test.go`, `internal/worker/resource_check_fix2_test.go` (only if needed), `tests/integration/worker_lease_e2e_test.go`, `docs/agents/TASKS.md` (this row and entry), `reports/claude2/TEST-HYGIENE-1.md`.
+- Out of scope: production code; `internal/coordinator/*.go` (owned in parallel by `claude`).
+
+### TEST-HYGIENE-1-audit — Light audit of TEST-HYGIENE-1 (test only)
+- Auditor: Claude Code (`claude`), named by the orchestrator (AGENTS.md section 7: test-only change). Branch: `agent/claude/TEST-HYGIENE-1-audit`, based on `origin/agent/claude2/TEST-HYGIENE-1` at `e269d8a`. Status: done: PR #128, merge commit 01f06ec.
+- Goal: scope, Pdeathsig design and a by-hand SIGKILL proof, old vs new for each rewritten test with one injected fault each, the late-renewal count, the stack-match caveat, `-race -count=50` per changed test, `make gate`. No 500-run batches.
+- Owned files (no test file added): `docs/agents/TASKS.md` (this row and entry), `reports/claude/TEST-HYGIENE-1-audit.md`.
+
 ## Not started, not approved
 
 - [Owner-approved 2026-12-03, next] V2-3a: migration 000009 (ADR-0023 §9, §15 slice 1).
