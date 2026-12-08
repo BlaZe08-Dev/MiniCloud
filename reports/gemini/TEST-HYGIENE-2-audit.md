@@ -160,3 +160,29 @@ Verdict: APPROVE
 ## Tests added
 
 None.
+
+## Fix round 1 check
+
+Commit reviewed: `12a0f75` (merged into `agent/gemini/TEST-HYGIENE-2-audit` at `db38d5c`; `docs/agents/TASKS.md` conflict resolved by keeping both `WORKER-REPOLL-audit` and `TEST-HYGIENE-2-audit` rows and entries).
+
+- **F-TH2-audit-1** (dot import of `"time"`): **CLOSED** (verified by mutation proof in `~/mc-mut-gemini`, **executed**).
+  - Mutant (`internal/worker/zz_mut_dot.go` with `import . "time"` and `func mutDot() { _ = After(Second) }`):
+    ```
+    === RUN   TestReviewWorker_TimersGoThroughClock
+        worker_clock_source_test.go:52: ../../internal/worker/zz_mut_dot.go:2:8: dot import of "time": worker code must import time by name
+    --- FAIL: TestReviewWorker_TimersGoThroughClock (0.00s)
+    FAIL
+    FAIL	github.com/BlaZe08-Dev/MiniCloud/tests/review	0.005s
+    FAIL
+    mut exit=1
+    ```
+  - Clean (`zz_mut_dot.go` removed): `PASS` (`ok  	github.com/BlaZe08-Dev/MiniCloud/tests/review	0.006s`).
+- **`make gate`**: **executed**:
+  ```
+  make gate exit=0
+  ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+  ok:     DB COVERAGE OK: 660 database skips, each in exactly one target
+  PASS 875 SKIP 239 FAIL 0
+  GATE PASSED (239 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+  ```
+- **Verdict**: **APPROVE** (no open findings).
