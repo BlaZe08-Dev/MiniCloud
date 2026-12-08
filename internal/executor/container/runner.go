@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -115,10 +116,24 @@ func (c Config) configErr() error {
 		return errors.New("DOCKER_HOST is not set")
 	case !filepath.IsAbs(c.ConfigDir):
 		return errors.New("docker config directory is not absolute")
+	case !emptyDir(c.ConfigDir):
+		return errors.New("docker config directory is missing, not a directory, or not empty")
 	case c.WorkerID == "":
 		return errors.New("worker ID is not set")
 	}
 	return nil
+}
+
+// emptyDir reports whether path is an existing directory with no entries, so the CLI reads no
+// config.json or credential helpers from it (Section 6.4).
+func emptyDir(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	_, err = f.Readdirnames(1)
+	return err == io.EOF
 }
 
 // cappedBuffer keeps the first limit bytes and counts the rest, so a flood never grows memory.

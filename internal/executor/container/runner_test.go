@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -440,7 +441,14 @@ func TestExecute_Declines(t *testing.T) {
 		"relative docker path": func(c *Config) { c.DockerPath = "docker" },
 		"no DOCKER_HOST":       func(c *Config) { c.DockerHost = "" },
 		"relative config dir":  func(c *Config) { c.ConfigDir = "cfg" },
-		"no worker ID":         func(c *Config) { c.WorkerID = "" },
+		"missing config dir":   func(c *Config) { c.ConfigDir = filepath.Join(c.ConfigDir, "absent") },
+		"config dir is a file": func(c *Config) { c.ConfigDir = c.DockerPath },
+		"config dir not empty": func(c *Config) {
+			if err := os.WriteFile(filepath.Join(c.ConfigDir, "config.json"), []byte("{}"), 0o600); err != nil {
+				panic(err)
+			}
+		},
+		"no worker ID": func(c *Config) { c.WorkerID = "" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFake(t, happy(t, 0, resp{}))
