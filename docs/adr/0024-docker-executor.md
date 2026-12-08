@@ -160,7 +160,7 @@ No new top-level field: `task_type`, `payload`, `requirements`, `timeout_seconds
 
 | Field | Rule |
 |---|---|
-| `image` | required; at most 255 bytes; printable ASCII; must end in `@sha256:` plus 64 lowercase hex (OD-31 option A or B); must be in the configured allowlist (OD-31 option A) |
+| `image` | required; at most 255 bytes; printable ASCII with no space or other whitespace; must not start with `-`; must end in `@sha256:` plus 64 lowercase hex (OD-31 option A or B); must be in the configured allowlist (OD-31 option A) |
 | `command` | required; 1 to 64 elements; each 1 to 4096 bytes; no NUL byte; valid UTF-8 |
 | `env` | optional; at most 32 entries; name matches `^[A-Za-z_][A-Za-z0-9_]{0,63}$`; value at most 4096 bytes, no NUL byte, valid UTF-8 |
 | `limits.cpus_milli` | optional, default 1000; 100 to 64000 |
@@ -517,7 +517,7 @@ V3-1a can merge alone (it only validates). V3-1b must not be enabled in a releas
 |---|---|
 | Daemon silently ignores an isolation flag | verify after create (Section 6.3) |
 | Payload smuggles a flag (for example `command` element `--privileged`) | `command` goes after the image name, so Docker passes it to the program; flags before the image are built only by the worker; tested in V3-1d (planned test) |
-| Image name injects a flag (starts with `-`) | digest format check rejects it |
+| Image name injects a flag (starts with `-`) | the `image` rule rejects a leading `-` and any whitespace whatever the OD-31 answer (Section 4.2); with OD-31 A the allowlist rejects it too |
 | Terminal escapes in output | stored as text; `mc` already strips escapes (SEC-048) |
 | Container name clash with a leftover | removed before create (Section 7.2 step 3) |
 | Reaper removes another system's container | label filter; tested with a positive control (Section 11.4) |
