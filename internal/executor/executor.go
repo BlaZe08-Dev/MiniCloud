@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -102,7 +103,12 @@ func (r *Registry) Execute(ctx context.Context, taskName string, payload []byte,
 		if execCtx.Err() == context.DeadlineExceeded {
 			return "", 1, domain.ErrTaskTimeout
 		}
-		return ClampText(output, MaxOutputSizeBytes), 1, err
+		code := 1
+		var exitErr *ExitError
+		if errors.As(err, &exitErr) && exitErr.Code >= 1 && exitErr.Code <= 255 {
+			code = exitErr.Code
+		}
+		return ClampText(output, MaxOutputSizeBytes), code, err
 	}
 
 	return ClampText(output, MaxOutputSizeBytes), 0, nil

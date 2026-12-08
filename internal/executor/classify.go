@@ -27,7 +27,14 @@ func Classify(err error) domain.ErrorClass {
 		return domain.ClassPermanent
 	case errors.Is(err, domain.ErrTaskTimeout), errors.Is(err, context.DeadlineExceeded):
 		return domain.ClassTransient
-	default:
-		return domain.ClassUnknown
 	}
+	// ADR-0024 Section 7.7 item 3: a task's own class, limited to the three a worker may report.
+	var exitErr *ExitError
+	if errors.As(err, &exitErr) {
+		switch exitErr.Class {
+		case domain.ClassPermanent, domain.ClassTransient, domain.ClassUnknown:
+			return exitErr.Class
+		}
+	}
+	return domain.ClassUnknown
 }
