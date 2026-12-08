@@ -24,9 +24,15 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
+| GATE-3 | V2 release gate (`v1.4.0`): burst and worker-saturation stress tests (`tests/stress/`, `make test-stress`) | Claude Code | orchestrator review | agent/claude/GATE-3 | in progress |
 | DOC-SYNC-18 | Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-18 | in progress |
 | REL-6 | Record the v1.3.0 release (docs only) | Gemini | orchestrator review | agent/gemini/REL-6 | in progress (owner-approved 2026-12-03) |
 | DOC-SYNC-17 | Record BENCH-FIX-2, V2-3g, their audits, after-fix s6 benchmark, and orchestrator decisions (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-17 | in progress |
+
+### GATE-3 — V2 release gate: burst and worker saturation
+- Builder: Claude Code. Reviewer: orchestrator review. Branch: `agent/claude/GATE-3`, based on `origin/main` at `340061b` (contains the DOC-SYNC-18 merge, PR #115). Status: in progress.
+- Goal: the two `docs/security/test-plan.md` section 2.2 rows of the `v1.4.0` gate (owner decision 2026-12-08): `TestStress_Burst` and `TestStress_WorkerSaturation` with the real coordinator and worker binaries against PostgreSQL, behind the `stress` build tag, run by `make test-stress`; three recorded runs, mutants, gates. No production code.
+- Owned files: `tests/stress/**`, `Makefile` (the `test-stress` target only), `docs/testing-postgres.md` (the `test-stress` target only), `docs/agents/TASKS.md` (one row and one entry for `GATE-3`), `reports/claude/GATE-3.md`.
 
 ### DOC-SYNC-18 — Record V2-3h-measure, V2-3h, V2-3h-audit, V2-3i, V2-3i-audit, and two owner decisions (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-18`, based on `origin/main` at `47a48d7`. Status: in progress.
