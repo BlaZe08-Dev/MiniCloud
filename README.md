@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/BlaZe08-Dev/MiniCloud/releases/tag/v1.3.0"><img src="https://img.shields.io/badge/release-v1.3.0-8DA697?style=flat-square&labelColor=171b1a" alt="Release v1.3.0"/></a>
+  <a href="https://github.com/BlaZe08-Dev/MiniCloud/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/release-v1.4.0-8DA697?style=flat-square&labelColor=171b1a" alt="Release v1.4.0"/></a>
   <img src="https://img.shields.io/badge/Go-1.27.4-71A8A0?style=flat-square&labelColor=171b1a" alt="Go 1.27.4"/>
   <img src="https://img.shields.io/badge/PostgreSQL-16-2F32FE?style=flat-square&labelColor=171b1a" alt="PostgreSQL 16"/>
   <img src="https://img.shields.io/badge/status-pre--production-EDA231?style=flat-square&labelColor=171b1a" alt="Pre-production"/>
@@ -65,8 +65,8 @@ Every change passes formatting, vet, build, docs checks, race-detector and per-a
 
 ## Status
 
-- **Release:** v1.3.0 released (tag `v1.3.0`, 2026-12-03; commit `459ff4f`): [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.3.0-notes.md](docs/release/v1.3.0-notes.md).
-- **Living status & roadmap:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/roadmap.md](docs/roadmap.md) (V1 released; V2-0/V2-0b/V2-1/V2-2 implemented; V2-3 in progress (slices a to e merged and audited, `s6` run on `cb13a81`, OD-22 no smoothing now; `V2-3g` stall fix [planned] before V2 release, `V2-4` and V2 gate remain); V2-4+ and V3–V4 planned).
+- **Release:** v1.4.0 released (tag `v1.4.0`, 2026-12-08; commit `3a8b91b`): [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.4.0-notes.md](docs/release/v1.4.0-notes.md).
+- **Living status & roadmap:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/roadmap.md](docs/roadmap.md) (V1 and V2 released in `v1.4.0` except V2-4 [Redis, separate owner decision after the release]; post-release queue, then V3–V4 planned).
 
 ## Documentation
 
