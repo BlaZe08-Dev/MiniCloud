@@ -1,0 +1,131 @@
+#!/bin/bash
+# mc-test-as-mcworker — root-owned T1 test wrapper for MiniCloud Docker tests (ADR-0024 Section 10.3).
+# Reads a Go test binary from stdin into a private temporary directory of mcworker, validates
+# test flags against a strict allowlist, runs the binary with a fixed minimal environment
+# pointing at mcworker's rootless Docker daemon, and removes the temporary directory on exit.
+
+set -euo pipefail
+umask 077
+
+readonly TARGET_USER="mcworker"
+readonly MAX_BIN_BYTES=268435456 # 256 MiB
+readonly MAX_REGEX_LEN=256
+
+# validate_args checks every argument against the strict Go test flag allowlist.
+# Allowed flags:
+#   -test.v
+#   -test.failfast
+#   -test.run=<re>        (<re> 1..256 chars of [A-Za-z0-9_|^$.()*+?/-])
+#   -test.count=<1..1000>
+#   -test.timeout=<dur>   (positive Go duration, e.g. 30s, 5m, 1h30m, 500ms, 1.5s)
+# Any other flag (including -test.coverprofile or any flag writing a path) or positional
+# argument is rejected with exit code 2.
+validate_args() {
+    local arg re count dur
+    for arg in "$@"; do
+        case "${arg}" in
+            -test.v|-test.failfast)
+                ;;
+            -test.run=*)
+                re="${arg#-test.run=}"
+                if [[ -z "${re}" ]]; then
+                    echo "error: -test.run= requires a non-empty regex" >&2
+                    return 2
+                fi
+                if (( ${#re} > MAX_REGEX_LEN )); then
+                    echo "error: -test.run regex exceeds ${MAX_REGEX_LEN} characters" >&2
+                    return 2
+                fi
+                # Reject newlines, $(, and any character outside [A-Za-z0-9_|^$.()*+?/-].
+                if [[ "${re}" == *$'\n'* ]] || [[ "${re}" == *'$('* ]] || [[ ! "${re}" =~ ^[A-Za-z0-9_|^$.()*+?/-]+$ ]]; then
+                    echo "error: -test.run regex contains disallowed characters" >&2
+                    return 2
+                fi
+                ;;
+            -test.count=*)
+                count="${arg#-test.count=}"
+                if [[ ! "${count}" =~ ^[1-9][0-9]*$ ]]; then
+                    echo "error: -test.count must be an integer between 1 and 1000" >&2
+                    return 2
+                fi
+                if (( count < 1 || count > 1000 )); then
+                    echo "error: -test.count must be between 1 and 1000" >&2
+                    return 2
+                fi
+                ;;
+            -test.timeout=*)
+                dur="${arg#-test.timeout=}"
+                if [[ "${dur}" == *$'\n'* ]] || [[ ! "${dur}" =~ ^([0-9]+(\.[0-9]+)?(ns|us|ms|s|m|h))+$ ]]; then
+                    echo "error: -test.timeout must be a positive Go duration (e.g. 30s, 5m, 1h30m)" >&2
+                    return 2
+                fi
+                ;;
+            *)
+                echo "error: disallowed argument: ${arg}" >&2
+                return 2
+                ;;
+        esac
+    done
+    return 0
+}
+
+main() {
+    # Rule 1: Refuse unless running as mcworker.
+    local current_user
+    current_user="$(id -un)"
+    if [[ "${current_user}" != "${TARGET_USER}" ]]; then
+        echo "error: must run as ${TARGET_USER} (current user: ${current_user})" >&2
+        exit 1
+    fi
+
+    # Rule 2: Validate all arguments before reading stdin or creating temp files.
+    validate_args "$@" || exit $?
+
+    # Resolve mcworker's UID and home directory from passwd, never from caller env.
+    local mc_uid mc_home
+    mc_uid="$(id -u "${TARGET_USER}")"
+    mc_home="$(getent passwd "${TARGET_USER}" | cut -d: -f6)"
+    if [[ -z "${mc_home}" || ! -d "${mc_home}" ]]; then
+        echo "error: home directory for ${TARGET_USER} not found" >&2
+        exit 1
+    fi
+
+    # Rule 3: Create a private temporary directory under mcworker's home and clean it on every exit.
+    local tmp_dir bin_path bin_size
+    tmp_dir="$(mktemp -d "${mc_home}/mc-test.XXXXXX")"
+    chmod 700 "${tmp_dir}"
+    # shellcheck disable=SC2064
+    trap "rm -rf -- '${tmp_dir}'" EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
+    # Rule 4: Read test binary from stdin with a 256 MiB cap (+1 byte sentinel to detect overflow).
+    bin_path="${tmp_dir}/testbin"
+    head -c "$((MAX_BIN_BYTES + 1))" > "${bin_path}"
+    bin_size="$(wc -c < "${bin_path}")"
+    if (( bin_size == 0 )); then
+        echo "error: empty test binary on stdin" >&2
+        exit 2
+    fi
+    if (( bin_size > MAX_BIN_BYTES )); then
+        echo "error: test binary exceeds ${MAX_BIN_BYTES} bytes (256 MiB) limit" >&2
+        exit 2
+    fi
+    chmod 700 "${bin_path}"
+
+    # Rule 5: Run inside tmp_dir with env -i and a fixed environment only; pass exit code through.
+    cd "${tmp_dir}"
+    local rc=0
+    env -i \
+        PATH="/usr/bin:/bin" \
+        HOME="${mc_home}" \
+        XDG_RUNTIME_DIR="/run/user/${mc_uid}" \
+        DOCKER_HOST="unix:///run/user/${mc_uid}/docker.sock" \
+        "${bin_path}" "$@" || rc=$?
+    exit "${rc}"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi
