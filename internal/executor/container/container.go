@@ -9,7 +9,6 @@ package container
 import (
 	"context"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -140,7 +139,7 @@ func (t *Task) Validate(payload []byte) error {
 
 // Execute is not implemented in V3-1a (no Docker calls or container execution).
 func (t *Task) Execute(ctx context.Context, payload []byte) (string, error) {
-	return "", errors.New("container execution is not implemented")
+	return "", fmt.Errorf("%w: container execution is not implemented before V3-1b", domain.ErrUnknownTaskType)
 }
 
 // DecodeAndValidate strictly decodes payload as a single JSON object using encoding/json/v2

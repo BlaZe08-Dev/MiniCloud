@@ -29,6 +29,17 @@ func TestTaskName(t *testing.T) {
 	}
 }
 
+func TestExecuteStub_ReturnsPermanentError(t *testing.T) {
+	task := &container.Task{Config: testConfig()}
+	_, err := task.Execute(context.Background(), []byte(`{}`))
+	if !errors.Is(err, domain.ErrUnknownTaskType) {
+		t.Fatalf("Execute() err = %v, want wrapping domain.ErrUnknownTaskType", err)
+	}
+	if got := executor.Classify(err); got != domain.ClassPermanent {
+		t.Fatalf("executor.Classify(err) = %q, want %q", got, domain.ClassPermanent)
+	}
+}
+
 func TestDecodeAndValidate_ValidPayloads(t *testing.T) {
 	cases := []struct {
 		name    string
