@@ -13,14 +13,16 @@ export PATH LC_ALL
 readonly TARGET_USER="mcworker"
 readonly MAX_BIN_BYTES=268435456 # 256 MiB
 readonly MAX_REGEX_LEN=256
+readonly DEFAULT_TIMEOUT="15m"
+readonly MAX_TIMEOUT_NS=3600000000000 # 60m in nanoseconds
 
 # validate_args checks every argument against the strict Go test flag allowlist.
 # Allowed flags:
-#   -test.v
+#   -test.v               (exact; -test.v=<anything> is rejected)
 #   -test.failfast
 #   -test.run=<re>        (<re> 1..256 chars of [A-Za-z0-9_|^$.()*+?/-])
 #   -test.count=<1..1000>
-#   -test.timeout=<dur>   (positive Go duration, e.g. 30s, 5m, 1h30m, 500ms, 1.5s)
+#   -test.timeout=<dur>   (positive Go duration > 0 and <= 60m, e.g. 30s, 5m, 1h)
 # Any other flag (including -test.coverprofile or any flag writing a path) or positional
 # argument is rejected with exit code 2.
 validate_args() {
@@ -39,8 +41,8 @@ validate_args() {
                     echo "error: -test.run regex exceeds ${MAX_REGEX_LEN} characters" >&2
                     return 2
                 fi
-                # Reject newlines, $(, and any character outside [A-Za-z0-9_|^$.()*+?/-].
-                if [[ "${re}" == *$'\n'* ]] || [[ "${re}" == *'$('* ]] || [[ ! "${re}" =~ ^[A-Za-z0-9_|^$.()*+?/-]+$ ]]; then
+                # Reject $( and any character outside [A-Za-z0-9_|^$.()*+?/-] (LC_ALL=C).
+                if [[ "${re}" == *'$('* ]] || [[ ! "${re}" =~ ^[A-Za-z0-9_|^$.()*+?/-]+$ ]]; then
                     echo "error: -test.run regex contains disallowed characters" >&2
                     return 2
                 fi
@@ -58,8 +60,88 @@ validate_args() {
                 ;;
             -test.timeout=*)
                 dur="${arg#-test.timeout=}"
-                if [[ "${dur}" == *$'\n'* ]] || [[ ! "${dur}" =~ ^([0-9]+(\.[0-9]+)?(ns|us|ms|s|m|h))+$ ]]; then
-                    echo "error: -test.timeout must be a positive Go duration (e.g. 30s, 5m, 1h30m)" >&2
+                if [[ ! "${dur}" =~ ^([0-9]+(\.[0-9]+)?(ns|us|ms|s|m|h))+$ ]]; then
+                    echo "error: -test.timeout must be a positive Go duration (e.g. 30s, 5m, 1h)" >&2
+                    return 2
+                fi
+                local rest="${dur}" total_ns=0
+                local int_part frac_part unit frac9 comp_ns int_val
+                while [[ -n "${rest}" ]]; do
+                    if [[ ! "${rest}" =~ ^([0-9]+)(\.([0-9]+))?(ns|us|ms|s|m|h)(.*)$ ]]; then
+                        echo "error: -test.timeout must be a positive Go duration (e.g. 30s, 5m, 1h)" >&2
+                        return 2
+                    fi
+                    int_part="${BASH_REMATCH[1]}"
+                    frac_part="${BASH_REMATCH[3]}"
+                    unit="${BASH_REMATCH[4]}"
+                    rest="${BASH_REMATCH[5]}"
+
+                    int_part="${int_part#"${int_part%%[!0]*}"}"
+                    if [[ -z "${int_part}" ]]; then
+                        int_val=0
+                    elif (( ${#int_part} > 13 )); then
+                        echo "error: -test.timeout must not exceed 60m" >&2
+                        return 2
+                    else
+                        int_val=$(( 10#${int_part} ))
+                    fi
+
+                    frac9="${frac_part}000000000"
+                    frac9="${frac9:0:9}"
+
+                    case "${unit}" in
+                        ns)
+                            if (( int_val > MAX_TIMEOUT_NS )); then
+                                echo "error: -test.timeout must not exceed 60m" >&2
+                                return 2
+                            fi
+                            comp_ns=$(( int_val ))
+                            ;;
+                        us)
+                            if (( int_val > 3600000000 )); then
+                                echo "error: -test.timeout must not exceed 60m" >&2
+                                return 2
+                            fi
+                            comp_ns=$(( int_val * 1000 + 10#${frac9:0:3} ))
+                            ;;
+                        ms)
+                            if (( int_val > 3600000 )); then
+                                echo "error: -test.timeout must not exceed 60m" >&2
+                                return 2
+                            fi
+                            comp_ns=$(( int_val * 1000000 + 10#${frac9:0:6} ))
+                            ;;
+                        s)
+                            if (( int_val > 3600 )); then
+                                echo "error: -test.timeout must not exceed 60m" >&2
+                                return 2
+                            fi
+                            comp_ns=$(( int_val * 1000000000 + 10#${frac9} ))
+                            ;;
+                        m)
+                            if (( int_val > 60 )); then
+                                echo "error: -test.timeout must not exceed 60m" >&2
+                                return 2
+                            fi
+                            comp_ns=$(( int_val * 60000000000 + 10#${frac9} * 60 ))
+                            ;;
+                        h)
+                            if (( int_val > 1 )); then
+                                echo "error: -test.timeout must not exceed 60m" >&2
+                                return 2
+                            fi
+                            comp_ns=$(( int_val * 3600000000000 + 10#${frac9} * 3600 ))
+                            ;;
+                    esac
+
+                    if (( comp_ns > MAX_TIMEOUT_NS - total_ns )); then
+                        echo "error: -test.timeout must not exceed 60m" >&2
+                        return 2
+                    fi
+                    total_ns=$(( total_ns + comp_ns ))
+                done
+                if (( total_ns <= 0 )); then
+                    echo "error: -test.timeout must be greater than 0" >&2
                     return 2
                 fi
                 ;;
@@ -83,6 +165,20 @@ main() {
 
     # Rule 2: Validate all arguments before reading stdin or creating temp files.
     validate_args "$@" || exit $?
+
+    # Append default -test.timeout=15m if no -test.timeout= was provided (compiled Go test
+    # binaries have timeout disabled by default).
+    local has_timeout=0 arg
+    for arg in "$@"; do
+        if [[ "${arg}" == -test.timeout=* ]]; then
+            has_timeout=1
+            break
+        fi
+    done
+    local run_args=("$@")
+    if (( has_timeout == 0 )); then
+        run_args+=("-test.timeout=${DEFAULT_TIMEOUT}")
+    fi
 
     # Resolve mcworker's UID and home directory from passwd, never from caller env.
     local mc_uid mc_home
@@ -125,7 +221,7 @@ main() {
         HOME="${mc_home}" \
         XDG_RUNTIME_DIR="/run/user/${mc_uid}" \
         DOCKER_HOST="unix:///run/user/${mc_uid}/docker.sock" \
-        "${bin_path}" "$@" || rc=$?
+        "${bin_path}" "${run_args[@]}" || rc=$?
     exit "${rc}"
 }
 
