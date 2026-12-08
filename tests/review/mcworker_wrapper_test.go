@@ -54,6 +54,7 @@ func TestMcworkerWrapper_ValidateArgs(t *testing.T) {
 		name     string
 		args     []string
 		wantCode int
+		wantErr  string
 	}{
 		{name: "no_args", args: nil, wantCode: 0},
 		{name: "test_v", args: []string{"-test.v"}, wantCode: 0},
@@ -74,40 +75,43 @@ func TestMcworkerWrapper_ValidateArgs(t *testing.T) {
 			wantCode: 0,
 		},
 
-		// Rejected cases (exit 2).
-		{name: "reject_test_v_test2json", args: []string{"-test.v=test2json"}, wantCode: 2},
-		{name: "reject_test_v_true", args: []string{"-test.v=true"}, wantCode: 2},
-		{name: "reject_coverprofile", args: []string{"-test.coverprofile=x"}, wantCode: 2},
-		{name: "reject_semicolon_rm", args: []string{";rm"}, wantCode: 2},
-		{name: "reject_subshell", args: []string{"$(id)"}, wantCode: 2},
-		{name: "reject_backticks", args: []string{"`id`"}, wantCode: 2},
-		{name: "reject_run_semicolon", args: []string{"-test.run=a;rm"}, wantCode: 2},
-		{name: "reject_run_subshell", args: []string{"-test.run=$(id)"}, wantCode: 2},
-		{name: "reject_run_backticks", args: []string{"-test.run=`id`"}, wantCode: 2},
-		{name: "reject_run_space", args: []string{"-test.run=a b"}, wantCode: 2},
-		{name: "reject_run_newline", args: []string{"-test.run=a\nb"}, wantCode: 2},
-		{name: "reject_run_empty", args: []string{"-test.run="}, wantCode: 2},
-		{name: "reject_run_257_chars", args: []string{"-test.run=" + tooLong}, wantCode: 2},
-		{name: "reject_count_0", args: []string{"-test.count=0"}, wantCode: 2},
-		{name: "reject_count_1001", args: []string{"-test.count=1001"}, wantCode: 2},
-		{name: "reject_count_leading_zero", args: []string{"-test.count=01"}, wantCode: 2},
-		{name: "reject_count_negative", args: []string{"-test.count=-1"}, wantCode: 2},
-		{name: "reject_count_alpha", args: []string{"-test.count=abc"}, wantCode: 2},
-		{name: "reject_timeout_negative", args: []string{"-test.timeout=-5s"}, wantCode: 2},
-		{name: "reject_timeout_alpha", args: []string{"-test.timeout=abc"}, wantCode: 2},
-		{name: "reject_timeout_empty", args: []string{"-test.timeout="}, wantCode: 2},
-		{name: "reject_timeout_zero_s", args: []string{"-test.timeout=0s"}, wantCode: 2},
-		{name: "reject_timeout_zero_ns", args: []string{"-test.timeout=0.0ns"}, wantCode: 2},
-		{name: "reject_timeout_sub_ns", args: []string{"-test.timeout=0.0000000001ns"}, wantCode: 2},
-		{name: "reject_timeout_zero_compound", args: []string{"-test.timeout=0m0s"}, wantCode: 2},
-		{name: "reject_timeout_60m1s", args: []string{"-test.timeout=60m1s"}, wantCode: 2},
-		{name: "reject_timeout_61m", args: []string{"-test.timeout=61m"}, wantCode: 2},
-		{name: "reject_timeout_2h", args: []string{"-test.timeout=2h"}, wantCode: 2},
-		{name: "reject_timeout_huge", args: []string{"-test.timeout=99999999999h"}, wantCode: 2},
-		{name: "reject_unknown_flag", args: []string{"-test.bench=."}, wantCode: 2},
-		{name: "reject_short_v", args: []string{"-v"}, wantCode: 2},
-		{name: "reject_double_dash", args: []string{"--"}, wantCode: 2},
-		{name: "reject_positional", args: []string{"/bin/sh"}, wantCode: 2},
+		// Rejected cases (exit 2) — every case asserts its specific error message.
+		{name: "reject_test_v_test2json", args: []string{"-test.v=test2json"}, wantCode: 2, wantErr: "error: disallowed argument: -test.v=test2json"},
+		{name: "reject_test_v_true", args: []string{"-test.v=true"}, wantCode: 2, wantErr: "error: disallowed argument: -test.v=true"},
+		{name: "reject_coverprofile", args: []string{"-test.coverprofile=x"}, wantCode: 2, wantErr: "error: disallowed argument: -test.coverprofile=x"},
+		{name: "reject_semicolon_rm", args: []string{";rm"}, wantCode: 2, wantErr: "error: disallowed argument: ;rm"},
+		{name: "reject_subshell", args: []string{"$(id)"}, wantCode: 2, wantErr: "error: disallowed argument: $(id)"},
+		{name: "reject_backticks", args: []string{"`id`"}, wantCode: 2, wantErr: "error: disallowed argument: `id`"},
+		{name: "reject_run_semicolon", args: []string{"-test.run=a;rm"}, wantCode: 2, wantErr: "error: -test.run regex contains disallowed characters"},
+		{name: "reject_run_subshell", args: []string{"-test.run=$(id)"}, wantCode: 2, wantErr: "error: -test.run regex contains disallowed characters"},
+		{name: "reject_run_backticks", args: []string{"-test.run=`id`"}, wantCode: 2, wantErr: "error: -test.run regex contains disallowed characters"},
+		{name: "reject_run_space", args: []string{"-test.run=a b"}, wantCode: 2, wantErr: "error: -test.run regex contains disallowed characters"},
+		{name: "reject_run_newline", args: []string{"-test.run=a\nb"}, wantCode: 2, wantErr: "error: -test.run regex contains disallowed characters"},
+		{name: "reject_run_backslash", args: []string{`-test.run=a\b`}, wantCode: 2, wantErr: "error: -test.run regex contains disallowed characters"},
+		{name: "reject_run_bracket", args: []string{"-test.run=a[b]"}, wantCode: 2, wantErr: "error: -test.run regex contains disallowed characters"},
+		{name: "reject_run_brace", args: []string{"-test.run=a{2}"}, wantCode: 2, wantErr: "error: -test.run regex contains disallowed characters"},
+		{name: "reject_run_empty", args: []string{"-test.run="}, wantCode: 2, wantErr: "error: -test.run= requires a non-empty regex"},
+		{name: "reject_run_257_chars", args: []string{"-test.run=" + tooLong}, wantCode: 2, wantErr: "error: -test.run regex exceeds 256 characters"},
+		{name: "reject_count_0", args: []string{"-test.count=0"}, wantCode: 2, wantErr: "error: -test.count must be an integer between 1 and 1000"},
+		{name: "reject_count_1001", args: []string{"-test.count=1001"}, wantCode: 2, wantErr: "error: -test.count must be between 1 and 1000"},
+		{name: "reject_count_leading_zero", args: []string{"-test.count=01"}, wantCode: 2, wantErr: "error: -test.count must be an integer between 1 and 1000"},
+		{name: "reject_count_negative", args: []string{"-test.count=-1"}, wantCode: 2, wantErr: "error: -test.count must be an integer between 1 and 1000"},
+		{name: "reject_count_alpha", args: []string{"-test.count=abc"}, wantCode: 2, wantErr: "error: -test.count must be an integer between 1 and 1000"},
+		{name: "reject_timeout_negative", args: []string{"-test.timeout=-5s"}, wantCode: 2, wantErr: "error: -test.timeout must be a positive Go duration"},
+		{name: "reject_timeout_alpha", args: []string{"-test.timeout=abc"}, wantCode: 2, wantErr: "error: -test.timeout must be a positive Go duration"},
+		{name: "reject_timeout_empty", args: []string{"-test.timeout="}, wantCode: 2, wantErr: "error: -test.timeout must be a positive Go duration"},
+		{name: "reject_timeout_zero_s", args: []string{"-test.timeout=0s"}, wantCode: 2, wantErr: "error: -test.timeout must be greater than 0"},
+		{name: "reject_timeout_zero_ns", args: []string{"-test.timeout=0.0ns"}, wantCode: 2, wantErr: "error: -test.timeout must be greater than 0"},
+		{name: "reject_timeout_sub_ns", args: []string{"-test.timeout=0.0000000001ns"}, wantCode: 2, wantErr: "error: -test.timeout must be greater than 0"},
+		{name: "reject_timeout_zero_compound", args: []string{"-test.timeout=0m0s"}, wantCode: 2, wantErr: "error: -test.timeout must be greater than 0"},
+		{name: "reject_timeout_60m1s", args: []string{"-test.timeout=60m1s"}, wantCode: 2, wantErr: "error: -test.timeout must not exceed 60m"},
+		{name: "reject_timeout_61m", args: []string{"-test.timeout=61m"}, wantCode: 2, wantErr: "error: -test.timeout must not exceed 60m"},
+		{name: "reject_timeout_2h", args: []string{"-test.timeout=2h"}, wantCode: 2, wantErr: "error: -test.timeout must not exceed 60m"},
+		{name: "reject_timeout_huge", args: []string{"-test.timeout=99999999999h"}, wantCode: 2, wantErr: "error: -test.timeout must not exceed 60m"},
+		{name: "reject_unknown_flag", args: []string{"-test.bench=."}, wantCode: 2, wantErr: "error: disallowed argument: -test.bench=."},
+		{name: "reject_short_v", args: []string{"-v"}, wantCode: 2, wantErr: "error: disallowed argument: -v"},
+		{name: "reject_double_dash", args: []string{"--"}, wantCode: 2, wantErr: "error: disallowed argument: --"},
+		{name: "reject_positional", args: []string{"/bin/sh"}, wantCode: 2, wantErr: "error: disallowed argument: /bin/sh"},
 	}
 
 	for _, tc := range tests {
@@ -116,7 +120,21 @@ func TestMcworkerWrapper_ValidateArgs(t *testing.T) {
 			if code != tc.wantCode {
 				t.Errorf("validate_args(%v) = exit %d, want %d; output: %s", tc.args, code, tc.wantCode, out)
 			}
+			if tc.wantErr != "" {
+				if !strings.Contains(out, tc.wantErr) {
+					t.Errorf("validate_args(%v) output = %q, want substring %q", tc.args, out, tc.wantErr)
+				}
+			} else if out != "" {
+				t.Errorf("validate_args(%v) unexpected output: %q", tc.args, out)
+			}
 		})
+	}
+}
+
+func TestMcworkerWrapper_BashSyntax(t *testing.T) {
+	cmd := exec.Command("bash", "-n", wrapperScriptPath(t))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("bash -n failed: %v\n%s", err, out)
 	}
 }
 
