@@ -11,6 +11,9 @@
 - **OD-33 A**: `--network none` only in V3.
 - **OD-34 A**: an out-of-memory kill is PERMANENT.
 - **OD-35 A**: PERMANENT only for docker-init exec failures; every other exit 126 or 127 is an ordinary failure (UNKNOWN).
+- **OD-36 A**: a NOPASSWD `sudoers` rule for the T1 test wrapper (Section 10.3 item 7); agents may run `make test-docker` without the owner's password.
+
+**Orchestrator confirmation (2026-12-09):** V3-1 has no worker setting for container jobs either; tests configure the worker in code (Go values set by the test). Section 4.4.
 
 Design only. This task ships no code, no migration and no setting. It changes no other ADR: every amendment to an accepted ADR or to `AGENTS.md` is **proposed here** (Section 13) and applied by the slice that implements it.
 
@@ -197,7 +200,7 @@ The two rules that join `limits` and `requirements` cannot run in the task's `Va
 
 [Proposed] No new capability field. The worker adds `container` to its registered task list (E3) only after the self-check of Section 8.1 passes, so placement never sends a container job to a worker without working isolation. [Decided: E3 for the mechanism]
 
-**Before V3-2 (OD-30 C).** [Decided: owner OD-30; consequences Proposed] The coordinator does not register `container` before V3-2, in any configuration: there is no coordinator setting for it, and every coordinator answers `task_type: container` with the existing 400 unknown task type. No worker setting before V3-2 enables the `container` task either: `cmd/worker` never builds it, so a production worker never advertises it. V3-1 code reaches the `container` task, the self-check and the stop path only from tests built with the `docker` tag (Section 11.1). V3-1a adds a guard test that the coordinator rejects `container` with every documented setting (planned test).
+**Before V3-2 (OD-30 C).** [Decided: owner OD-30; consequences Proposed] The coordinator does not register `container` before V3-2, in any configuration: there is no coordinator setting for it, and every coordinator answers `task_type: container` with the existing 400 unknown task type. No worker setting before V3-2 enables the `container` task either (confirmed by the orchestrator, 2026-12-09; tests configure the worker in code): `cmd/worker` never builds it, so a production worker never advertises it. V3-1 code reaches the `container` task, the self-check and the stop path only from tests built with the `docker` tag (Section 11.1). V3-1a adds a guard test that the coordinator rejects `container` with every documented setting (planned test).
 
 | Combination | Result |
 |---|---|
@@ -480,7 +483,7 @@ Proposed: the CLI, absolute path, explicit environment (Section 6.4), no shell. 
    | T2 | Grant the owner's account access to the socket with a POSIX ACL on `/run/user/<uid>` and `docker.sock`; tests run as the owner with `DOCKER_HOST` set | no sudo; simplest test command | `/run/user/<uid>` is recreated at every boot and the socket at every daemon restart, so the ACL needs a systemd unit to reapply it; the test process runs as the owner, not as `mcworker`, so it does not test the production identity; the owner's environment is inherited by the tests |
    | T3 | Keep a checkout inside the `mcworker` account and run `make test-docker` there (`sudo -iu mcworker`, or a login as `mcworker`) | tests run exactly as production | needs a broad `sudo -u mcworker` rule or a second login; a second checkout, Go toolchain and module cache for `mcworker` to keep in sync with each agent's branch; agents cannot drive it from their worktrees |
 
-   **Pick: T1.** It is the only option where the test process has the production identity while the agents keep working from their own worktrees, and its `sudo` rule is one fixed path with no arguments the caller controls beyond a validated test filter. T2 tests the wrong identity and needs a reapply unit; T3 duplicates the toolchain and checkout. Whether the rule is NOPASSWD (agents can run the tests) or asks for the owner's password (only the owner can) is OD-36.
+   **Pick: T1.** It is the only option where the test process has the production identity while the agents keep working from their own worktrees, and its `sudo` rule is one fixed path with no arguments the caller controls beyond a validated test filter. T2 tests the wrong identity and needs a reapply unit; T3 duplicates the toolchain and checkout. **[Decided: owner OD-36]** The rule is NOPASSWD (OD-36 A): agents can run the tests without the owner's password.
 8. **The owner's own `docker` group membership.** Nothing in V3-1 needs the owner's account in group `docker`: container work goes through `mcworker`. The rootful daemon still runs `minicloud-postgres` and `make db-up` uses it, so leaving that group is outside this ADR and is not required by it.
 
 ## 11. Testing plan (the V3-1 gate evidence)
@@ -538,7 +541,7 @@ The rows "Container Escape Probing", "Resource Limit Constraints" and "Filesyste
 | Slice | Content | Builder (proposed) |
 |---|---|---|
 | V3-1a | `container` payload schema and `Validate`; the joined-limits check (Section 4.2) as one function; `memory_mb` required for `container`; unit tests for every rejection; guard test that every coordinator configuration still rejects `container` with 400 unknown task type (OD-30 C); no coordinator setting, no execution | Gemini |
-| V3-1r | Owner runbook for the `mcworker` rootless daemon (Section 10.3): account, subordinate IDs, `dockerd-rootless-setuptool.sh`, lingering, cgroup delegation check, AppArmor sysctl note, test image pulled into that daemon, the T1 wrapper script and its `sudoers` rule (per OD-36). Gemini writes it; the owner runs the `sudo` steps and pastes the real output, which turns the Section 10.3 **[Unmeasured]** facts into measured ones. **Must be done before any V3-1 Docker code is tested** (V3-1b onward) | Gemini writes, owner runs |
+| V3-1r | Owner runbook for the `mcworker` rootless daemon (Section 10.3): account, subordinate IDs, `dockerd-rootless-setuptool.sh`, lingering, cgroup delegation check, AppArmor sysctl note, test image pulled into that daemon, the T1 wrapper script and its NOPASSWD `sudoers` rule (OD-36 A). Gemini writes it; the owner runs the `sudo` steps and pastes the real output, which turns the Section 10.3 **[Unmeasured]** facts into measured ones. **Must be done before any V3-1 Docker code is tested** (V3-1b onward) | Gemini writes, owner runs |
 | V3-1b | Docker CLI runner: create, verify, start, output caps, exit mapping; the Section 7.7 changes to `internal/executor` and `ExecuteAndReport`; worker-side configuration as Go values set by tests (docker path, `DOCKER_HOST`, allowlist, worker ID check), no environment setting; self-check (with the `rootless` check) and the `container` advertisement function; decline reason `container_unavailable`; repeats the Section 1.3 probes under the `mcworker` daemon | Claude Code |
 | V3-1c | Stop path for timeout, cancel, lease loss and shutdown; cleanup on every path; startup and deadline reapers | Claude Code |
 | V3-1d | `docker` build tag, `make test-docker` through the T1 wrapper, escape, limit and lifecycle tests at worker level with the test-only coordinator path (Section 11), mutation proofs; overhead measurement (Section 4.3) | Claude Code builds, Gemini audits and adds attacks |
@@ -571,11 +574,11 @@ V3-1a can merge alone (it only validates). Nothing in V3-1 can be enabled in pro
 | Docker events or time skew | the deadline reaper reads Docker's `StartedAt` (or `Created` before start, Section 7.6) and the host clock, same machine |
 | Worker account compromised | OD-32 B: the attacker gets the rights of `mcworker` and its rootless daemon, not root |
 | Worker pointed at the rootful daemon (wrong `DOCKER_HOST`) | the self-check requires `rootless` (Section 8.1 item 5): `container` is not advertised |
-| Test wrapper abused to run code as `mcworker` | inherent in T1 (Section 10.3 item 7): it gives the owner's account `mcworker` rights only, never root; OD-36 decides whether agents can use it without the owner's password |
+| Test wrapper abused to run code as `mcworker` | inherent in T1 (Section 10.3 item 7): it gives the owner's account `mcworker` rights only, never root; OD-36 A: agents can use it without the owner's password |
 
 ## 15. Owner questions
 
-OD-30 to OD-35 were answered by the owner on 2026-12-09 (Status section). The options and recommendations below are kept as the record of what was weighed. OD-36 is open.
+OD-30 to OD-36 were answered by the owner on 2026-12-09 (Status section). The options and recommendations below are kept as the record of what was weighed.
 
 ### OD-30: Who may run container jobs (trust scope)
 
@@ -641,7 +644,9 @@ Recommendation: **A**.
 
 ### OD-36: May agents run `make test-docker` without the owner's password
 
-Open. Context: Section 10.3 item 7, pick T1. The `sudoers` rule lets the owner's account run the root-owned test wrapper as `mcworker`. Agents run as the owner's account.
+**Answered (owner, 2026-12-09): A.** NOPASSWD `sudoers` rule for the T1 wrapper (Section 10.3 item 7, Section 12 V3-1r, Section 14).
+
+Context: Section 10.3 item 7, pick T1. The `sudoers` rule lets the owner's account run the root-owned test wrapper as `mcworker`. Agents run as the owner's account.
 
 - **A. NOPASSWD.** Any process of the owner's account, agents included, can run test binaries as `mcworker` without a prompt. Consequence: the V3-1b to V3-1d builders and the auditor can run `make test-docker` and mutation proofs themselves, as they run `make test-db` today; a compromised agent session gets `mcworker` rights (that account's rootless daemon and files, not root and not the owner's files beyond what the owner's account already has).
 - **B. Password required.** Only the owner, at a terminal, can run the tests. Consequence: `mcworker` stays out of reach of unattended processes; every Docker test run, including each mutation proof, waits for the owner, and agents must report Docker tests as **designed, not executed** until the owner runs them.

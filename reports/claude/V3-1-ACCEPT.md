@@ -67,3 +67,30 @@ Security review:
 - Assumptions challenged: (1) Can a wrong `DOCKER_HOST` silently put containers on the rootful, root-equivalent daemon? It could before; now the self-check requires `rootless` with no override (Section 8.1 item 5, Section 14 row). (2) Does any option for running tests make the owner's account root-equivalent? No: T1, T2 and T3 each give it `mcworker` rights only (Section 10.3 item 7). (3) Could the test path enable container jobs in production? It compiles only under the `docker` tag, uses no database and is reachable from no binary (Section 11.1). (4) Could the canary rely on AppArmor, which may be missing under rootless? It no longer does (Section 8.1 item 7).
 - Not tested: everything; this is a design change (designed, not executed).
 - Findings: none new. The T1 sudoers rule is a new trust boundary (owner's account to `mcworker`), recorded as OD-36 and as a Section 14 row (inferred).
+
+## Fix round 1
+
+Date: 2026-12-09. One commit on `agent/claude/V3-1-ACCEPT` (ADR and this report).
+
+What changed in `docs/adr/0024-docker-executor.md`:
+- Status: owner answer **OD-36 A** (2026-12-09): a NOPASSWD `sudoers` rule for the T1 test wrapper; agents may run `make test-docker` without the owner's password. Also the **orchestrator confirmation** (2026-12-09) that V3-1 has no worker setting for container jobs; tests configure the worker in code. This settles open question 2 of the handoff (the stricter reading stands).
+- Section 4.4: the "no worker setting before V3-2" sentence cites the orchestrator confirmation.
+- Section 10.3 item 7: the "Pick: T1" paragraph records `[Decided: owner OD-36]`, rule is NOPASSWD.
+- Section 12 (V3-1r row) and Section 14 (test wrapper row): refer to OD-36 A instead of the open question.
+- Section 15: intro says OD-30 to OD-36 were answered; OD-36 carries "Answered (owner, 2026-12-09): A."; its options stay as the record.
+
+Not changed: `docs/agents/TASKS.md` (not in this round's brief).
+
+Commands run + real output:
+```
+$ make test-docs
+go test ./tests/docs
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.697s
+```
+`make gate` (exit 0), tail:
+```
+ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+ok:     DB COVERAGE OK: 660 database skips, each in exactly one target
+PASS 875 SKIP 239 FAIL 0
+GATE PASSED (239 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+```
