@@ -7,12 +7,10 @@
 package container
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -145,18 +143,13 @@ func (t *Task) Execute(ctx context.Context, payload []byte) (string, error) {
 	return "", errors.New("container execution is not implemented")
 }
 
-// DecodeAndValidate strictly decodes payload as a single JSON object (rejecting unknown fields
-// and trailing data) and validates every field according to ADR-0024 Section 4.2.
+// DecodeAndValidate strictly decodes payload as a single JSON object using encoding/json/v2
+// (case-sensitive member names, rejecting unknown fields, duplicate names, invalid UTF-8, and
+// trailing data) and validates every field according to ADR-0024 Section 4.2.
 func DecodeAndValidate(payload []byte, cfg Config) (Payload, error) {
 	var p Payload
-	dec := json.NewDecoder(bytes.NewReader(payload))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&p); err != nil {
+	if err := jsonv2.Unmarshal(payload, &p, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return Payload{}, fmt.Errorf("invalid container payload: %w", err)
-	}
-	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
-		return Payload{}, fmt.Errorf("invalid container payload: trailing data after JSON object")
 	}
 
 	if err := ValidatePayload(p, cfg); err != nil {
