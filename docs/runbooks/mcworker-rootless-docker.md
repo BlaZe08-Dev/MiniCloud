@@ -396,14 +396,30 @@ Only run this if you want to remove the `mcworker` setup completely. Rootful Doc
 sudo rm -f /etc/sudoers.d/minicloud-mcworker
 sudo rm -f /usr/local/libexec/minicloud/mc-test-as-mcworker
 sudo rmdir /usr/local/libexec/minicloud 2>/dev/null || true
+sudo rmdir /usr/local/libexec 2>/dev/null || true
 
-# Uninstall rootless Docker as mcworker (stop user service first if running):
+# Uninstall rootless Docker as mcworker (use sudo -u, not sudo -iu, so sh -c survives quoting):
 MC_UID=$(id -u mcworker)
-sudo -iu mcworker env XDG_RUNTIME_DIR="/run/user/${MC_UID}" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${MC_UID}/bus" bash -c '
-  systemctl --user disable --now docker || true
-  dockerd-rootless-setuptool.sh uninstall || true
-'
+sudo -u mcworker env XDG_RUNTIME_DIR="/run/user/${MC_UID}" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${MC_UID}/bus" \
+  sh -c 'systemctl --user disable --now docker || true; dockerd-rootless-setuptool.sh uninstall || true'
 
+# Stop lingering and terminate mcworker's user manager/processes before userdel:
 sudo loginctl disable-linger mcworker || true
+sudo loginctl terminate-user mcworker || true
+pgrep -u mcworker || true   # expect nothing before userdel
 sudo userdel -r mcworker
+
+# If Step 5 added the Delegate= drop-in, remove it and reload systemd:
+if [ -f /etc/systemd/system/user@.service.d/delegate.conf ]; then
+  sudo rm -f /etc/systemd/system/user@.service.d/delegate.conf
+  sudo rmdir /etc/systemd/system/user@.service.d 2>/dev/null || true
+  sudo systemctl daemon-reload
+fi
+
+# Verify teardown:
+id mcworker 2>&1 || true
+grep '^mcworker:' /etc/subuid /etc/subgid || true
+sudo ls -la /etc/sudoers.d
 ```
+
+*(Optional: if you no longer need `uidmap`, remove it with `sudo apt-get remove -y uidmap`.)*
