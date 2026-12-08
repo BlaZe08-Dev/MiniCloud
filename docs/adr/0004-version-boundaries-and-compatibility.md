@@ -42,6 +42,9 @@ We partition project development into three distinct major platform releases bui
    - Database migrations (starting in Phase 3) must be strictly **forward-only**.
    - Destructive migrations (dropping columns or tables without multi-phase deprecation) are forbidden.
    - Schema migrations must be idempotent and non-blocking.
+   - *Amendment 2026-12-08 (clarification, Decided: orchestrator; accepted by the owner's merge of REL-7):* what "idempotent and non-blocking" has meant in practice since `000001`.
+     - **Idempotent:** a migration is applied once. The migrator records each applied version in the `schema_migrations` table inside the same transaction (`internal/storage/postgres/migrator.go`), so running `migrate` again applies nothing (`Database is already up to date. 0 migrations applied.`). A migration file is not required to be safe to execute twice by hand.
+     - **Non-blocking:** a migration does not rewrite a table or hold a lock for long, but an index build may briefly hold a lock that makes writes to the table wait. The migrator runs all pending migrations in one transaction, so `CREATE INDEX CONCURRENTLY` is not possible and indexes are built with a plain `CREATE INDEX` (a `SHARE` lock: reads continue, writes wait until the transaction commits). Indexes were built this way in `000001`, `000004`, `000005`, `000007`, `000009`, `000010` and `000011` (and `000002` rebuilt `idx_attempts_active_per_job` on `attempts` the same way). From now on, a migration that builds an index on an existing table must say so in its header comment and in the release notes, as `000010` and `000011` do (the earlier files predate this rule and are not edited).
 3. **Architectural Invariant Enforcement:**
    - Architectural boundaries are codified as automated Go tests (`tests/architecture/`).
    - Domain logic must remain permanently decoupled from transport, storage, HTTP, and executor packages.
