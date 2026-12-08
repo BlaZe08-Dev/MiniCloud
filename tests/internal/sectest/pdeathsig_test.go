@@ -105,15 +105,6 @@ func procStart(pid int) (string, bool) {
 func pdeathsigHelper(t *testing.T) {
 	bin := os.Getenv("MINICLOUD_SECTEST_BIN")
 	addr := FreePort(t)
-	procs := make(chan *Proc, 2)
-	go func() {
-		runtime.LockOSThread() // exits locked: the runtime terminates this thread
-		c := StartProc(t, "coordinator", filepath.Join(bin, "coordinator"), []string{"MINICLOUD_HTTP_ADDR=" + addr})
-		w := StartProc(t, "worker", filepath.Join(bin, "worker"), WorkerEnv("pdeathsig-w1", "http://"+addr, 1))
-		procs <- c
-		procs <- w
-	}()
-	c, w := <-procs, <-procs
 	healthy := func() bool {
 		resp, err := http.Get("http://" + addr + "/healthz")
 		if err != nil {
@@ -122,6 +113,23 @@ func pdeathsigHelper(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode == http.StatusOK
 	}
+	procs := make(chan *Proc, 2)
+	var spawn func()
+	spawn = func() {
+		runtime.LockOSThread() // exits locked: the runtime terminates this thread
+		if syscall.Gettid() == syscall.Getpid() {
+			// The main thread is never terminated; keep it parked here and retry on another thread.
+			go spawn()
+			select {}
+		}
+		c := StartProc(t, "coordinator", filepath.Join(bin, "coordinator"), []string{"MINICLOUD_HTTP_ADDR=" + addr})
+		WaitFor(20*time.Second, healthy) // the worker exits if it cannot register
+		w := StartProc(t, "worker", filepath.Join(bin, "worker"), WorkerEnv("pdeathsig-w1", "http://"+addr, 1))
+		procs <- c
+		procs <- w
+	}
+	go spawn()
+	c, w := <-procs, <-procs
 	// Give the retired thread time to go, then require both children alive and serving.
 	time.Sleep(500 * time.Millisecond) // lets the locked thread exit before the liveness check
 	if !WaitFor(20*time.Second, healthy) || !c.Alive() || !w.Alive() {
