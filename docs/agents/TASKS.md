@@ -28,6 +28,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | DOC-SYNC-19 | Record RR-WAKE and TEST-HYGIENE-1, back to one Claude (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-19 | in progress |
 | WORKER-REPOLL | The worker polls again quickly right after a commit | Claude Code (claude) | Gemini | agent/claude/WORKER-REPOLL | in progress |
 | TEST-HYGIENE-2 | Close TEST-HYGIENE-1 audit follow-ups F-TH1-audit-1 and F-TH1-audit-3 (test only) | Claude Code (claude) | orchestrator choice | agent/claude/TEST-HYGIENE-2 | in progress |
+| WORKER-REPOLL-audit | Audit WORKER-REPOLL quick re-polls | — | Gemini | agent/gemini/WORKER-REPOLL-audit | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
@@ -49,6 +50,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: F-TH1-audit-1 (`reports/claude/TEST-HYGIENE-1-audit.md`): a positive control for the goroutine scan in `TestWorkerLeaseE2E_DeliveryBudgetExhaustedThenLeaseExpiryReclaimsJob`, and a source check in `tests/review/` that keeps worker timers on the agent clock; F-TH1-audit-3: integration tests that start `coordinator` or `worker` binaries start them with `Pdeathsig` through `tests/internal/sectest`.
 - Owned files: `tests/integration/*.go` (process start code and the lease test), `tests/review/worker_clock_source_test.go`, `tests/internal/sectest/proc.go`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/TEST-HYGIENE-2.md`.
 - Out of scope: production code; non-test files in `internal/worker/` (audited in parallel).
+
+### WORKER-REPOLL-audit — Audit WORKER-REPOLL quick re-polls
+- Auditor: Gemini. Branch: `agent/gemini/WORKER-REPOLL-audit`, based on `origin/main` at `7d50f83`. Status: in progress.
+- Goal: re-run WORKER-REPOLL gates, 2 stress runs, `mcbench s1` (`round_robin` and `fifo_pull`, 12x1 and 3x4, `-dry-run`), verify >=4/7 mutants, and run attacks 1–8 (scope, re-poll safety and multi-slot burst bound, 30s idle load, saturation drain poll rate, 5/10/20 and 20/40/80 ms tuning, multi-slot in-flight 200ms sleep, shutdown + real-binary SIGTERM, `fifo_pull` slots=2 spread).
+- Owned files: `internal/worker/zz_audit_repoll_test.go` (test code only), `docs/agents/TASKS.md` (this row and entry), `reports/gemini/WORKER-REPOLL-audit.md`.
 
 ## Done
 
