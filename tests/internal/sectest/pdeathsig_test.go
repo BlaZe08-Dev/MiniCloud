@@ -82,7 +82,7 @@ func TestStartProc_ChildrenDieWhenTestProcessIsKilled(t *testing.T) {
 	for _, pid := range pids {
 		if !WaitFor(10*time.Second, func() bool { st, ok := procStart(pid); return !ok || st != starts[pid] }) {
 			_ = syscall.Kill(pid, syscall.SIGKILL) // recorded PID, verified start time
-			t.Fatalf("child %d still running 10s after the test process was SIGKILLed", pid)
+			t.Errorf("child %d still running 10s after the test process was SIGKILLed", pid)
 		}
 	}
 }
