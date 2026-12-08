@@ -371,6 +371,15 @@ A job can print a fake docker-init line itself; that only makes its own failure 
 
 The earlier draft of this table said a missing command makes `docker start` fail with `State.Error` set. That is true only without `--init` [Measured: FR1 P2]; Section 6.1 always uses `--init`, so the audit (F-V3-1-ADR-audit-3) was right.
 
+### 7.6 Orphan reaper
+
+[Proposed] A container outlives its worker only if the worker dies without running Section 7.4 (SIGKILL, power loss, panic in the stop path). Then the container keeps running while the coordinator retries the job elsewhere after lease expiry: a duplicate run (allowed by at-least-once, `AGENTS.md` invariant 5) and unreserved resource use (ADR-0023 released the reservation). Two sweeps bound it:
+
+1. **At worker start**, before advertising `container`: remove every container with `io.minicloud.managed=1` and `io.minicloud.worker_id=<own ID>`. With a stable worker ID (Section 7.1) a restarted worker cleans up after itself at once.
+2. **Every 60 s** [placeholder], on every container worker: remove every managed container on this daemon whose `base + timeout_seconds + 2 x lease duration` is in the past, where `base` is `State.StartedAt` when the container has started and the top-level `Created` otherwise (Docker's clock and the worker's are the same host clock). A created-but-not-started container has `State.StartedAt` `0001-01-01T00:00:00Z` [Measured: FR1 P6]; using it would make every container in the create, verify, start window look expired, and a sibling's reaper would remove it mid-verify. With `Created`, that window is safe, and a worker that crashed between create and start still leaves a bounded orphan. The test is "`State.StartedAt` is the zero time" (equivalently `State.Status == "created"`), never a string compare against a local format. This catches a worker that never restarts, and leftovers of any worker on the node. The margin keeps a live attempt with a slow stop from being killed by a sibling.
+
+The reaper lists with `docker ps --all --filter label=io.minicloud.managed=1`, so unmanaged containers are never seen (Section 7.1). Bound: an orphan lives at most until its worker restarts or its deadline plus margin plus 60 s.
+
 ### 7.7 Executor and worker changes (V3-1b)
 
 [Proposed] Today `Registry.Execute` reports exit code 1 for every task error, and `ExecuteAndReport` declines only from the memory check before the executor runs (`internal/executor/executor.go` `Registry.Execute`, `internal/worker/client.go` `ExecuteAndReport`; F-V3-1-ADR-audit-4). The `container` task needs three things the code cannot carry yet: the program's exit code and class, a decline from inside the run, and `requirements.memory_mb` (its `--memory`). V3-1b makes exactly these additive changes; the `Task` interface does not change, and the three in-process tasks never use any of them.
@@ -391,15 +400,6 @@ The earlier draft of this table said a missing command makes `docker start` fail
 `internal/domain` and the coordinator (AM-1): `DeclineContainerUnavailable DeclineReason = "container_unavailable"`, accepted by the decline endpoint, with the worker-scoped cool-down of `probe_unknown` (`DeclineCooldownScope`).
 
 V3-1b tests (unit, no Docker): a fake task returning `ExitError{Code: 3, Class: PERMANENT}` gives exit code 3 and PERMANENT; `Code` 0 or 300 gives 1; an `ExitError` with `Class` `LEASE_EXPIRED` gives UNKNOWN; a fake task returning `DeclineError` makes `ExecuteAndReport` call the decline endpoint and never `/result` (httptest), and sends nothing when the lease was lost; `MemoryMB` reaches the task.
-
-### 7.6 Orphan reaper
-
-[Proposed] A container outlives its worker only if the worker dies without running Section 7.4 (SIGKILL, power loss, panic in the stop path). Then the container keeps running while the coordinator retries the job elsewhere after lease expiry: a duplicate run (allowed by at-least-once, `AGENTS.md` invariant 5) and unreserved resource use (ADR-0023 released the reservation). Two sweeps bound it:
-
-1. **At worker start**, before advertising `container`: remove every container with `io.minicloud.managed=1` and `io.minicloud.worker_id=<own ID>`. With a stable worker ID (Section 7.1) a restarted worker cleans up after itself at once.
-2. **Every 60 s** [placeholder], on every container worker: remove every managed container on this daemon whose `base + timeout_seconds + 2 x lease duration` is in the past, where `base` is `State.StartedAt` when the container has started and the top-level `Created` otherwise (Docker's clock and the worker's are the same host clock). A created-but-not-started container has `State.StartedAt` `0001-01-01T00:00:00Z` [Measured: FR1 P6]; using it would make every container in the create, verify, start window look expired, and a sibling's reaper would remove it mid-verify. With `Created`, that window is safe, and a worker that crashed between create and start still leaves a bounded orphan. The test is "`State.StartedAt` is the zero time" (equivalently `State.Status == "created"`), never a string compare against a local format. This catches a worker that never restarts, and leftovers of any worker on the node. The margin keeps a live attempt with a slow stop from being killed by a sibling.
-
-The reaper lists with `docker ps --all --filter label=io.minicloud.managed=1`, so unmanaged containers are never seen (Section 7.1). Bound: an orphan lives at most until its worker restarts or its deadline plus margin plus 60 s.
 
 ## 8. Fail closed
 
