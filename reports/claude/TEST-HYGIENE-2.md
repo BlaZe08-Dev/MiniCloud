@@ -124,3 +124,20 @@ None.
 ## Final message
 
 TEST-HYGIENE-2 is done and pushed on `agent/claude/TEST-HYGIENE-2`. Test code only. F-TH1-audit-1: the lease test now fails if its goroutine scan stops seeing the agent, and a new check in `tests/review/` fails on any real-clock timer in worker code except three named uses. Both checks failed on a fault I injected in a throwaway worktree. F-TH1-audit-3: all 21 places in `tests/integration` that start coordinator or worker binaries now start them through a new `sectest.StartCmd`, which uses the same Pdeathsig method as `StartProc`. After `kill -9` of a running integration test binary, both of its worker children were gone. 14 changed tests passed `-race -count=50` with no failures. `make gate`, `make test-db` and `make test-security` passed. Not run: the three outage tests, which stop the shared Postgres container (`make test-outage`).
+
+## Fix round 1
+
+Input: `reports/gemini/TEST-HYGIENE-2-audit.md` on `origin/agent/gemini/TEST-HYGIENE-2-audit` (verdict APPROVE, one minor finding).
+
+- Merged `origin/main`. Conflict in `docs/agents/TASKS.md` only: kept both sides (TEST-HYGIENE-2 and WORKER-REPOLL-audit rows and entries), nothing else changed.
+- **F-TH2-audit-1** (dot import of `"time"` hid a bare `After(Second)` from the source check): fixed. `TestReviewWorker_TimersGoThroughClock` now fails on any non-test file in `internal/worker/` that dot-imports `"time"`. Worker code must import `time` by name, so the selector check sees every call.
+- Mutation proof (the auditor's exact mutant, added in this worktree and then deleted): `internal/worker/zz_mut_dot.go` with `import . "time"` and `func mutDot() { _ = After(Second) }`:
+  ```
+  --- FAIL: TestReviewWorker_TimersGoThroughClock (0.00s)
+      worker_clock_source_test.go:52: ../../internal/worker/zz_mut_dot.go:3:8: dot import of "time": worker code must import time by name
+  FAIL
+  mut exit=1
+  ```
+  With the mutant removed: `ok  github.com/BlaZe08-Dev/MiniCloud/tests/review  0.006s`, `clean exit=0`.
+- Not done: `time.Tick` is still not in `realClockCalls` (optional in the audit; no current use).
+- `make gate`: exit 0, `PASS 875 SKIP 239 FAIL 0`, `DB COVERAGE OK: 660 database skips, each in exactly one target`.
