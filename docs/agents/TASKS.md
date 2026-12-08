@@ -30,6 +30,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | TEST-HYGIENE-2 | Close TEST-HYGIENE-1 audit follow-ups F-TH1-audit-1 and F-TH1-audit-3 (test only) | Claude Code (claude) | orchestrator choice | agent/claude/TEST-HYGIENE-2 | in progress |
 | WORKER-REPOLL-audit | Audit WORKER-REPOLL quick re-polls | — | Gemini | agent/gemini/WORKER-REPOLL-audit | in progress |
 | V3-1-ADR | Design the Docker executor, ADR-0024 (design only) | Claude Code (claude) | Gemini | agent/claude/V3-1-ADR | in progress |
+| V3-1-ADR-audit | Audit ADR-0024 Docker executor design | — | Gemini | agent/gemini/V3-1-ADR-audit | in progress |
 | TEST-HYGIENE-2-audit | Light audit of TEST-HYGIENE-2 (test only) | Claude Code (claude) | Gemini | agent/gemini/TEST-HYGIENE-2-audit | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
@@ -69,6 +70,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/TEST-HYGIENE-2-audit`, based on `origin/agent/claude/TEST-HYGIENE-2` (`6ef6d69`). Status: in progress.
 - Goal: light audit of `TEST-HYGIENE-2` (scope, `sectest.StartCmd` and all 21 call sites, by-hand `kill -9` child cleanup proof, mutation proofs and alias check for `worker_clock_source_test.go` and lease-test positive control, `-race -count=50` on changed non-outage tests, `make gate`, `make test-db`; `make test-outage` not run).
 - Owned files: `docs/agents/TASKS.md` (this row and entry), `reports/gemini/TEST-HYGIENE-2-audit.md`.
+
+### V3-1-ADR-audit — Audit ADR-0024 Docker executor design
+- Auditor: Gemini. Branch: `agent/gemini/V3-1-ADR-audit`, based on `origin/agent/claude/V3-1-ADR` (`7146fd5`). Status: in progress.
+- Goal: audit `docs/adr/0024-docker-executor.md` and `reports/claude/V3-1-ADR.md` (design review only, no ADR edits, read-only Docker commands only): verify E1–E10 facts against `origin/main`, machine facts against host, orchestrator review points (reaper race, smallest memory / `tmpfs_mb` default, Docker behaviour claims), and design gaps.
+- Owned files: `reports/gemini/V3-1-ADR-audit.md` (new), `docs/agents/TASKS.md` (this row and entry).
 
 ## Done
 
