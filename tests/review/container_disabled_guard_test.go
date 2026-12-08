@@ -2,13 +2,10 @@ package review_test
 
 import (
 	"encoding/json"
-	"go/parser"
-	"go/token"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -102,32 +99,32 @@ func TestGuard_OD30C_ContainerRejectedInAllCoordinatorConfigs(t *testing.T) {
 }
 
 // TestGuard_OD30C_BinariesDoNotImportContainerPackage verifies that cmd/coordinator and cmd/worker
-// do not import internal/executor/container before V3-2 (ADR-0024 Section 4.4, OD-30 C).
+// do not depend on internal/executor/container (directly or transitively) before V3-2 (ADR-0024
+// Section 4.4, OD-30 C).
 func TestGuard_OD30C_BinariesDoNotImportContainerPackage(t *testing.T) {
-	const forbiddenImport = "github.com/BlaZe08-Dev/MiniCloud/internal/executor/container"
-	for _, cmdDir := range []string{
-		filepath.Join("..", "..", "cmd", "coordinator"),
-		filepath.Join("..", "..", "cmd", "worker"),
-	} {
-		err := filepath.WalkDir(cmdDir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
-				return err
-			}
-			fset := token.NewFileSet()
-			f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-			if err != nil {
-				return err
-			}
-			for _, imp := range f.Imports {
-				p, _ := strconv.Unquote(imp.Path.Value)
-				if p == forbiddenImport || strings.HasPrefix(p, forbiddenImport+"/") {
-					t.Errorf("%s imports forbidden package %q (OD-30 C)", path, p)
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("walk %s: %v", cmdDir, err)
+	const (
+		forbiddenImport = "github.com/BlaZe08-Dev/MiniCloud/internal/executor/container"
+		positiveControl = "github.com/BlaZe08-Dev/MiniCloud/internal/executor"
+	)
+	cmd := exec.Command("go", "list", "-deps", "./cmd/coordinator", "./cmd/worker")
+	cmd.Dir = filepath.Join("..", "..")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list -deps failed: %v\n%s", err, string(out))
+	}
+
+	deps := make(map[string]bool)
+	for _, line := range strings.Split(string(out), "\n") {
+		pkg := strings.TrimSpace(line)
+		if pkg == "" {
+			continue
 		}
+		deps[pkg] = true
+		if pkg == forbiddenImport || strings.HasPrefix(pkg, forbiddenImport+"/") {
+			t.Errorf("cmd/coordinator or cmd/worker transitively depends on forbidden package %q (OD-30 C)", pkg)
+		}
+	}
+	if !deps[positiveControl] {
+		t.Fatalf("positive control failed: expected %q in go list -deps output (got %d packages)", positiveControl, len(deps))
 	}
 }
