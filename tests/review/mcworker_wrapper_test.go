@@ -114,9 +114,11 @@ func TestMcworkerWrapper_SourceHardening(t *testing.T) {
 		desc   string
 		substr string
 	}{
-		{"shebang", "#!/bin/bash"},
+		{"shebang", "#!/bin/bash -p"},
 		{"strict mode", "set -euo pipefail"},
 		{"umask", "umask 077"},
+		{"pinned PATH", `PATH="/usr/bin:/bin"`},
+		{"pinned LC_ALL", `LC_ALL="C"`},
 		{"identity check command", "id -un"},
 		{"target user", `TARGET_USER="mcworker"`},
 		{"256 MiB size cap", "MAX_BIN_BYTES=268435456"},

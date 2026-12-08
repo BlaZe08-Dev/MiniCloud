@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -p
 # mc-test-as-mcworker — root-owned T1 test wrapper for MiniCloud Docker tests (ADR-0024 Section 10.3).
 # Reads a Go test binary from stdin into a private temporary directory of mcworker, validates
 # test flags against a strict allowlist, runs the binary with a fixed minimal environment
@@ -6,6 +6,9 @@
 
 set -euo pipefail
 umask 077
+PATH="/usr/bin:/bin"
+LC_ALL="C"
+export PATH LC_ALL
 
 readonly TARGET_USER="mcworker"
 readonly MAX_BIN_BYTES=268435456 # 256 MiB
