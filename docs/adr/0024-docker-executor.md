@@ -11,7 +11,7 @@ Builds on [ADR 0005](0005-docker-isolation-in-v3.md) (host safety invariant, "Kn
 ### Labels
 
 - **[Decided: source]**: an accepted ADR, `AGENTS.md`, or merged code (confirmed by code reading on `origin/main`).
-- **[Measured]**: a fact executed on the owner's development machine on 2026-12-08; the real output is in `reports/claude/V3-1-ADR.md` section 1. **[Measured: FR1 Pn]** points to probe Pn of the same report's section "Fix round 1" (real containers from `busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`). A measurement of one machine is not a promise about others.
+- **[Measured]**: a fact executed on the owner's development machine on 2026-12-08; the real output is in `reports/claude/V3-1-ADR.md` section 1. **[Measured: FR1 Pn]** points to probe Pn of the same report's section "Fix round 1" (**[Measured: FR2 Pn]**: section "Fix round 2"; real containers from `busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`). A measurement of one machine is not a promise about others.
 - **[Decided-by-design]**: not optional once containers exist, because it follows from a Decided rule (cited). Changing it means changing that rule.
 - **[Proposed]**: this ADR's choice, binding only after the owner accepts the ADR. **[Proposed; placeholder]** marks a number that is not measured.
 - **[Owner question OD-n]**: a choice this ADR does not make (Section 15).
@@ -63,7 +63,7 @@ No number in this ADR is a performance measurement, except the one-machine timin
 
 ### 1.3 Measured Docker behaviour
 
-[Measured: FR1 P1 to P11] Docker 29.10.1 on the Section 1.2 machine, 2026-12-08. Every probe container had `--network none` and the probe labels; none was left behind.
+[Measured: FR1 P1 to P11, FR2 P12] Docker 29.10.1 on the Section 1.2 machine, 2026-12-08. Every probe container had `--network none` and the probe labels; none was left behind.
 
 | # | Question | Result |
 |---|---|---|
@@ -78,6 +78,7 @@ No number in this ADR is a performance measurement, except the one-machine timin
 | P9 | CLI with `env -i PATH=/usr/bin:/bin` and `--config <empty dir>` | create, start and rm work; the empty config directory stays empty |
 | P10 | `command` element `--privileged` after the image | passed to the program (it prints `--privileged`); `HostConfig.Privileged` false |
 | P11 | Anonymous memory past `--memory 32m` | `State.OOMKilled` true, `State.ExitCode` 137 (PID 1 was the one killed) |
+| P12 (FR2) | `--entrypoint ""` with `--init` on busybox (whose image `Config.Entrypoint` is `null`) | `Config.Entrypoint` `null` (also `null` without the flag), `Config.Cmd` the given command; `echo` runs and prints; a missing `command[0]` gives exit 127 and `[FATAL tini (7)] exec /nonexistent failed: No such file or directory`. Not measured: an image **with** an ENTRYPOINT |
 
 P8 is the only timing in this ADR; it is one machine, one idle run, and not a performance claim.
 
@@ -154,6 +155,8 @@ No new top-level field: `task_type`, `payload`, `requirements`, `timeout_seconds
 
 `command` is an argument array passed to Docker as separate arguments, never through a host shell. A job may of course run a shell **inside** its own image (`["sh", "-c", ...]`); that shell runs in the container, not on the host. This satisfies the ADR-0018 rule "never execute LLM-generated shell strings" for the host, which is what the rule protects. [Decided-by-design: ADR-0018 standing rules]
 
+`command` is exactly what runs: `command[0]` is the program and the rest are its arguments. An image's `ENTRYPOINT` is never used; the worker clears it (Section 6.1). [Proposed]
+
 ### 4.2 Validation and caps
 
 [Proposed; placeholder for every number] Rejected with 400 `INVALID_REQUEST` at submission (and PERMANENT on the worker, defence in depth). The payload's own 64 KiB cap (E1) bounds the total.
@@ -223,6 +226,7 @@ The coordinator registers the `container` validator only when a setting such as 
 | Files | `--ulimit nofile=1024:1024 --ulimit core=0` [Proposed; placeholder] |
 | Namespaces | `--ipc private`, default private PID and UTS; never `host` for any namespace; `--cgroupns private` |
 | Init | `--init` (docker-init, measured present) reaps zombies and forwards the stop signal |
+| Entrypoint | `--entrypoint ""` before the image name, always: clears any image `ENTRYPOINT`, so docker-init execs `command[0]` with the rest of `command` as arguments. Measured on busybox, which has no `ENTRYPOINT`: the command still runs under `--init` [Measured: FR2 P12]. The override on an image **with** an `ENTRYPOINT` is not measured; V3-1d tests it |
 | Mounts | none besides the two `tmpfs`; never `-v`, `--mount type=bind` or `--volumes-from`; never the Docker socket |
 | Environment | exactly the payload's `env`, passed as `-e NAME=VALUE`; never `-e NAME` alone (that copies the value from the `docker` CLI's own environment); the CLI process itself runs with a minimal environment (Section 6.4) |
 | Logs | `--log-driver none`: output is read from the attached stream only and never written to host disk by Docker |
@@ -270,6 +274,7 @@ Input files and output artifacts larger than the payload and output caps are V4-
    | `HostConfig.LogConfig.Type` | `"none"` |
    | `Config.User` / `Config.WorkingDir` | `"65534:65534"` / `"/work"` |
    | `Config.Cmd` | the payload's `command`, element for element |
+   | `Config.Entrypoint` | empty (`null` or `[]`) [Measured: FR2 P12, `null`]. On busybox it is `null` without the flag too, so this check proves the outcome, not that the flag was passed; V3-1d records the value Docker stores after clearing a real `ENTRYPOINT` and adds it here if it differs |
 
    **AppArmor is not checked here.** The top-level `AppArmorProfile` is `""` on a created container and becomes `docker-default` only when it starts [Measured: FR1 P5], so a pre-start check would refuse every job. The pre-start guarantee is the `SecurityOpt` row (nothing overrides the default profile) plus the self-check (Section 8.1 items 4 and 7). After the run, Section 7.2 step 6 reads `AppArmorProfile`; with OD-32 A (rootful, AppArmor active) anything but `docker-default` reports the job's result as usual (it ran with every other setting) and marks the capability broken as in step 3.
 3. Any mismatch: `docker rm -f`, decline with `container_unavailable`, log the mismatching field names (never values from the payload), and mark this worker's container capability broken until restart: it declines every further container job. A mismatch on one job means the daemon or host changed, so continuing would be unsafe.
@@ -353,7 +358,7 @@ Timing against the lease: the renewal loop keeps renewing while the task stops (
 | Memory limit hit | `State.OOMKilled` true, **whatever `State.ExitCode` says**: an OOM-killed child under a surviving PID 1 leaves exit code 0 [Measured: FR1 P3], a killed PID 1 leaves 137 [Measured: FR1 P11] | 137 | OD-34 (recommendation: PERMANENT) |
 | Daemon fails during the run | `State.Status` not `exited`, or `State.Error` not empty (the shape of a start that never ran the program, [Measured: FR1 P2] without `--init`) | 1 | UNKNOWN |
 | Program exits 0 | `State.ExitCode == 0` | 0 | success |
-| Command not in image, or not executable | `State.ExitCode` 127 or 126 **and** the stderr tail contains the docker-init line `[FATAL tini (<pid>)] exec <command[0]> failed:`. With `--init`, `docker start` succeeds, `State.Error` is empty and only this line names the cause [Measured: FR1 P2] | 127 or 126 | PERMANENT |
+| Command not in image, or not executable | `State.ExitCode` 127 or 126 **and** the stderr tail contains the docker-init line `[FATAL tini (<pid>)] exec <command[0]> failed:`, where `<command[0]>` is the payload's first `command` element: with the entrypoint cleared (Section 6.1) that is exactly what docker-init execs [Measured: FR2 P12]. With `--init`, `docker start` succeeds, `State.Error` is empty and only this line names the cause [Measured: FR1 P2] | 127 or 126 | PERMANENT |
 | Any other exit 126 or 127 | for example `["sh","-c","missing"]` (`sh: missing: not found`, 127) or a program's own `exit 126` [Measured: FR1 P2] | the program's code | OD-35 (recommendation: UNKNOWN, as the next row) |
 | Program exits non-zero | `State.ExitCode` | the program's code (1..255) | UNKNOWN (retryable, as any task failure today) |
 | Invalid payload, image not allowed | `Validate` | 1 | PERMANENT (as today) |
@@ -517,6 +522,7 @@ V3-1a can merge alone (it only validates). V3-1b must not be enabled in a releas
 |---|---|
 | Daemon silently ignores an isolation flag | verify after create (Section 6.3) |
 | Payload smuggles a flag (for example `command` element `--privileged`) | `command` goes after the image name, so Docker passes it to the program; flags before the image are built only by the worker; tested in V3-1d (planned test) |
+| Image `ENTRYPOINT` changes what runs (the payload's `command` would become its arguments) | `--entrypoint ""` on every create and the `Config.Entrypoint` check (Sections 6.1, 6.3); on an image with an `ENTRYPOINT` tested in V3-1d |
 | Image name injects a flag (starts with `-`) | the `image` rule rejects a leading `-` and any whitespace whatever the OD-31 answer (Section 4.2); with OD-31 A the allowlist rejects it too |
 | Terminal escapes in output | stored as text; `mc` already strips escapes (SEC-048) |
 | Container name clash with a leftover | removed before create (Section 7.2 step 3) |
