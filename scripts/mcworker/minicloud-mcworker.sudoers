@@ -1,0 +1,15 @@
+# Sudoers rule template for MiniCloud V3-1 Docker tests (ADR-0024 Section 10.3, OD-36 A).
+#
+# Instructions:
+#   1. Replace <owner> with the owner's Linux login name (e.g. neelesh).
+#   2. Validate with `sudo visudo -cf <file>` BEFORE installing to /etc/sudoers.d/minicloud-mcworker.
+#   3. Install with mode 0440 owned by root:root.
+#
+# What this rule allows:
+#   - ONLY the owner account running ONLY /usr/local/libexec/minicloud/mc-test-as-mcworker
+#     as user mcworker, without a password (decided by owner in ADR-0024 OD-36 A).
+#
+# What this rule does NOT allow:
+#   - No root access, no other target user, and no other command.
+
+<owner> ALL=(mcworker) NOPASSWD: /usr/local/libexec/minicloud/mc-test-as-mcworker
