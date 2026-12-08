@@ -26,6 +26,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|---|---|---|
 | REL-8 | Post-release updates for v1.4.0 (docs only) | Gemini | orchestrator review | agent/gemini/REL-8 | in progress |
 | AGENTS-1 | AGENTS.md rules for a third agent (claude2) and parallel work (docs only) | Gemini | orchestrator review | agent/gemini/AGENTS-1 | in progress |
+| RR-WAKE | round_robin runs an assignment pass when a worker slot frees | Claude Code (claude) | Gemini | agent/claude/RR-WAKE | in progress |
 | TEST-HYGIENE-1 | No leftover test processes (Pdeathsig), fewer timing-sensitive tests (FLAKY-6) (test only) | Claude Code (claude2) | orchestrator choice | agent/claude2/TEST-HYGIENE-1 | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
@@ -37,6 +38,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/AGENTS-1`, based on `origin/main` at `3a8b91b`. Status: in progress.
 - Goal: add `claude2` (`~/MiniCloud-claude2`, `minicloud_claude2_test`, `agent/claude2/<id>`, `reports/claude2/`), the heavy-run `flock ~/.minicloud-heavy.lock` rule, and the parallel `docs/agents/TASKS.md` append/conflict rule to `AGENTS.md` (sections 5, 7, 9); check `CLAUDE.md` (no change needed); add `AGENTS-1` row/entry and replace the stale `FLAKY-4` queued line in `docs/agents/TASKS.md`.
 - Owned files: `AGENTS.md`, `docs/agents/TASKS.md`, `reports/gemini/AGENTS-1.md`.
+
+### RR-WAKE — round_robin runs an assignment pass when a worker slot frees
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/RR-WAKE`, based on `origin/main` at `5f9d133` (contains the AGENTS-1 merge). Status: in progress.
+- Goal: owner decision 2026-12-08 (fix the once-per-interval hand-out v1.4.0 documented): send the submit's non-blocking `assignKick` whenever a slot frees (committed result, accepted decline, cancel that ends a queued job, swept lease); keep every pass rule; no new setting; `fifo_pull` unchanged; amend ADR-0017; tests, mutants, before/after `make test-stress` and `mcbench s1`.
+- Owned files: `internal/coordinator/*.go`, `docs/adr/0017-assignment-round-robin.md` (dated amendment), `docs/agents/TASKS.md` (one row and entry), `reports/claude/RR-WAKE.md`.
 
 ### TEST-HYGIENE-1 — No leftover test processes, fewer timing-sensitive tests (test only)
 - Builder: Claude Code (`claude2`). Auditor: orchestrator choice. Branch: `agent/claude2/TEST-HYGIENE-1`, based on `origin/main` at `5f9d133`. Status: in progress.

@@ -172,6 +172,9 @@ func (w *LeaseSweeper) Tick(ctx context.Context) error {
 			"until", next.windowUntil, "window", w.window)
 	}
 	w.report(res)
+	if res != nil && len(res.Swept) > 0 {
+		w.svc.kickAssignment() // the swept attempts' slots are free (RR-WAKE)
+	}
 	w.svc.sweepUnplaceable(ctx, now, grace)
 	return nil
 }
