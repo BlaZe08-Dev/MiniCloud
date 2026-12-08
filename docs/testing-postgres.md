@@ -191,10 +191,10 @@ Saturation" and "Worker Saturation Stress"), in `tests/stress/stress_test.go`. T
 - **Database URL and guard:** the same rule as `make test-db` (`tests/require-own-db.sh`): an unset URL, a
   name not ending in `_test` and the shared `minicloud_test` are refused (exit 2). Each subtest uses its own
   schema of that database, dropped afterwards.
-- **What it runs:** `go test -tags stress -count=1 -timeout 60m -v ./tests/stress/`. The tests build the
+- **What it runs:** `go test -tags stress -count=1 -timeout 90m -v ./tests/stress/`. The tests build the
   `coordinator` and `worker` binaries from the tree into a temporary directory, start them on 127.0.0.1,
   submit through the HTTP API (built-in `sleep` and `echo` only), and stop every process at the end
   (SIGTERM, then SIGKILL from `t.Cleanup` on failure). `TestMain` fails the run if any started process
   is still alive.
-- **Duration:** about 10 minutes. Not part of any default target. Close other work first: the recorded
+- **Duration:** about 4 minutes (each subtest fails after a 10-minute drain bound; `-timeout 90m` stays above six of those, because a `go test` timeout skips the process cleanup). Not part of any default target. Close other work first: the recorded
   numbers (lines starting `RESULT`) are only comparable on a quiet machine (1-minute load below 1.0).
