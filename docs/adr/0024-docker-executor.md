@@ -212,7 +212,7 @@ The coordinator registers the `container` validator only when a setting such as 
 |---|---|
 | Network | `--network none` (OD-33 for anything else) |
 | Root filesystem | `--read-only` |
-| Workspace | `--tmpfs /work:rw,nosuid,nodev,size=<tmpfs_mb>m,mode=1777` and `--workdir /work`; also `--tmpfs /tmp:rw,nosuid,nodev,size=8m` [Proposed; placeholder] |
+| Workspace | `--tmpfs /work:rw,nosuid,nodev,size=<tmpfs_mb>m,mode=1777` and `--workdir /work`; also `--tmpfs /tmp:rw,nosuid,nodev,size=8m` [Proposed; placeholder]. Docker adds `noexec` to both [Measured: FR1 P7]; kept, so a job runs only programs that are in the image |
 | Privilege | `--cap-drop ALL`, `--security-opt no-new-privileges`, no `--privileged`, no `--device`, no `--cap-add` |
 | Kernel filters | default seccomp and AppArmor: no `seccomp=unconfined`, no `apparmor=unconfined`; the self-check requires both to be active (Section 8.1) |
 | User | `--user 65534:65534` (nobody), always, whatever the image says |
@@ -246,7 +246,32 @@ Input files and output artifacts larger than the payload and output caps are V4-
 [Proposed] Docker can accept a flag and not apply it (an old daemon, a missing cgroup controller in rootless mode, a security option the host lacks). The worker therefore never uses `docker run`:
 
 1. `docker create` with the Section 6.1 arguments.
-2. `docker inspect` the created container and compare against the required values: `HostConfig.NetworkMode == "none"`, `ReadonlyRootfs`, `CapDrop` contains `ALL` and `CapAdd` is empty, `SecurityOpt` contains `no-new-privileges` and no `unconfined`, `Privileged == false`, `Memory` and `MemorySwap` equal the demand, `NanoCpus` and `PidsLimit` equal the requested values, `Binds` and `Mounts` empty apart from the two `tmpfs`, `Devices` empty, `IpcMode`, `PidMode`, `UsernsMode` not `host`, `Config.User == "65534:65534"`, `LogConfig.Type == "none"`, `AppArmorProfile` not empty and not `unconfined`.
+2. `docker inspect` the created container and compare against the required values. Paths and the values a correct container shows were measured on a container created with the full Section 6.1 flags [Measured: FR1 P5]. "Empty" means JSON `null` or `[]`; both occur.
+
+   | JSON path | Required value |
+   |---|---|
+   | `HostConfig.NetworkMode` | `"none"` |
+   | `HostConfig.ReadonlyRootfs` | `true` |
+   | `HostConfig.Privileged` | `false` |
+   | `HostConfig.CapDrop` / `HostConfig.CapAdd` | `["ALL"]` / empty |
+   | `HostConfig.SecurityOpt` | exactly `["no-new-privileges"]`: no `seccomp=` or `apparmor=` entry, so the daemon defaults apply |
+   | `HostConfig.Memory`, `HostConfig.MemorySwap` | both `memory_mb x 1048576` |
+   | `HostConfig.NanoCpus` | `cpus_milli x 1000000` |
+   | `HostConfig.PidsLimit` | `pids` |
+   | `HostConfig.Ulimits` | exactly `{core 0/0, nofile 1024/1024}` (order not significant) |
+   | `HostConfig.Tmpfs` | exactly `{"/work": "rw,nosuid,nodev,size=<tmpfs_mb>m,mode=1777", "/tmp": "rw,nosuid,nodev,size=8m"}` |
+   | `HostConfig.Binds`, `HostConfig.Mounts`, `HostConfig.VolumesFrom`, top-level `Mounts` | empty (`--tmpfs` mounts appear only in `HostConfig.Tmpfs`, not in `Mounts`) |
+   | `HostConfig.Devices` | empty |
+   | `HostConfig.IpcMode` | `"private"` |
+   | `HostConfig.PidMode`, `HostConfig.UTSMode`, `HostConfig.UsernsMode` | `""` (the private default; never `"host"`) |
+   | `HostConfig.CgroupnsMode` | `"private"` |
+   | `HostConfig.Init` | `true` |
+   | `HostConfig.RestartPolicy.Name` | `"no"` |
+   | `HostConfig.LogConfig.Type` | `"none"` |
+   | `Config.User` / `Config.WorkingDir` | `"65534:65534"` / `"/work"` |
+   | `Config.Cmd` | the payload's `command`, element for element |
+
+   **AppArmor is not checked here.** The top-level `AppArmorProfile` is `""` on a created container and becomes `docker-default` only when it starts [Measured: FR1 P5], so a pre-start check would refuse every job. The pre-start guarantee is the `SecurityOpt` row (nothing overrides the default profile) plus the self-check (Section 8.1 items 4 and 7). After the run, Section 7.2 step 6 reads `AppArmorProfile`; with OD-32 A (rootful, AppArmor active) anything but `docker-default` reports the job's result as usual (it ran with every other setting) and marks the capability broken as in step 3.
 3. Any mismatch: `docker rm -f`, decline with `container_unavailable`, log the mismatching field names (never values from the payload), and mark this worker's container capability broken until restart: it declines every further container job. A mismatch on one job means the daemon or host changed, so continuing would be unsafe.
 4. Only then `docker start --attach`.
 
@@ -289,7 +314,7 @@ A worker that advertises `container` must have an explicit `MINICLOUD_WORKER_ID`
 3. If a container named `mc-<attempt_id>` already exists (a crashed earlier run of this worker), remove it.
 4. Create, verify, start (Section 6.3).
 5. Read stdout and stderr from the attached `docker start` process.
-6. When the process ends, `docker inspect` for `State.Status`, `State.ExitCode`, `State.OOMKilled` and `State.Error`, then `docker rm -f`. The exit code of `docker start --attach` itself mirrors the program's code [Measured: FR1 P2], so it cannot tell a program failure from a Docker failure; only the inspected state is used.
+6. When the process ends, `docker inspect` for `State.Status`, `State.ExitCode`, `State.OOMKilled`, `State.Error` and `AppArmorProfile` (Section 6.3), then `docker rm -f`. The exit code of `docker start --attach` itself mirrors the program's code [Measured: FR1 P2], so it cannot tell a program failure from a Docker failure; only the inspected state is used.
 7. Map the result (Section 7.5) and return it as `executor.ExitError` (Section 7.7).
 
 A decline is possible only in steps 1 to 4, before `docker start`. Once the program may have run, the task always returns a result, so a run is never hidden from retry accounting.
@@ -377,10 +402,10 @@ The reaper lists with `docker ps --all --filter label=io.minicloud.managed=1`, s
 1. `MINICLOUD_WORKER_ID` is set; node reporting is on (`memory_mb` needs the worker's live memory check, E4).
 2. The configured `docker` binary exists at its absolute path.
 3. `docker version` reaches the daemon; server API version at least 1.40 (the oldest the measured daemon accepts).
-4. `docker info`: `CgroupVersion` 2; seccomp listed in `SecurityOptions`; AppArmor or SELinux listed; with rootless Docker, the `cpu`, `memory` and `pids` controllers are delegated (measured: they are).
+4. `docker info`: `CgroupVersion` 2; seccomp listed in `SecurityOptions`; with rootful Docker (OD-32 A, C, D), AppArmor or SELinux listed; with rootless Docker (OD-32 B), `rootless` listed instead of AppArmor (rootless Docker usually cannot load AppArmor profiles; not measured here, rootless is not set up), and the `cpu`, `memory` and `pids` controllers are delegated (measured: they are).
 5. The OD-32 access model matches the configuration (for example `rootless` listed in `SecurityOptions` when rootless is required).
 6. At least one allowlisted image is present.
-7. Create (not start) a canary container from a present allowlisted image with the full Section 6.1 settings, verify it (Section 6.3), remove it.
+7. Create a canary container from a present allowlisted image with the full Section 6.1 settings and verify it (Section 6.3 step 2). Then start it with a `command` that cannot exist (for example `/minicloud-canary-does-not-exist`), so docker-init fails its exec and no image code runs (exit 127, [Measured: FR1 P2]), and require `AppArmorProfile == "docker-default"` under rootful Docker (not required under rootless, item 4). Remove it. Whether `AppArmorProfile` is filled in when docker-init's exec fails is not measured (P5 measured it for a command that ran); V3-1b confirms it, and uses a known command of the test image if not.
 8. The startup reaper sweep (Section 7.6 item 1) succeeded.
 
 The worker does not re-register to withdraw `container` when Docker breaks later; it declines instead (Section 8.2), which needs no protocol change.
@@ -520,7 +545,7 @@ Recommendation: **A** for V3-1. B can come later additively.
 ### OD-32: Docker access model
 
 - **A. Rootful daemon, worker user in group `docker` (as measured today).** Consequence: works now with no setup; the worker is root-equivalent, so a worker bug or a taken-over worker account owns the machine.
-- **B. Rootless Docker for a dedicated worker account.** Consequence: a container escape or a worker compromise gets only that account; one-time setup (`dockerd-rootless-setuptool.sh`, already installed); limits work because `cpu`, `memory` and `pids` are delegated (measured), but `io` and `cpuset` are not (not needed here); rootless networking is slower (irrelevant with no network).
+- **B. Rootless Docker for a dedicated worker account.** Consequence: a container escape or a worker compromise gets only that account; one-time setup (`dockerd-rootless-setuptool.sh`, already installed); limits work because `cpu`, `memory` and `pids` are delegated (measured), but `io` and `cpuset` are not (not needed here); rootless networking is slower (irrelevant with no network); AppArmor is usually not applied under rootless Docker, so the AppArmor checks of Sections 6.3 and 8.1 give way to a `rootless` check and the user namespace becomes the main barrier besides seccomp (not measured here).
 - **C. Rootful daemon with `userns-remap`.** Consequence: container root maps to an unprivileged host UID, but the socket is still root-equivalent; it is a daemon-wide change that also affects `minicloud-postgres` and its volume ownership.
 - **D. A socket proxy that allows only the needed API calls.** Consequence: limits what a compromised worker can ask Docker to do; an extra component to run and audit, and its filter must understand create options to be meaningful.
 
