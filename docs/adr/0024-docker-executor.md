@@ -285,12 +285,14 @@ A worker that advertises `container` must have an explicit `MINICLOUD_WORKER_ID`
 [Proposed] Inside `Execute(ctx, payload)` of the `container` task:
 
 1. Validate the payload (E1 already did; the worker re-checks the image allowlist).
-2. Check the image is present (`docker image inspect`); absent: decline (Section 8.2).
+2. Check the image is present (`docker image inspect`); absent: decline (Section 8.2) by returning `executor.DeclineError` (Section 7.7).
 3. If a container named `mc-<attempt_id>` already exists (a crashed earlier run of this worker), remove it.
 4. Create, verify, start (Section 6.3).
 5. Read stdout and stderr from the attached `docker start` process.
 6. When the process ends, `docker inspect` for `State.Status`, `State.ExitCode`, `State.OOMKilled` and `State.Error`, then `docker rm -f`. The exit code of `docker start --attach` itself mirrors the program's code [Measured: FR1 P2], so it cannot tell a program failure from a Docker failure; only the inspected state is used.
-7. Map the result (Section 7.5).
+7. Map the result (Section 7.5) and return it as `executor.ExitError` (Section 7.7).
+
+A decline is possible only in steps 1 to 4, before `docker start`. Once the program may have run, the task always returns a result, so a run is never hidden from retry accounting.
 
 ### 7.3 Output capture
 
@@ -336,6 +338,27 @@ A job can print a fake docker-init line itself; that only makes its own failure 
 
 The earlier draft of this table said a missing command makes `docker start` fail with `State.Error` set. That is true only without `--init` [Measured: FR1 P2]; Section 6.1 always uses `--init`, so the audit (F-V3-1-ADR-audit-3) was right.
 
+### 7.7 Executor and worker changes (V3-1b)
+
+[Proposed] Today `Registry.Execute` reports exit code 1 for every task error, and `ExecuteAndReport` declines only from the memory check before the executor runs (`internal/executor/executor.go` `Registry.Execute`, `internal/worker/client.go` `ExecuteAndReport`; F-V3-1-ADR-audit-4). The `container` task needs three things the code cannot carry yet: the program's exit code and class, a decline from inside the run, and `requirements.memory_mb` (its `--memory`). V3-1b makes exactly these additive changes; the `Task` interface does not change, and the three in-process tasks never use any of them.
+
+`internal/executor`:
+
+1. New `type ExitError struct { Code int; Class domain.ErrorClass; Msg string }` with `Error() string` returning `Msg`. The `container` task returns it for every program that ran and failed (Section 7.5 rows "Memory limit hit" to "Program exits non-zero").
+2. `Registry.Execute`: when the task error is not the deadline and `errors.As(err, &exitErr)`, return `exitErr.Code` instead of 1 if it is 1..255 (else 1). Output is clamped as today; the timeout branch is unchanged and wins.
+3. `Classify`: `errors.As(err, &exitErr)` with `Class` one of PERMANENT, TRANSIENT, UNKNOWN returns that class; any other `Class` (empty, or `LEASE_EXPIRED`, which is the coordinator's alone) gives UNKNOWN. Checked after the existing validation and timeout cases, before the default.
+4. New `type DeclineError struct { Reason domain.DeclineReason }`. `Registry.Execute` returns it unchanged as the error (it already passes task errors through).
+5. New `WithMemoryMB(ctx, mb int64) context.Context` and `MemoryMB(ctx) (int64, bool)`. The `container` task reads it; absent means an invalid job (`domain.ErrInvalidRequest`, so PERMANENT): the coordinator never hands out a container job without `memory_mb` (Section 4.2).
+
+`internal/worker`, `ExecuteAndReport` only:
+
+1. Before `registry.Execute`: when `assignment.Requirements.MemoryMB` is set, `taskCtx = executor.WithMemoryMB(taskCtx, *mb)`.
+2. Right after `registry.Execute`, before the result path: `errors.As(err, &declineErr)` calls the existing `logDecline`-style log and `a.deliverDecline(ctx, run, assignment, declineErr.Reason)`, then returns. `deliverDecline` already brings the lost-lease, budget, backoff and old-coordinator fallback rules (ADR-0023 Section 7.5), so nothing else changes.
+
+`internal/domain` and the coordinator (AM-1): `DeclineContainerUnavailable DeclineReason = "container_unavailable"`, accepted by the decline endpoint, with the worker-scoped cool-down of `probe_unknown` (`DeclineCooldownScope`).
+
+V3-1b tests (unit, no Docker): a fake task returning `ExitError{Code: 3, Class: PERMANENT}` gives exit code 3 and PERMANENT; `Code` 0 or 300 gives 1; an `ExitError` with `Class` `LEASE_EXPIRED` gives UNKNOWN; a fake task returning `DeclineError` makes `ExecuteAndReport` call the decline endpoint and never `/result` (httptest), and sends nothing when the lease was lost; `MemoryMB` reaches the task.
+
 ### 7.6 Orphan reaper
 
 [Proposed] A container outlives its worker only if the worker dies without running Section 7.4 (SIGKILL, power loss, panic in the stop path). Then the container keeps running while the coordinator retries the job elsewhere after lease expiry: a duplicate run (allowed by at-least-once, `AGENTS.md` invariant 5) and unreserved resource use (ADR-0023 released the reservation). Two sweeps bound it:
@@ -364,7 +387,7 @@ The worker does not re-register to withdraw `container` when Docker breaks later
 
 ### 8.2 Decline reason `container_unavailable`
 
-[Proposed] An additive value for the ADR-0023 decline endpoint, used when the job could not be started on this worker for a reason that is about the worker, not the job: daemon unreachable, image missing, verification mismatch, capability marked broken. Like `probe_unknown`, its cool-down skips only the declining worker; like every decline it uses no retry, and the per-job decline cap ends a job no worker can start with `JOB_FAILED {reason: declined_cap}`. [Decided: E5 for the mechanism] An old coordinator would reject the unknown reason, but an old coordinator never hands out container jobs (Section 4.4).
+[Proposed] An additive value for the ADR-0023 decline endpoint, used when the job could not be started on this worker for a reason that is about the worker, not the job: daemon unreachable, image missing, verification mismatch, capability marked broken. The task returns `executor.DeclineError` before `docker start`, and `ExecuteAndReport` delivers it (Section 7.7). Like `probe_unknown`, its cool-down skips only the declining worker; like every decline it uses no retry, and the per-job decline cap ends a job no worker can start with `JOB_FAILED {reason: declined_cap}`. [Decided: E5 for the mechanism] An old coordinator would reject the unknown reason, but an old coordinator never hands out container jobs (Section 4.4).
 
 ## 9. Interplay with resource-aware placement and slots
 
@@ -445,7 +468,7 @@ The rows "Container Escape Probing", "Resource Limit Constraints" and "Filesyste
 | Slice | Content | Builder (proposed) |
 |---|---|---|
 | V3-1a | `container` payload schema and `Validate`; coordinator setting (off by default) and image allowlist; `memory_mb` required for `container`; 400 cases; no execution | Gemini |
-| V3-1b | Docker CLI runner: create, verify, start, output caps, exit mapping; worker settings (docker path, allowlist, worker ID check); self-check and `container` advertisement; decline reason `container_unavailable` | Claude Code |
+| V3-1b | Docker CLI runner: create, verify, start, output caps, exit mapping; the Section 7.7 changes to `internal/executor` and `ExecuteAndReport`; worker settings (docker path, allowlist, worker ID check); self-check and `container` advertisement; decline reason `container_unavailable` | Claude Code |
 | V3-1c | Stop path for timeout, cancel, lease loss and shutdown; cleanup on every path; startup and deadline reapers | Claude Code |
 | V3-1d | `docker` build tag, `make test-docker`, escape, limit and lifecycle tests (Section 11), mutation proofs; overhead measurement (Section 4.3) | Claude Code builds, Gemini audits and adds attacks |
 | V3-1e | OD-32 setup runbook (for example rootless Docker for a dedicated account), test-plan rows, gate evidence for V3-1 | Gemini |
