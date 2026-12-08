@@ -37,6 +37,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1r-audit | Security audit of the mcworker wrapper, sudoers template and runbook | Gemini | Claude Code (claude) | agent/claude/V3-1r-audit | in progress |
 | V3-1a | Container payload schema, validation, joined limits, and OD-30 C guard | Gemini | Claude Code (claude) | agent/gemini/V3-1a | in progress |
 | V3-1a-audit | Audit of the container payload schema, validation, joined limits and OD-30 C guard | Gemini | Claude Code (claude) | agent/claude/V3-1a-audit | in progress |
+| V3-1b | Docker CLI runner, executor and worker changes, self-check, decline reason container_unavailable | Claude Code (claude) | Gemini | agent/claude/V3-1b | in progress |
 
 ### REL-8 — Post-release updates for v1.4.0 (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/REL-8`, based on `origin/main` at `88b5f25`. Status: in progress.
@@ -105,6 +106,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-1a-audit`, based on `origin/agent/gemini/V3-1a` at `f9ae347`. Status: in progress.
 - Goal: check every ADR-0024 Section 4.2 rule on both sides of each boundary, attack the strict decoder (nulls, duplicate and case-variant keys, number forms, invalid UTF-8, trailing data, 64 KiB cap), absent-vs-zero limits, the `Execute` stub, the OD-30 C guard (configuration coverage, positive control, import check), error mapping, and re-run plus extend the mutation proofs. Probes in a throwaway worktree only; no Docker, no `sudo`.
 - Owned files: `reports/claude/V3-1a-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1b — Docker CLI runner, executor and worker changes, self-check, decline reason container_unavailable
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1b`, based on `origin/main` at `9a599ee`. Status: in progress.
+- Goal: ADR-0024 Sections 6.1, 6.3, 6.4, 7.2, 7.3, 7.5 (runner, flag builder, verify after create, output caps, exit mapping), 7.7 (executor `ExitError`, `DeclineError`, `WithMemoryMB`; `ExecuteAndReport`), 8.1 and 4.4 (self-check and advertisement functions, called by tests only), 8.2 / AM-1 (decline reason `container_unavailable`). Tests use a fake `docker` program only: no real daemon before V3-1r; the Section 1.3 probe repeat moves to a later task. Owner decisions in this task: migration 000012 (decline_reason column and CHECK) and `executor.WithAttempt` (attempt identity for the container name and labels).
+- Owned files: `internal/executor/container/`, `internal/executor/` (exit.go, executor.go, classify.go, tests), `internal/worker/client.go` (`ExecuteAndReport` only) and `internal/worker/task_decline_test.go`, `internal/domain` decline reason and tests, `internal/api/handlers.go` (decline reason message), `internal/storage/postgres/migrations/000012_decline_container_unavailable.sql` and its test, `internal/storage/storagetest/decline.go` plus the two decline wrappers, `tests/integration/decline_container_unavailable_pg_test.go`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1b.md`.
 
 ## Done
 

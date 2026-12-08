@@ -176,7 +176,7 @@ func (t *Task) dockerOut(ctx context.Context, args ...string) ([]byte, error) {
 // inspect returns the single object of docker inspect, decoded strictly enough that a duplicate or
 // case-variant member cannot hide a value (encoding/json/v2 defaults).
 func (t *Task) inspect(ctx context.Context, name string) (map[string]any, error) {
-	raw, err := t.dockerOut(ctx, "inspect", "--type", "container", name)
+	raw, err := t.dockerOut(ctx, "inspect", name) // the form measured in P5
 	if err != nil {
 		return nil, fmt.Errorf("docker inspect: %w", err)
 	}
