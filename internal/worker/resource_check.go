@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"time"
@@ -34,6 +35,11 @@ type checkRecord struct {
 	at       time.Time
 	copies   int
 }
+
+// hostOverhead is a task whose runs use host memory outside requirements.memory_mb, which the final
+// check adds to the demand (container.Task, V3-1f; an interface because cmd/worker must not import
+// the container package, OD-30 C).
+type hostOverhead interface{ HostOverheadMB() int64 }
 
 // checkOutcome is the result of the final check and the numbers the decline log carries.
 type checkOutcome struct {
@@ -133,6 +139,14 @@ func (a *Agent) finalCheck(ctx context.Context, asg *coordinator.WorkAssignment,
 		return out, false // fail closed: a demand job without usable check values never runs
 	}
 	out.reserveMB = rc.MemoryReserveMB
+	if t, err := a.registry.Get(asg.TaskType); err == nil {
+		if h, ok := t.(hostOverhead); ok {
+			// The container task's docker CLI and shim live outside its memory limit (V3-1f).
+			if o := h.HostOverheadMB(); o > 0 {
+				out.demMB = min(out.demMB, math.MaxInt64-o) + o // saturate, never wrap
+			}
+		}
+	}
 
 	a.checkMu.Lock()
 	defer a.checkMu.Unlock()
@@ -179,7 +193,8 @@ func (a *Agent) forgetCheck(attemptID string) {
 	delete(a.checked, attemptID)
 }
 
-// logDecline logs a failed check: IDs, reason and the four numbers, never the lease token.
+// logDecline logs a failed check: IDs, reason and the four numbers, never the lease token. For a
+// task with a host overhead (the container task) demand_mib includes it.
 func logDecline(asg *coordinator.WorkAssignment, out checkOutcome) {
 	attrs := []any{"job_id", asg.JobID, "attempt_id", asg.AttemptID, "reason", string(out.reason)}
 	if out.availMiB != nil {
