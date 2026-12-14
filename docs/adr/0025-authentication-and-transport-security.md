@@ -1,0 +1,552 @@
+# ADR 0025: Authentication, Authorization and Transport Security (V3-2)
+
+## Status
+
+**Proposed (2026-12-14; design only, not implemented).** Written by task V3-2-ADR (branch `agent/claude/V3-2-ADR`, based on `origin/main` at `9b07890`). Builder: Claude Code. Auditor: Gemini.
+
+Design only. This task ships no code, no migration, no certificate or key file and no setting. It changes no other ADR and no other document: every change to an accepted ADR, `AGENTS.md` or a design document is **proposed here** as AM-n (Section 15) and applied by the slice that implements it. Owner questions are OD-37 to OD-46 (Section 16); none is decided here.
+
+Builds on [ADR 0002](0002-go-stdlib-http-for-initial-api.md) (stdlib first), [ADR 0004](0004-version-boundaries-and-compatibility.md) (additive `/v1`), [ADR 0010](0010-migrations-policy.md) (forward-only migrations), [ADR 0012](0012-security-and-adversarial-testing-workflow.md) (gates), [ADR 0014](0014-lease-model-and-expiry.md) (leases, lease tokens), [ADR 0016](0016-cancellation-semantics.md) (cancel), [ADR 0018](0018-ai-assisted-workflow-dispatch.md) (D2, authenticated ingress), [ADR 0022](0022-node-capability-model.md) (node identity, OD-19), [ADR 0023](0023-resource-aware-placement.md) (decline endpoint) and [ADR 0024](0024-docker-executor.md) (OD-30 C).
+
+### Labels
+
+- **[Decided: source]**: an accepted ADR, `AGENTS.md`, or merged code on `origin/main` at `9b07890` (confirmed by code reading).
+- **[Proposed]**: this ADR's choice, binding only after the owner accepts the ADR.
+- **[Proposed; placeholder]**: a number chosen for the design, not measured. It must be confirmed or measured before it is relied on.
+- **[Owner question OD-n]**: a choice still open (Section 16). The text shows the recommended option, marked as such, so the rest of the design reads end to end; the owner's answer replaces it.
+- A label on the first line of a section or table covers every statement in it that has no label of its own.
+
+No number in this ADR is a measurement.
+
+## 1. Context
+
+### 1.1 What exists
+
+[Decided: source]
+
+- Every coordinator route is unauthenticated: `GET /healthz`, `GET /readyz`, the client routes `POST /v1/jobs`, `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/attempts`, `POST /v1/jobs/{id}/cancel`, `GET /v1/workers`, the worker routes `POST /v1/workers/register`, `POST /v1/workers/{id}/heartbeat`, `POST /v1/workers/{id}/poll`, `POST /v1/jobs/{id}/attempts/{attempt_id}/result`, `.../renew`, `.../decline`, and the node routes `POST /v1/nodes/register`, `POST /v1/nodes/{node_id}/telemetry`, `GET /v1/nodes`, `GET /v1/nodes/{node_id}` (`internal/api/server.go` func `registerRoutes`). This is SEC-004, the accepted V1 gap (`AGENTS.md` section 2).
+- The listener is plain HTTP from `net/http` (`internal/api/server.go` func `Start` calls `ListenAndServe`); the address defaults to `127.0.0.1:8080` (`internal/config/config.go` func `LoadCoordinatorConfig`, `MINICLOUD_HTTP_ADDR`). A non-loopback address is accepted today; it only turns the node routes off.
+- The node routes are registered only when the configured address is a loopback address (`config.IsLocalOnlyAddr`, `api.WithLocalOnly`, wired in `cmd/coordinator/main.go`). ADR-0022 Section 4.4 calls this "a network restriction, not authentication" and says V3-2 replaces it with an authenticated check.
+- Server limits: 1 MiB request body, 8 s request deadline, header, read, write and idle timeouts (`internal/api/server.go` func `NewServer`). No rate limit, connection cap or queue cap (SEC-047, SEC-063).
+- Lease tokens: 32 bytes from `crypto/rand`, base64url, stored as a SHA-256 digest and compared with `subtle.ConstantTimeCompare` (`internal/domain/lease.go` funcs `NewLeaseToken`, `HashLeaseToken`; `internal/storage/postgres/repository.go` func `CommitAttempt`). A wrong token is answered 409 `STALE_ATTEMPT_REJECTED`. The raw token goes only to the claiming worker in the poll reply and is never returned by an attempt route (`docs/protocol.md`, OD-28).
+- Worker identity is the configured `MINICLOUD_WORKER_ID`; node identity is a random UUID persisted by the worker when node reporting is on (`internal/platform` func `LoadOrCreateNodeID`; ADR-0022 Section 5). Neither is a credential (ADR-0022 Section 2 item 5: Identity, Observation and Authority are separate).
+- The worker's HTTP client is `&http.Client{Timeout: 15 * time.Second}` with no `CheckRedirect` policy (`internal/worker/client.go` func `NewAgent`); a 307 or 308 would forward `lease_token` to the redirect target (ADR-0023 audit finding `F-V2-3d2b-audit-4`, accepted with hardening deferred to V3 authentication).
+- `mc` reads the coordinator URL from `MINICLOUD_COORDINATOR_URL` (`cmd/mc/main.go`).
+- The coordinator never registers `container` (OD-30 C); `TestGuard_OD30C_ContainerRejectedInAllCoordinatorConfigs` and `TestGuard_OD30C_BinariesDoNotImportContainerPackage` (`tests/review/container_disabled_guard_test.go`) pin that. The decline endpoint accepts `container_unavailable` for an attempt of any task type (ADR-0024 Section 13.1 item 6).
+- Jobs have no owner: no table in `internal/storage/postgres/migrations/` has an owner or client column. `job_events` is an append-only event table with a `details JSONB` column (`docs/schema.md` section 3.5).
+- Migrations run in one transaction under `pg_advisory_xact_lock` at coordinator startup (ADR-0010). The last migration is `000012_decline_container_unavailable.sql`.
+- `go.mod` requires only `github.com/jackc/pgx/v5` directly. Go's standard library has `crypto/tls`, `crypto/x509`, `crypto/ecdsa` and `crypto/rand`, which is everything this design uses.
+
+### 1.2 What V3-2 must achieve
+
+[Decided: `docs/roadmap.md` V3-2 row] "An unauthenticated device cannot enroll, submit, inspect or execute." Also: credential revocation and rotation, per-client request and queue limits with 429/503 (SEC-047, SEC-063), cross-owner access tests, attempt output visible only to authorized callers (SEC-069 part 2), telemetry bound to the authenticated node identity (SEC-070), lease-token verification before state inspection (SEC-024, SEC-025, SEC-027). Closes SEC-004.
+
+[Decided: `docs/roadmap.md` section 6 item 3, ADR-0012] The V3 gate requires worker mTLS and API token authentication "fully implemented and validated with negative test vectors before any multi-machine deployment claim".
+
+[Decided: ADR-0024 Section 4.4 and Section 12, owner OD-30 C] V3-2 designs the settings that enable container jobs, decides who may submit them, and owns the coordinator-to-container end-to-end test.
+
+## 2. Decision summary
+
+[Proposed]
+
+1. **One mode switch.** `MINICLOUD_AUTH_MODE` = `off` (default, today's behaviour) or `on`. With `on`, every listener is TLS and every route except `/healthz` and `/readyz` requires an authenticated principal. With `off`, nothing changes from today except what OD-40 decides about non-loopback addresses (Section 3.3).
+2. **TLS from the standard library**, TLS 1.3 minimum, Go's default cipher suites (Section 3.2). One listener serves clients and workers.
+3. **Workers and nodes authenticate with mTLS** client certificates signed by a MiniCloud-owned CA (OD-38). One certificate per node (OD-45); the node UUID of ADR-0022 is in the certificate.
+4. **API clients authenticate with bearer tokens** (OD-37): 256-bit random, stored as SHA-256 like lease tokens, belonging to a named client so that rotation keeps job ownership.
+5. **First-time worker enrollment uses a one-time enrollment token** (OD-39): the worker makes its own key, sends a CSR with the token, the coordinator signs it. The private key never leaves the worker's machine.
+6. **Scopes, not roles**, on clients; jobs get an owner; reading, cancelling and reading output of another client's job is refused as if the job did not exist (OD-46).
+7. **Credential checks come before state inspection** on every worker route: authentication in middleware, then the path worker ID against the certificate, then the lease token before any row lock (SEC-024, SEC-025, SEC-027).
+8. **Container jobs only with `MINICLOUD_AUTH_MODE=on`** plus an explicit coordinator setting, only for clients holding the `container:submit` scope (OD-41); `container_unavailable` declines accepted only for `container` attempts.
+9. **Limits:** per-client submit rate and open-job caps (429), a global open-job cap (503), a connection cap (Section 8).
+10. **Audit:** security and admin events in a new `audit_events` table; job submit and cancel record the acting client in the existing `job_events.details`; authentication failures go to the log only, rate limited (Section 9, OD-43, OD-44).
+11. **No new dependency.**
+12. **Slices V3-2a to V3-2h**, each off by default until the mode is turned on, so the gate is never broken (Section 13).
+
+## 3. Scope, threat model and modes
+
+### 3.1 Who talks to whom
+
+[Proposed]
+
+| Caller | Routes | Credential with `on` |
+|---|---|---|
+| API client (`mc`, a future SDK, scripts) | `POST /v1/jobs`, `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/attempts`, `POST /v1/jobs/{id}/cancel`, `GET /v1/workers`, `GET /v1/nodes`, `GET /v1/nodes/{node_id}`, the new admin routes (Section 5.4) | bearer token |
+| Worker (and the V3-3 Node Agent, which extends it, OD-07) | `POST /v1/workers/register`, `.../heartbeat`, `.../poll`, `.../result`, `.../renew`, `.../decline`, `POST /v1/nodes/register`, `POST /v1/nodes/{node_id}/telemetry` | client certificate (mTLS) |
+| Worker, first contact | `POST /v1/enroll` (new) | one-time enrollment token over server-authenticated TLS |
+| Health probes | `GET /healthz`, `GET /readyz` | none (they reveal nothing beyond liveness) |
+| Coordinator to PostgreSQL | pgx | unchanged; the database URL and its TLS settings are outside V3-2 |
+
+### 3.2 What an unauthenticated device must not be able to do
+
+[Proposed] With `MINICLOUD_AUTH_MODE=on`, a device without a valid credential:
+
+| Roadmap verb | Blocked by |
+|---|---|
+| enroll | `POST /v1/enroll` needs an unused, unexpired, unrevoked enrollment token (Section 6.2) |
+| submit | `POST /v1/jobs` needs a bearer token with `jobs:submit` (Section 7) |
+| inspect | every read route needs a token; job reads are owner-scoped (Section 7.2); `GET /v1/workers` and the node views need `cluster:read` |
+| execute | every worker route needs a client certificate from the MiniCloud CA whose node is enrolled and not revoked (Section 6); without it no poll, so no attempt, so no lease token |
+
+It also must not learn anything from the attempt routes (SEC-025): the certificate check comes first, so an unauthenticated request gets 401 before any database read.
+
+### 3.3 Modes and the plain-HTTP question
+
+[Owner question OD-40; recommended option A shown]
+
+| `MINICLOUD_AUTH_MODE` | Address | Result |
+|---|---|---|
+| `off` (default) | loopback | today's behaviour exactly: plain HTTP, no credential, node routes on (ADR-0022 Section 4.4) |
+| `off` | non-loopback | **refused at startup** (OD-40 A). Today it starts with node routes off |
+| `on` | any | TLS only, every route except health requires a credential, node routes served to authenticated nodes regardless of address (replaces the loopback rule, Section 6.5) |
+
+[Proposed] `off` is the development and test mode and stays the default during V3-2, so `make demo`, `make gate`, `make test-db` and every existing test keep working unchanged (Section 12). There is no "TLS without authentication" and no "authentication without TLS" mode: tokens and certificates over plain HTTP would be sent in clear, and TLS without authentication would close nothing on the roadmap list.
+
+### 3.4 SEC items this closes
+
+[Proposed]
+
+| Item | How | Slice |
+|---|---|---|
+| SEC-004 | every route but health needs a principal when `on`; `off` limited to loopback (OD-40) | V3-2a to V3-2c |
+| SEC-024 | `CommitAttempt` verifies the lease token and worker before reading job terminality (Section 6.6) | V3-2d |
+| SEC-025 | same for the lease-expired check in `CommitAttempt` and `RenewLease`; with `on`, a caller also needs the attempt's worker certificate | V3-2d |
+| SEC-027 | `RenewLease` verifies the token before `SELECT ... FOR UPDATE` on the job row | V3-2d |
+| SEC-047 | connection cap, per-client rate and open-job caps (Section 8). `GET /v1/workers` pagination (SEC-010) stays out of scope | V3-2e |
+| SEC-063 | per-client submit rate 429 and global open-job cap 503 | V3-2e |
+| SEC-068 | a reservation holder must be an enrolled node; sybil registrations need a credential each | V3-2c |
+| SEC-069 part 2 | attempt `output` only to the job's owner or `jobs:read_all` | V3-2b |
+| SEC-070 | node routes accept only the certificate whose node UUID equals the path or body `node_id`; worker `node_id` taken from the certificate | V3-2c |
+
+[Proposed] Each item's register entry in `docs/security/findings.md` is updated by slice V3-2h with the real test names and results (AM-8); this ADR does not change the register.
+
+### 3.5 Out of scope
+
+- **V3-3 Node Agent** (OD-07, OD-20, OD-25): process model, several workers per agent, old and new workers coexisting. V3-2 issues per-node certificates so V3-3 can choose freely (OD-45).
+- **V3-4 multi-machine**: networking, partitions, mixed clocks (SEC-065), several coordinators (SEC-028). V3-2 makes a non-loopback coordinator *possible* with `on`; it does not claim multi-machine operation. Remote execution stays disabled until V3-1 and V3-2 pass [Decided: `docs/roadmap.md` section 6 item 4].
+- **Multi-tenancy** stays prohibited [Decided: `AGENTS.md` section 1]. Job ownership (Section 7.2) is per client of one owner's cluster, so that a leaked or narrow token cannot read everything; it is not tenant isolation of quotas, data or schedules.
+- **Database transport** (coordinator to PostgreSQL) and secrets in the database URL.
+- **OCSP, CRL distribution, ACME, HSMs.**
+- **Web UI login, OAuth, SSO.**
+- **AI CLI credentials** (ADR-0018 standing rule: provider credentials never leave their node).
+
+### 3.6 Threats
+
+[Proposed]
+
+| ID | Threat | Handling |
+|---|---|---|
+| A1 | Network caller without a credential calls any route | 401 before any database read (Section 5.3); TLS handshake fails for a worker route without a certificate only if the listener demands one, so the middleware is the enforcing check (Section 4.3) |
+| A2 | Stolen bearer token | expiry (OD-42), revocation (Section 5.2), narrow scopes; tokens never logged (Section 9.3) |
+| A3 | Stolen node key | revoke the node credential (Section 6.4); certificate lifetime bounds an unnoticed theft |
+| A4 | Stolen CA key | full compromise of worker identity; mitigated only by file permissions and a fresh CA plus re-enrollment (Section 4.5). Stated limit |
+| A5 | Replayed enrollment token | single use, enforced by one conditional `UPDATE` (Section 6.2) |
+| A6 | Enrollment token used to claim an enrolled node's UUID | refused unless the token was issued for that UUID (re-key, Section 6.3) |
+| A7 | Worker A uses its valid certificate to act as worker B or node B | path and body worker IDs and node IDs must match the certificate's node (Section 6.5) |
+| A8 | Client A reads or cancels client B's job, or reads its output | owner check, answered as not found (Section 7.2, OD-46) |
+| A9 | Token or key in logs, errors, `ps`, shell history | redaction rules (Section 9.3); `mc` reads tokens from a file or environment, never a flag (Section 5.5) |
+| A10 | Lease-token probing on attempt routes | certificate first, then token before state (Section 6.6) |
+| A11 | Redirect forwards a credential | worker and `mc` clients refuse redirects when `on` (Section 4.4) |
+| A12 | Flood from one authenticated client | rate and open-job caps (Section 8) |
+| A13 | Handshake or connection flood | connection cap and the existing header timeout (Section 8.3); TLS handshake CPU cost is not measured (no number claimed) |
+| A14 | Downgrade to plain HTTP | no plain listener when `on`; clients configured with an `https://` URL and a CA file refuse `http://` (Section 4.4) |
+| A15 | Reverse proxy on the coordinator's machine (ADR-0022 T12) | with `on` the proxy's requests carry no credential and are refused; a proxy that terminates TLS cannot present a worker's client certificate. Deployment behind a TLS-terminating proxy is not supported |
+| A16 | Clock skew makes valid certificates look expired | `crypto/x509` checks validity against the coordinator's clock; certificates are issued with `NotBefore` set back by a small margin [Proposed; placeholder: 5 minutes] |
+
+## 4. Transport security
+
+### 4.1 Listener
+
+[Proposed] With `on`, `Server.Start` calls `ListenAndServeTLS` on the same `http.Server` (same timeouts and middleware as today) with a `tls.Config`:
+
+- `MinVersion: tls.VersionTLS13`. Every client is first-party Go (`mc`, the worker, `mcbench`), so TLS 1.2 support has no user. TLS 1.3 cipher suites are not configurable in Go, so there is nothing to pin.
+- `ClientAuth: tls.VerifyClientCertIfGiven`, `ClientCAs`: the MiniCloud CA. One listener carries both API clients (no certificate) and workers (certificate). A presented certificate that does not chain to the CA, is expired or not yet valid fails the handshake; an absent one is allowed through to the middleware, which refuses worker routes without it (Section 6.5).
+- `Certificates`: the server certificate and key from files (Section 4.2).
+
+Alternative considered: two listeners (one `RequireAndVerifyClientCert` for workers, one token-only for clients). It makes a missing worker certificate fail at the handshake, which the test plan row "TLS Certificate Revocation" expects for expired certificates, but doubles the ports and configuration. Rejected for V3-2; the middleware check is the enforcement point either way, because revocation (Section 6.4) cannot be checked by the handshake's chain verification alone. The test-plan row is amended to say "handshake fails for an expired or foreign certificate; a revoked one is refused with 401 before any handler runs" (AM-7).
+
+### 4.2 Files, ownership and permissions
+
+[Proposed] New settings (all ignored when `off`): `MINICLOUD_TLS_CERT_FILE`, `MINICLOUD_TLS_KEY_FILE`, `MINICLOUD_TLS_CLIENT_CA_FILE` (coordinator); `MINICLOUD_CA_FILE`, `MINICLOUD_NODE_CERT_FILE`, `MINICLOUD_NODE_KEY_FILE` (worker; defaults under `MINICLOUD_NODE_STATE_DIR`); `MINICLOUD_CA_FILE` (`mc`).
+
+- Private keys: ECDSA P-256 (`crypto/ecdsa`), PEM, written with mode `0600` in a directory with mode `0700`, owned by the account that runs the process. At startup a process refuses a key file that is group- or world-readable or not owned by its own UID (the same fail-closed rule as SSH). Certificates may be `0644`.
+- The CA private key lives only on the coordinator's machine, in a separate file from the server key, `0600`. It is read only by the commands that sign (enrollment, renewal, `ca issue`).
+- Nothing is committed: `.gitignore` gains the default state directory names if any default falls inside the repository (V3-2a checks).
+
+### 4.3 Certificate authority
+
+[Owner question OD-38; recommended option C shown] A MiniCloud-owned CA created by `coordinator ca init` (a subcommand of the existing `cmd/coordinator` binary, so no new binary): self-signed, `IsCA`, `MaxPathLen 0`, key usage `CertSign`. It signs (a) node client certificates on enrollment and renewal, and (b) by default the coordinator's server certificate (`coordinator ca issue-server --host <name>...`, SANs from the flags). The owner may instead point `MINICLOUD_TLS_CERT_FILE` and `MINICLOUD_TLS_KEY_FILE` at a certificate from any other CA and give clients that CA in `MINICLOUD_CA_FILE`; node certificates always come from the MiniCloud CA, because enrollment must sign CSRs.
+
+Lifetimes [Proposed; placeholder]: CA 5 years, server 1 year, node 90 days.
+
+Node certificate content [Proposed]: `Subject.CommonName` = node UUID; one URI SAN `minicloud:node:<uuid>`; `ExtKeyUsage` client auth only; serial 128 random bits. The coordinator identifies a node by the URI SAN, never by `CommonName` alone.
+
+### 4.4 Clients
+
+[Proposed] Worker and `mc` build a `tls.Config` with `RootCAs` from `MINICLOUD_CA_FILE` (not the system pool, so a public CA cannot impersonate the coordinator) and `MinVersion` TLS 1.3; the worker adds its node certificate. With `on`-style configuration (an `https://` URL), both set `CheckRedirect` to refuse every redirect, closing `F-V2-3d2b-audit-4` for that mode. With an `http://` URL both behave as today. A client given a CA file and an `http://` URL refuses to start ("CA file set but URL is not https"), so a typo cannot silently send credentials in clear.
+
+### 4.5 Rotation and revocation
+
+[Proposed]
+
+| Credential | Rotation | Revocation |
+|---|---|---|
+| Node certificate | the worker calls `POST /v1/enroll/renew` with its current certificate when two thirds of its lifetime has passed, sending a new CSR (new key); the coordinator records the new serial; old and new are both valid until the old expires or is revoked | `mc admin node revoke <node_id>` sets `revoked_at` on every credential of that node; effective on the next request (Section 6.4) |
+| Server certificate | owner replaces the files and restarts the coordinator (no hot reload in V3-2) | not applicable; clients trust the CA |
+| CA | `coordinator ca init --force` with the coordinator stopped, then re-issue the server certificate and re-enroll every node. Deliberately manual: it is the A4 recovery | not applicable |
+| Bearer token | create a new token for the same client, switch, revoke the old one (Section 5.2) | `mc admin token revoke <token_id>`; effective on the next request |
+| Enrollment token | not applicable (single use, short expiry) | `mc admin enroll-token revoke <id>` |
+
+No CRL or OCSP: the coordinator is the only relying party and holds the revocation list in its own database.
+
+## 5. API client authentication
+
+### 5.1 Method
+
+[Owner question OD-37; recommended option A shown] Bearer tokens in `Authorization: Bearer <token>`. Client certificates for API clients are not used in V3-2.
+
+### 5.2 Tokens
+
+[Proposed]
+
+- **Format:** `mct_` followed by 43 base64url characters (32 bytes from `crypto/rand`). The prefix lets secret scanners and the log redactor (Section 9.3) recognise it. Enrollment tokens use `mce_`.
+- **Storage:** SHA-256 digest only (`api_tokens.token_hash`, unique), the pattern of `domain.HashLeaseToken`. Lookup is by digest with an index; with 256-bit random tokens the lookup leaks nothing useful by timing, so no constant-time compare is needed after it.
+- **Belongs to a client.** `api_clients` holds the name and scopes; `api_tokens` holds the digests; a client has zero or more live tokens. Ownership of jobs is by client, so rotating a token never orphans jobs.
+- **Create:** `mc admin token create --client <name> [--expires <duration>]` prints the raw token once to stdout and never again. Creating a client: `mc admin client create <name> --scopes ...`.
+- **List:** `mc admin token list` shows ID, client, created, expires, revoked; never the token or its digest.
+- **Revoke:** sets `revoked_at`. Effective on the next request (Section 5.3).
+- **Expiry:** default from OD-42 (recommended A: 90 days [Proposed; placeholder]); `--expires` up to a maximum [Proposed; placeholder: 1 year].
+- **Bootstrap:** the first admin client and token are created by `coordinator admin bootstrap` run on the coordinator's machine with the database URL (like `cmd/migrate`), which refuses when an admin client already exists. Every later admin action goes through the authenticated API.
+
+### 5.3 Middleware
+
+[Proposed] A new `authMiddleware` in `internal/api`, placed after `recoveryMiddleware` and before the request deadline, size limit and router. Order per request:
+
+1. `/healthz`, `/readyz`: pass.
+2. Verified client certificate present (TLS state): look up its serial in the in-process credential cache (Section 6.4). Revoked or unknown: 401. Otherwise principal = node.
+3. Else `Authorization: Bearer mct_...`: digest, look up in the in-process token cache. Missing, malformed, unknown, expired, revoked, or the client disabled: 401 `UNAUTHENTICATED` with `WWW-Authenticate: Bearer`. Otherwise principal = client with its scopes.
+4. Else `POST /v1/enroll` with a `mce_` token: pass to the enroll handler (Section 6.2).
+5. Else: 401.
+
+The 401 body is the existing error envelope with one fixed message for every cause, so the response does not tell a caller whether a token exists, expired or was revoked. The cause goes to the log (Section 9.3). The route handler then checks that the principal kind fits the route (a node on a client route or a client on a worker route: 403 `FORBIDDEN`) and the scope (Section 7).
+
+Caches: the token and credential tables are loaded at startup and refreshed on a short interval [Proposed; placeholder: 5 s]; a revoke through the API updates the cache of the coordinator that handled it immediately. With one coordinator (V3-2 scope) revocation is therefore immediate; with several (V3-4, SEC-028) it is bounded by the refresh interval. A cache miss falls through to one indexed database read, so a token created a moment ago works.
+
+### 5.4 Admin routes
+
+[Proposed] Additive `/v1` routes, all requiring `admin`: `POST /v1/admin/clients`, `GET /v1/admin/clients`, `POST /v1/admin/clients/{id}/disable`, `POST /v1/admin/tokens`, `GET /v1/admin/tokens`, `POST /v1/admin/tokens/{id}/revoke`, `POST /v1/admin/enroll-tokens`, `POST /v1/admin/enroll-tokens/{id}/revoke`, `GET /v1/admin/nodes/credentials`, `POST /v1/admin/nodes/{node_id}/revoke`, `GET /v1/admin/audit`. Not registered when `off`.
+
+### 5.5 How `mc` and a future SDK send the token
+
+[Proposed] `mc` reads `MINICLOUD_TOKEN`, else the file `MINICLOUD_TOKEN_FILE` (default `$XDG_CONFIG_HOME/minicloud/token`, refused if group- or world-readable). There is no `--token` flag, so the token never lands in shell history or `ps`. A future Go SDK takes the token as a value from its caller and sends the same header; it never reads files on its own.
+
+## 6. Node and worker identity and enrollment
+
+### 6.1 What gets a credential
+
+[Owner question OD-45; recommended option A shown] One credential per **node** (the ADR-0022 UUID). Every worker process on that machine uses the node's certificate and key and registers worker IDs under it. With `on`, a worker always has a node ID: it calls `LoadOrCreateNodeID` at startup even when node reporting (`MINICLOUD_NODE_REPORTING_ENABLED`) is off, because identity is now required; reporting stays opt-in (ADR-0022 Section 4.5 consent concerns hardware and telemetry, not the UUID). [Proposed]
+
+### 6.2 First enrollment
+
+[Owner question OD-39; recommended option A shown]
+
+1. Admin: `mc admin enroll-token create [--node <uuid>] [--expires 1h]` prints a `mce_` token once. Default expiry [Proposed; placeholder: 1 hour].
+2. Owner copies the token and the CA certificate to the new machine (out of band: they are the trust anchor).
+3. Worker: `worker enroll --token-file <f>` generates an ECDSA key locally (`0600`), builds a CSR with its node UUID, and calls `POST /v1/enroll` over TLS verified against `MINICLOUD_CA_FILE` (server authentication only).
+4. Coordinator, in one transaction: `UPDATE enrollment_tokens SET used_at = now(), used_by_node = $uuid WHERE token_hash = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now() AND (node_id IS NULL OR node_id = $uuid) RETURNING id`. No row: 401, nothing else happens (A5). Then the A6 check (Section 6.3), insert the `nodes` row if absent (ADR-0022 Section 3.1 shape, no hardware), sign the CSR (CA key), insert `node_credentials`, write the `node.enrolled` audit event, commit, return the certificate.
+5. Worker writes the certificate next to its key; later runs use mTLS.
+
+The CSR's public key is what is signed; the coordinator ignores every CSR field except the public key and the UUID, and sets subject, SAN, usage and validity itself.
+
+### 6.3 Re-enrollment and binding to existing IDs
+
+[Proposed]
+
+- A UUID with an active (unrevoked, unexpired) credential cannot be enrolled again with an unbound token (409 `NODE_ALREADY_ENROLLED`); an admin must issue a token bound to that UUID (`--node`), which is the re-key path after a lost key (A6).
+- A UUID that exists in `nodes` from V2 unauthenticated reporting but has no credential may be enrolled with an unbound token; its history is kept. This is how an existing local setup moves to `on` (Section 12). [Decided: ADR-0022 Section 3.1 "V3-2 adds credential columns ... V2-1 does not change for it"; the separate-table shape is Proposed, see Section 10]
+- Worker IDs: the first registration of a worker ID under `on` binds it to the registering node (`workers.node_id`, which exists). A later registration of the same worker ID from a different node's certificate is refused with 403 `WORKER_MISMATCH` (A7). A worker row bound in `off` mode with `node_id` NULL is bound on its first `on` registration.
+
+### 6.4 Credential check per request
+
+[Proposed] After the handshake verified the chain and validity, the middleware looks up the leaf certificate's serial in the credential cache: unknown or `revoked_at` set: 401; the node's own `nodes` row missing: 401. This is how revocation works without CRLs (Section 4.5).
+
+### 6.5 Binding requests to the authenticated node
+
+[Proposed]
+
+| Route | Check with `on` |
+|---|---|
+| `POST /v1/workers/register` | body `node_id`, if present, must equal the certificate's UUID (else 403); if absent, the coordinator stores the certificate's UUID. A worker ID bound to another node: 403 |
+| `POST /v1/workers/{id}/heartbeat`, `.../poll` | worker `{id}` must be bound to the certificate's node (else 403 `WORKER_MISMATCH`) |
+| `.../result`, `.../renew`, `.../decline` | body `worker_id` must be bound to the certificate's node, before the repository is called (Section 6.6) |
+| `POST /v1/nodes/register`, `POST /v1/nodes/{node_id}/telemetry` | path or body node ID must equal the certificate's UUID (SEC-070) |
+| `GET /v1/nodes`, `GET /v1/nodes/{node_id}` | client with `cluster:read`; served regardless of address when `on`, replacing the loopback rule (AM-3) |
+
+### 6.6 Lease-token checks before state inspection (SEC-024, SEC-025, SEC-027)
+
+[Proposed] In `CommitAttempt`, `RenewLease` and `DeclineAttempt`, both repositories:
+
+1. Read the attempt row by ID **without** a lock: `worker_id`, `lease_token_hash`.
+2. Not found, or token digest mismatch (constant-time), or worker mismatch: return the error the code returns today for that case (`ErrAttemptNotFound`, `ErrStaleAttempt` 409, `WorkerMismatchError` 403). No lock taken, no event written, no state read beyond the attempt row.
+3. Only then lock the job row and run today's evaluation order unchanged (terminality, lease expiry, symmetric accept-until-swept).
+
+Behaviour change, in every mode: a commit with a wrong token for a running attempt of an already-terminal job now gets 409 `STALE_ATTEMPT_REJECTED` instead of 409 `JOB_ALREADY_TERMINAL`, and no longer closes the attempt or writes `DIAGNOSTIC_LATE_RESULT`; the sweeper closes it at lease expiry as for any silent worker (SEC-022's slot-leak fix is unaffected because it acts on valid commits and on the sweeper). A request that is valid today (correct token) gets the same answer as today. Needs an ADR-0014 amendment and a CHANGELOG "Behaviour change" entry (AM-1). It applies in `off` mode too, because it is cheaper and closes SEC-027's lock contention there as well. [Proposed]
+
+## 7. Authorization
+
+### 7.1 Scopes
+
+[Proposed] Clients carry a set of scopes; nodes carry none (a node certificate allows exactly the worker routes of Section 6.5 and nothing else).
+
+| Scope | Allows |
+|---|---|
+| `jobs:submit` | `POST /v1/jobs` for in-process task types |
+| `jobs:read` | `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/attempts` for jobs the client owns |
+| `jobs:cancel` | `POST /v1/jobs/{id}/cancel` for jobs the client owns |
+| `jobs:read_all` | read any job and its attempts and output |
+| `jobs:cancel_all` | cancel any job |
+| `cluster:read` | `GET /v1/workers`, `GET /v1/nodes`, `GET /v1/nodes/{node_id}` |
+| `container:submit` | additionally submit `task_type: container` (Section 7.4, OD-41) |
+| `admin` | the admin routes (Section 5.4); implies every other scope |
+
+The default for `mc admin client create` without `--scopes` is `jobs:submit jobs:read jobs:cancel`.
+
+### 7.2 Job ownership
+
+[Proposed] `jobs.owner_client_id` is set from the principal at submit. With `on`, a client without `jobs:read_all` that asks for a job it does not own gets the same 404 `JOB_NOT_FOUND` as for a job that does not exist (OD-46 recommended A), on `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/attempts` and (without `jobs:cancel_all`) `POST /v1/jobs/{id}/cancel`. Attempt `output` is therefore only visible to the owner and to `jobs:read_all` (SEC-069 part 2). Jobs created in `off` mode have `owner_client_id` NULL and are visible only to `jobs:read_all` when `on`.
+
+### 7.3 What a node may and may not call
+
+[Proposed] A node principal may call only the worker routes and the node write routes of Section 6.5, for itself, plus `POST /v1/enroll/renew`. It may not submit, read or cancel jobs, list workers or nodes, or call admin routes (403). A worker receives job payloads only through poll, which is the existing channel.
+
+### 7.4 Container jobs after V3-2 (ADR-0024 OD-30 C)
+
+[Proposed; who may submit is Owner question OD-41, recommended option B shown]
+
+- **Coordinator registers `container` only when** `MINICLOUD_AUTH_MODE=on` **and** `MINICLOUD_CONTAINER_JOBS_ENABLED=true` (default false). With `off`, the setting is refused at startup if true, so `container` is never registered in unauthenticated mode, and every coordinator in `off` still answers 400 `UNKNOWN_TASK_TYPE` as today.
+- **Submit** of `task_type: container` needs `container:submit` (403 `FORBIDDEN` otherwise), checked after authentication and before validation. No client gets the scope by default; an admin grants it explicitly.
+- **Worker builds the `container` task only when** it runs with mTLS (`https://` coordinator URL and a node certificate) **and** `MINICLOUD_WORKER_CONTAINER_ENABLED=true` (default false), with the Docker settings that V3-1 sets in code today (docker path, `DOCKER_HOST`, digest allowlist; ADR-0024 Section 12 V3-1b) becoming worker settings. The self-check (ADR-0024 Section 8.1) still decides advertisement.
+- **Decline:** `ValidateDecline` gains the job's task type; `container_unavailable` for a non-`container` attempt is 409 `DECLINE_NOT_ALLOWED`. This closes ADR-0024 Section 13.1 item 6 (AM-4).
+- **Guards:** `TestGuard_OD30C_ContainerRejectedInAllCoordinatorConfigs` keeps its meaning for every `off` configuration and every `on` configuration with the container setting false; `TestGuard_OD30C_BinariesDoNotImportContainerPackage` is replaced, because `cmd/worker` must import the package to build the task (AM-4). The replacement asserts the worker never builds the task when either condition is false (planned test).
+- **End-to-end test** (moved here by OD-30 C): under the `docker` build tag and `make test-docker`, a coordinator with `on`, a test CA, the container setting true; a worker enrolled with a test enrollment token and the container task enabled under `mcworker`; a client with `container:submit` submits a busybox job by digest; the job reaches `SUCCEEDED` with the expected output. Negative controls in the same run: a client without the scope gets 403; a coordinator in `off` gets 400. Also the real `cmd/worker` SIGKILL case of ADR-0024 Section 13.1 item 15 (planned tests, slice V3-2g).
+
+## 8. Limits and abuse (SEC-047, SEC-063)
+
+[Proposed; every number is a placeholder to be set from a measured run in slice V3-2e]
+
+### 8.1 Per client (429)
+
+- **Submit rate:** a token bucket per client ID in memory (a small stdlib implementation; `golang.org/x/time/rate` would be a new direct dependency and is not needed). Placeholder: 20 per second, burst 40. Over: 429 `RATE_LIMITED` with `Retry-After`.
+- **Open jobs:** count of the client's non-terminal jobs (partial index, Section 10) checked at submit inside the insert transaction. Placeholder: 1000. Over: 429 `QUEUE_LIMIT`.
+- Nodes have no submit; their poll rate is already bounded by the worker's backoff (`internal/worker` func `ComputeBackoffWithJitter`) and by `ReadHeaderTimeout`. A per-node request rate is not added in V3-2.
+
+### 8.2 Global (503)
+
+- **Open jobs across all clients.** Placeholder: 10000. Over: 503 `QUEUE_FULL` with `Retry-After`, the existing 503 envelope (`internal/api/handlers.go` func `writeError`).
+
+### 8.3 Connections
+
+- A listener wrapper capping concurrent connections (a few lines over `net.Listener` with a semaphore; `golang.org/x/net/netutil` would be a new dependency). Placeholder: 256. Over: the connection waits in the kernel backlog, as `netutil.LimitListener` does.
+- Unauthenticated requests cost a TLS handshake and a cache lookup; there is no per-IP failure limit in V3-2, because 256-bit tokens cannot be guessed and a per-IP table is itself a memory target. Failures are logged with sampling (Section 9.3).
+
+## 9. Audit events
+
+### 9.1 Which events
+
+[Proposed]
+
+| Event | Where |
+|---|---|
+| `client.created`, `client.disabled`, `token.created`, `token.revoked`, `enroll_token.created`, `enroll_token.revoked`, `node.enrolled`, `node.renewed`, `node.revoked`, `admin.bootstrap` | `audit_events` |
+| `container.submitted` (who, job ID, image digest) | `audit_events` |
+| Job submit and cancel | the existing `JOB_SUBMITTED` and cancel events in `job_events`, with `details.actor_client_id` added (no second copy) |
+| Authentication failure (cause class, route, remote address) | log only, at most one line per cause per interval [Proposed; placeholder: 10 s] with a count |
+
+### 9.2 Storage and retention
+
+[Owner question OD-43 for storage, recommended A: table; OD-44 for retention, recommended A: keep] `audit_events(id BIGSERIAL, at TIMESTAMPTZ DEFAULT clock_timestamp(), actor_kind, actor_id, event, target, details JSONB)`. Append-only by convention and tested: no code path updates or deletes rows. Written in the same transaction as the change it records, so an action and its audit row commit together.
+
+### 9.3 Never log secrets
+
+[Proposed] Raw tokens (`mct_`, `mce_`, lease tokens), private keys, CSR bodies and the `Authorization` header never appear in a log line, an error message, an audit row or an HTTP response other than the one-time create reply. Token IDs (not digests) identify tokens in logs and audit rows. A log leak scan in the style of `TestSecurity_PartD_LeakScan` (`tests/integration/part_d_security_test.go`) covers the new prefixes (planned test).
+
+## 10. Storage
+
+[Proposed] Forward-only, one migration per slice (ADR-0010).
+
+| Migration | Slice | Content |
+|---|---|---|
+| `000013` | V3-2b | `api_clients(id TEXT PK, name TEXT UNIQUE, scopes TEXT[] NOT NULL, created_at, disabled_at)`; `api_tokens(id TEXT PK, client_id FK, token_hash BYTEA UNIQUE NOT NULL, created_at, expires_at NOT NULL, revoked_at)`; `jobs.owner_client_id TEXT NULL REFERENCES api_clients(id)`; partial index `jobs(owner_client_id) WHERE state NOT IN ('SUCCEEDED','FAILED','CANCELLED')` for the open-job cap |
+| `000014` | V3-2c | `enrollment_tokens(id, token_hash BYTEA UNIQUE, node_id TEXT NULL, created_by, created_at, expires_at, used_at, used_by_node, revoked_at)`; `node_credentials(serial TEXT PK, node_id TEXT FK nodes(id), fingerprint_sha256 BYTEA UNIQUE, not_before, not_after, issued_at, revoked_at)`, index on `node_id` |
+| `000015` | V3-2f | `audit_events` (Section 9.2), index `(at DESC)` |
+
+- **Why a table and not columns on `nodes`:** rotation keeps two valid certificates for one node at once (Section 4.5), which one column cannot hold. ADR-0022 Section 3.1 left the shape to V3-2 ("the column shape is Proposed and belongs to V3-2").
+- **Hashing:** SHA-256 of the raw token, as lease tokens. No salt or slow hash: the input is 256 random bits, not a password.
+- **Lock impact (inferred, not measured):** `CREATE TABLE` touches no existing table. `ALTER TABLE jobs ADD COLUMN ... NULL` without default is a catalog change in PostgreSQL 16 but takes an `ACCESS EXCLUSIVE` lock briefly; migrations run at coordinator startup before the listener opens (ADR-0010), so no request waits. `CREATE INDEX` (not `CONCURRENTLY`, which cannot run inside the migration transaction) blocks writes to `jobs` for the build time, which depends on table size and is not measured; it happens at startup only.
+- **Lock order:** new tables are read without locks on the request path (Sections 5.3, 6.4); enrollment locks only `enrollment_tokens` and `nodes`, never `jobs` or `attempts`. `docs/schema.md`'s lock order (jobs, workers, attempts, results, job_events) gains `audit_events` last (AM-6).
+- **In-memory repository:** same behaviour behind the same interface, as for every earlier table; the conformance suites run on both.
+
+## 11. Testing plan
+
+[Proposed] Every row is a planned test with a positive control in the same test (the same request with a valid credential succeeds), so a test cannot pass because the server is down.
+
+| Vector | Expected | Positive control | Target |
+|---|---|---|---|
+| no client certificate on a worker route | 401 | same request with an enrolled certificate: 200 | `make gate` (httptest TLS) |
+| certificate from another CA | handshake fails | MiniCloud-CA certificate | `make gate` |
+| expired certificate | handshake fails | valid one | `make gate` |
+| revoked certificate | 401, no handler runs | before revoke: 200 | `make test-db` |
+| worker A's certificate with worker B's ID or node B's ID | 403 | own IDs | `make test-db` |
+| no token, malformed, unknown, expired, revoked token, disabled client | 401 with one fixed body | valid token | `make gate` |
+| missing scope (submit, cancel, cluster read, admin, container) | 403 | token with the scope | `make gate` |
+| cross-owner get, attempts and cancel | 404 indistinguishable from a missing job (status, body, headers) | owner: 200 | `make test-db` (both repositories) |
+| replayed enrollment token, also two concurrent uses | second use 401; exactly one certificate issued | first use: 200 | `make test-db` |
+| unbound enrollment token for an enrolled UUID | 409 | bound token: 200 | `make test-db` |
+| wrong lease token on a terminal job's running attempt (SEC-024) | 409 `STALE_ATTEMPT_REJECTED`, attempt unchanged, no event | right token: today's answer | `make test-db` |
+| wrong lease token, attempt swept (SEC-025) | same answer as for a live attempt | right token | `make test-db` |
+| wrong-token renew flood does not take the job row lock (SEC-027) | a concurrent valid commit is not delayed by the flood (lock observed through `pg_locks`, not timing) | no flood | `make test-security` |
+| tokens and keys in logs | leak scan finds no `mct_`, `mce_`, lease token, `PRIVATE KEY` | the scanner finds a planted token | `make test-security` |
+| submit over rate and over open-job cap; global cap | 429 and 503 with `Retry-After` | under the cap: 201 | `make gate` and `make test-db` |
+| `off` with a non-loopback address | startup refused (OD-40 A) | loopback starts | `make gate` |
+| `off` with the container setting true | startup refused | `on`: starts | `make gate` |
+| container end to end and its negatives (Section 7.4) | as stated | as stated | `make test-docker` |
+| redirect from the coordinator | client refuses, token not sent | no redirect | `make gate` |
+| `mc` with a group-readable token file | refuses | `0600` file | `make gate` |
+
+[Proposed] Tests added to `make test-security` also go into its test list file (the false-green guard in the Makefile compares the list with `go test -list`). Each new guard gets a mutation proof in its slice (`AGENTS.md` section 6).
+
+## 12. Compatibility and rollout
+
+[Proposed]
+
+- **`/v1`:** additive. New routes (`/v1/enroll`, `/v1/enroll/renew`, `/v1/admin/...`), new error codes (`UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `QUEUE_LIMIT`, `QUEUE_FULL`, `NODE_ALREADY_ENROLLED`), no field removed. With `off`, every response is byte-identical to today except the SEC-024 ordering change (Section 6.6, AM-1) and the OD-40 startup refusal. With `on`, 401/403/404/429 for requests that lack a credential, scope or ownership: that is the purpose, and `on` is opt-in.
+- **Existing local setups:** unchanged while `off`. Moving to `on`: `coordinator ca init`, `coordinator ca issue-server`, `coordinator admin bootstrap`, enroll each worker, give `mc` a token and the CA. A runbook in `docs/configuration.md` (AM-5).
+- **Tests and `make` targets:** the default `off` keeps `make gate`, `make test-db`, `make test-security`, `make demo` and `make bench` as they are. New tests build TLS with `httptest.NewUnstartedServer` plus `StartTLS`, and certificates generated in memory by a test helper (no key file in the repository).
+- **Old workers against an `on` coordinator:** they speak plain HTTP and fail; intended. Old and new worker coexistence is V3-3.
+- **Default:** `off` stays the default throughout V3-2. Whether the default changes, and whether `off` survives V3, is for a later decision once V3-4 exists.
+
+## 13. Slicing
+
+[Proposed] Each slice is one build plus audit (`AGENTS.md` section 7). Each is inert with `off`, so the gate stays green at every merge.
+
+| Slice | Content | Builder | Auditor |
+|---|---|---|---|
+| V3-2a | `MINICLOUD_AUTH_MODE`; TLS listener and client `tls.Config` from files; `coordinator ca init` and `ca issue-server`; key-file permission checks; redirect refusal; OD-40 startup refusal; test certificate helper | Claude Code | Gemini |
+| V3-2b | migration `000013`; clients, tokens, scopes; `authMiddleware` (token part); `coordinator admin bootstrap`; admin client and token routes; `mc admin` and `mc` token sending; job ownership and SEC-069 part 2 | Claude Code | Gemini |
+| V3-2c | migration `000014`; enrollment tokens, `POST /v1/enroll`, renewal; node credential cache and per-request check; worker enrollment command and mTLS client; Section 6.5 bindings; node routes under `on` (SEC-070, SEC-068) | Claude Code | Gemini |
+| V3-2d | lease-token-first order in `CommitAttempt`, `RenewLease`, `DeclineAttempt`, both repositories (SEC-024, SEC-025, SEC-027); AM-1 | Claude Code | Gemini |
+| V3-2e | rate, open-job and connection limits (Section 8) with measured defaults | Gemini | Claude Code |
+| V3-2f | migration `000015`; audit events and `job_events` actor; sampled auth-failure logging; log leak scan | Claude Code | Gemini |
+| V3-2g | container wiring (Section 7.4): settings, scope, decline restriction, guard replacement, end-to-end and real SIGKILL tests under `make test-docker` | Claude Code | Gemini |
+| V3-2h | test-plan rows, findings register updates, `docs/protocol.md`, `docs/configuration.md`, gate evidence (docs only) | Gemini | orchestrator review |
+
+Order: a, then b and d in either order, then c, then e and f, then g, then h. V3-2d does not depend on authentication and may go first.
+
+## 14. Consequences
+
+- Positive: SEC-004 and the eight items of Section 3.4 have a closing design; container jobs gain a safe way on; no new dependency.
+- Negative: two credential kinds (tokens and certificates) and a CA to look after; a stolen CA key (A4) is a full compromise of worker identity; `off` mode keeps SEC-004 for local development by design.
+- The middleware is the single enforcement point; a route registered without it would be open. V3-2b adds a test that walks every registered route under `on` without a credential and expects 401 except health (planned test).
+
+## 15. Proposed amendments (not applied here)
+
+| ID | Target | Change | Slice |
+|---|---|---|---|
+| AM-1 | ADR-0014 Section 1 renew contract and commit order; CHANGELOG "Behaviour change" | token and worker check before job lock and terminality (Section 6.6) | V3-2d |
+| AM-2 | `AGENTS.md` section 2 | the SEC-004 accepted gap applies only to `off` mode on loopback | V3-2h |
+| AM-3 | ADR-0022 Section 4.4 | with `on`, node routes are served to authenticated nodes regardless of address; the loopback rule applies to `off` only | V3-2c |
+| AM-4 | ADR-0024 Sections 4.4 and 13.1 item 6; `tests/review/container_disabled_guard_test.go` | container enabled only under Section 7.4; decline restricted; guard test replaced | V3-2g |
+| AM-5 | `docs/configuration.md` | the settings of Sections 4.2, 7.4 and the `on` runbook (includes ADR-0024 AM-5) | V3-2a to V3-2g |
+| AM-6 | `docs/schema.md`, `docs/protocol.md` | new tables, columns, lock order, routes and error codes | V3-2b, V3-2c, V3-2f, V3-2h |
+| AM-7 | `docs/security/test-plan.md` section 3.2 | rows of Section 11; "TLS Certificate Revocation" row reworded (Section 4.1); "Client API Authorization" row expects 404 for cross-owner reads if OD-46 A | V3-2h |
+| AM-8 | `docs/security/findings.md` | SEC-004, SEC-024, SEC-025, SEC-027, SEC-047, SEC-063, SEC-068, SEC-069, SEC-070 status with test evidence | V3-2h |
+| AM-9 | `docs/security/threat-model.md` | trust boundaries with `on`; the Section 3.6 threats | V3-2h |
+
+## 16. Owner questions
+
+Numbers OD-37 to OD-46 (OD-36 was the last used on `origin/main` at `9b07890`). Each needs the owner's answer before the slice that uses it.
+
+### OD-37: How API clients authenticate
+
+- **A. Bearer tokens.** `mc` sends `Authorization: Bearer mct_...`; example: `MINICLOUD_TOKEN_FILE=~/.config/minicloud/token mc submit echo ...`. Consequence: simple to create, revoke and use from any language; a stolen token works from anywhere until revoked or expired.
+- **B. Client certificates (mTLS) for clients too.** Example: `mc --cert me.crt --key me.key submit ...`, issued by `coordinator ca issue-client alice`. Consequence: the key cannot be replayed from a log line; every client needs certificate handling, which is heavy for scripts and a future SDK.
+- **C. Both, client's choice.** Consequence: two client paths to build and test.
+
+Recommendation: **A**. It is what the roadmap names ("API token authentication"), it keeps the client side trivial, and the ownership and scope model is the same either way.
+
+### OD-38: Who issues certificates
+
+- **A. MiniCloud CA for everything.** `coordinator ca init` makes the CA; it signs the server and all node certificates. Consequence: one command sets everything up; the CA key is one more secret on the coordinator machine.
+- **B. Owner-provided certificates only.** The owner runs their own CA (for example `openssl` or `step-ca`) and gives the coordinator server and node certificates. Consequence: no CA key in MiniCloud; enrollment cannot sign CSRs, so OD-39 A is impossible and every node needs a hand-made certificate.
+- **C. MiniCloud CA for nodes, server certificate from either.** Example: node certificates from `coordinator ca`, server certificate from the owner's own CA if they want a name their browser trusts. Consequence: enrollment works; a little more configuration surface.
+
+Recommendation: **C**. It keeps automated enrollment and lets the owner use another server certificate without code changes.
+
+### OD-39: How a worker enrolls the first time
+
+- **A. One-time enrollment token.** Admin runs `mc admin enroll-token create --expires 1h`, copies it to the machine, `worker enroll --token-file t`. Consequence: one step, no waiting; whoever holds the token within its hour can enroll a node.
+- **B. Owner approval.** The worker sends a CSR, it waits as pending; the admin compares the shown fingerprint and runs `mc admin node approve <uuid>`. Consequence: a human checks every node; enrollment blocks until then, and the fingerprint comparison is only as good as the owner's attention.
+- **C. Pre-shared certificate.** The admin runs `coordinator ca issue-node <uuid>` and copies key and certificate to the machine. Consequence: no enrollment endpoint at all; the private key travels between machines.
+- **D. A plus B.** Token enrolls, but the node stays inactive until approved. Consequence: safest; two steps for every node.
+
+Recommendation: **A**. For a solo owner the token is created and used by the same person minutes apart; the key never leaves the node; the endpoint is single-use and audited.
+
+### OD-40: Does plain-HTTP, unauthenticated local mode stay
+
+- **A. `off` stays, loopback only.** `MINICLOUD_AUTH_MODE=off` with `MINICLOUD_HTTP_ADDR=0.0.0.0:8080` refuses to start. Consequence: development and every current test keep working; the only unauthenticated setup is the one SEC-004 already accepts; anyone who today binds a non-loopback address without auth must switch to `on`.
+- **B. `off` stays, any address.** As today. Consequence: no behaviour change; a remote, unauthenticated coordinator stays one setting away.
+- **C. No `off` mode.** TLS and authentication always, even on loopback; tests use generated certificates. Consequence: strongest; every test, `make demo` and `mcbench` need credentials; large migration of the suite.
+
+Recommendation: **A**. It removes the dangerous combination without breaking development.
+
+### OD-41: Who may run container jobs after V3-2
+
+- **A. Admin clients only.** Example: only the bootstrap admin token can submit `task_type: container`. Consequence: narrowest; scripts need an admin token, which can also revoke and enroll.
+- **B. Any client explicitly granted `container:submit`.** Example: `mc admin client create ci --scopes jobs:submit,jobs:read,container:submit`. Consequence: least privilege per client; the grant is an audited admin action.
+- **C. Any authenticated client with `jobs:submit`.** Consequence: simplest; every token holder can run containers on the owner's machines.
+
+Recommendation: **B**. Containers are designed for hostile workloads (ADR-0024 Section 3.1), but they still cost the owner's hardware; an explicit grant matches OD-30's caution without tying it to admin power.
+
+### OD-42: Default token expiry
+
+- **A. 90 days, maximum 1 year.** Example: `mc admin token create --client ci` expires in 90 days; `--expires 8760h` is the longest. Consequence: a forgotten token dies on its own; scripts need a renewal every quarter.
+- **B. No expiry unless asked.** Consequence: no surprise breakage; a leaked old token works until someone revokes it.
+- **C. 30 days.** Consequence: shorter exposure; more frequent rotation.
+- **D. Expiry required at creation, no default.** Consequence: every creator decides consciously; one more flag every time.
+
+Recommendation: **A**.
+
+### OD-43: Where audit events are stored
+
+- **A. A database table `audit_events`.** Example: `mc admin audit --since 24h` reads it through `GET /v1/admin/audit`. Consequence: queryable, survives log rotation, committed with the change it records; one more table to keep.
+- **B. Structured log only.** Example: `slog` lines with `audit=true`. Consequence: nothing new in the database; lost on log rotation; not transactional with the change.
+- **C. Both.** Consequence: two writes per event; useful only if logs are shipped somewhere.
+
+Recommendation: **A**, with authentication failures in the log only (Section 9.1) so a flood cannot fill the table.
+
+### OD-44: How long audit events are kept
+
+- **A. Kept until the owner deletes them by hand.** Consequence: the table holds only low-volume admin and security events (job submit and cancel go to `job_events`), so growth is small; no deletion code.
+- **B. Fixed retention, for example 365 days, deleted by the sweeper.** Consequence: bounded size; one more background job and a test.
+- **C. Configurable retention, default keep.** Consequence: flexible; one more setting.
+
+Recommendation: **A** for V3-2; revisit in V3-5 hardening if volume is shown to matter.
+
+### OD-45: What a credential belongs to
+
+- **A. One credential per node.** Example: a machine enrolls once; its two worker processes share the node certificate and register `w1` and `w2` under it. Consequence: matches ADR-0022 identity and leaves OD-20 (workers per node) open for V3-3; one worker on a node can act for another worker on the same node.
+- **B. One credential per worker process.** Example: `w1` and `w2` each enroll. Consequence: finer revocation; more enrollments; the node binding becomes a field of each worker certificate and constrains OD-20.
+
+Recommendation: **A**. Workers on one machine share one OS trust domain anyway (same account in V1, `mcworker` for containers).
+
+### OD-46: How a cross-owner read or cancel is answered
+
+- **A. 404 `JOB_NOT_FOUND`, identical to a missing job.** Consequence: a client cannot learn whether another client's job ID exists; `docs/security/test-plan.md` section 3.2 says 403 and is amended (AM-7).
+- **B. 403 `FORBIDDEN`.** Consequence: clearer error for a confused user; confirms the job exists. Matches the current test-plan row.
+
+Recommendation: **A**. Job IDs appear in logs and scripts, and existence is information a narrow token should not get.
+
+## 17. What this ADR could not decide
+
+- The limit numbers of Section 8 and the cache interval of Section 5.3 need a measured run (slice V3-2e); every value here is a placeholder.
+- The cost of TLS handshakes and per-request cache lookups on worker poll latency is not measured; V3-2a should run the existing `mcbench` scenarios with `on` and `off` and report both.
+- Whether `off` mode survives into V3-4 and later (Section 12).
