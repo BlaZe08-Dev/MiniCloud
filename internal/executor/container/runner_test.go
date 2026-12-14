@@ -512,7 +512,7 @@ func TestExecute_OutputCaps(t *testing.T) {
 }
 
 // TestExecute_TimeoutRemovesContainer: a run past the deadline is the existing timeout (TRANSIENT)
-// and the container is still removed with a fresh context.
+// and the stop path (Section 7.4) stops and removes the container with a fresh context.
 func TestExecute_TimeoutRemovesContainer(t *testing.T) {
 	f := newFake(t, happy(t, 0, resp{SleepMS: 10_000}))
 	reg := executor.NewRegistry()
@@ -525,8 +525,9 @@ func TestExecute_TimeoutRemovesContainer(t *testing.T) {
 	if d := time.Since(start); d > 8*time.Second {
 		t.Fatalf("Execute took %v; the killed CLI held it", d)
 	}
-	if got := f.keys(); !slices.Equal(got, []string{"image inspect", "rm", "create", "inspect", "start", "rm"}) {
-		t.Fatalf("calls %v, want the final rm -f after the timeout", got)
+	// V3-1c: the Section 7.4 stop path replaces V3-1b's interim rm -f.
+	if got := f.keys(); !slices.Equal(got, []string{"image inspect", "rm", "create", "inspect", "start", "stop", "rm"}) {
+		t.Fatalf("calls %v, want the stop path (stop, rm -f) after the timeout", got)
 	}
 }
 

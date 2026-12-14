@@ -38,6 +38,7 @@ type resp struct {
 }
 
 type call struct {
+	PID    int      `json:"pid"`
 	Config string   `json:"config"`
 	Args   []string `json:"args"`
 	Env    []string `json:"env"`
@@ -57,7 +58,7 @@ func key(args []string) string {
 func fakeDocker() int {
 	dir := strings.TrimPrefix(os.Getenv("DOCKER_HOST"), "fake://")
 	args := os.Args[1:]
-	c := call{Env: os.Environ()}
+	c := call{PID: os.Getpid(), Env: os.Environ()}
 	if len(args) >= 2 && args[0] == "--config" {
 		c.Config, args = args[1], args[2:]
 	}

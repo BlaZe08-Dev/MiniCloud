@@ -104,7 +104,7 @@ func (t *Task) canary(ctx context.Context, image string) error {
 	}
 	s := spec{
 		name:    "mc-canary-" + hex.EncodeToString(b[:]),
-		labels:  [][2]string{{LabelManaged, "1"}, {LabelWorkerID, t.Config.WorkerID}},
+		labels:  t.managedLabels([2]string{LabelWorkerID, t.Config.WorkerID}),
 		image:   image,
 		command: []string{CanaryCommand},
 		lim:     ResolvedLimits{MemoryMB: MinMemoryMB, CPUsMilli: DefaultCPUsMilli, PIDs: DefaultPIDs, TmpfsMB: DefaultTmpfsMB},
