@@ -93,7 +93,7 @@ const (
 
 	// ContainerOverheadMB is host memory outside the container per running attempt (attached docker
 	// CLI plus containerd shim), which the worker's final memory check adds to a container job's
-	// memory_mb (ADR-0023 Section 7.5, V3-1f). Measured (TestDocker_Measure_ConcurrentOverhead,
+	// memory_mb through Task.HostOverheadMB (ADR-0023 Section 7.5, V3-1f). Measured (TestDocker_Measure_ConcurrentOverhead,
 	// reports/claude/V3-1f.md): about 39 MiB PSS for one container, about 15 MiB PSS and 14 MiB
 	// anonymous per extra one; 48 covers one container with margin.
 	ContainerOverheadMB = 48
@@ -174,6 +174,10 @@ type Task struct {
 func (t *Task) Name() string {
 	return TaskName
 }
+
+// HostOverheadMB is ContainerOverheadMB. The worker reads it through an interface because cmd/worker
+// must not import this package (OD-30 C).
+func (t *Task) HostOverheadMB() int64 { return ContainerOverheadMB }
 
 // Validate decodes and validates a container task payload against t.Config (ADR-0024 Section 4.2).
 func (t *Task) Validate(payload []byte) error {

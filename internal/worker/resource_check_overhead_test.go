@@ -7,42 +7,53 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor/container"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/worker"
 )
 
-// V3-1f: the final memory check adds container.ContainerOverheadMB to a container job's memory_mb.
+// V3-1f: the final memory check adds a task's HostOverheadMB (the container task's
+// container.ContainerOverheadMB) to the job's memory_mb. This file is a test, so it may import the
+// container package; cmd/worker may not (OD-30 C).
 
-// oasg is dasg for the given task type.
-func oasg(id, taskType string, memMB int64) *coordinator.WorkAssignment {
-	a := dasg(id, mem(memMB), rcOK)
-	a.TaskType = taskType
-	return a
+// ovSpy is the spy with a host overhead, as the container task has.
+type ovSpy struct {
+	*spyTask
+	o int64
+}
+
+func (s ovSpy) HostOverheadMB() int64 { return s.o }
+
+func withOverhead(o int64) func(*spyTask) executor.Task {
+	return func(s *spyTask) executor.Task { return ovSpy{s, o} }
+}
+
+func TestWorker_Check_ContainerTaskOverhead(t *testing.T) {
+	if got := (&container.Task{}).HostOverheadMB(); got != container.ContainerOverheadMB || got <= 0 {
+		t.Fatalf("container.Task HostOverheadMB = %d, want ContainerOverheadMB %d (> 0)", got, container.ContainerOverheadMB)
+	}
 }
 
 func TestWorker_Check_ContainerOverhead(t *testing.T) {
 	const memMB = 64
+	const o = container.ContainerOverheadMB
 	fit := rcOK.MemoryReserveMB + memMB // room for the job without the overhead
 	cases := []struct {
-		name     string
-		taskType string
-		availMB  int64
-		run      bool
+		name    string
+		wrap    func(*spyTask) executor.Task
+		availMB int64
+		run     bool
 	}{
-		{"container fits only without the overhead: declines", container.TaskName, fit + container.ContainerOverheadMB - 1, false},
-		{"container fits with the overhead: runs", container.TaskName, fit + container.ContainerOverheadMB, true},
-		{"other task at exact fit: runs (no overhead)", "spy", fit, true},
-		{"other task one MiB short: declines", "spy", fit - 1, false},
+		{"container fits only without the overhead: declines", withOverhead(o), fit + o - 1, false},
+		{"container fits with the overhead: runs", withOverhead(o), fit + o, true},
+		{"other task at exact fit: runs (no overhead)", nil, fit, true},
+		{"other task one MiB short: declines", nil, fit - 1, false},
+		{"negative overhead does not lower the demand", withOverhead(-10), fit - 1, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			name := c.taskType
-			if name == "spy" {
-				name = ""
-			}
-			r := newCRigNamed(t, &memProbe{avail: availMiB(c.availMB)}, 1, name)
-			r.agent.ExecuteAndReport(context.Background(), oasg("a1", c.taskType, memMB))
+			r := newCRigTask(t, &memProbe{avail: availMiB(c.availMB)}, 1, c.wrap)
+			r.agent.ExecuteAndReport(context.Background(), dasg("a1", mem(memMB), rcOK))
 			if got := r.spy.calls.Load() == 1; got != c.run {
 				t.Fatalf("executions %d, want run=%v; declines %v", r.spy.calls.Load(), c.run, declineReasons(r.coord))
 			}
@@ -64,13 +75,13 @@ func TestWorker_Check_ContainerOverhead_CountsInRecent(t *testing.T) {
 		availMB int64
 		second  bool
 	}{{rcOK.MemoryReserveMB + 2*per, true}, {rcOK.MemoryReserveMB + 2*per - 1, false}} {
-		r := newCRigNamed(t, &memProbe{avail: availMiB(c.availMB)}, 2, container.TaskName)
+		r := newCRigTask(t, &memProbe{avail: availMiB(c.availMB)}, 2, withOverhead(container.ContainerOverheadMB))
 		r.spy.release = make(chan struct{})
 		r.spy.started = make(chan string, 2)
 		ctx := context.Background()
-		d1 := r.runAsync(ctx, oasg("a1", container.TaskName, memMB))
+		d1 := r.runAsync(ctx, dasg("a1", mem(memMB), rcOK))
 		<-r.spy.started
-		d2 := r.runAsync(ctx, oasg("a2", container.TaskName, memMB))
+		d2 := r.runAsync(ctx, dasg("a2", mem(memMB), rcOK))
 		if c.second {
 			select {
 			case <-r.spy.started:
@@ -97,11 +108,11 @@ func TestWorker_Check_ContainerOverhead_CountsInRecent(t *testing.T) {
 	}
 }
 
-// TestWorker_Check_ContainerOverhead_NoWrap: a container demand near MaxInt64 saturates instead of
-// wrapping negative, and declines memory.
+// TestWorker_Check_ContainerOverhead_NoWrap: a demand near MaxInt64 plus the overhead saturates
+// instead of wrapping negative, and declines memory.
 func TestWorker_Check_ContainerOverhead_NoWrap(t *testing.T) {
-	r := newCRigNamed(t, &memProbe{avail: ptrI(math.MaxInt64)}, 1, container.TaskName)
-	r.agent.ExecuteAndReport(context.Background(), oasg("a1", container.TaskName, math.MaxInt64-1))
+	r := newCRigTask(t, &memProbe{avail: ptrI(math.MaxInt64)}, 1, withOverhead(container.ContainerOverheadMB))
+	r.agent.ExecuteAndReport(context.Background(), dasg("a1", mem(math.MaxInt64-1), rcOK))
 	if got := declineReasons(r.coord); !slices.Equal(got, []string{"memory"}) || r.spy.calls.Load() != 0 {
 		t.Fatalf("declines %v executions %d, want [memory] and 0", got, r.spy.calls.Load())
 	}
