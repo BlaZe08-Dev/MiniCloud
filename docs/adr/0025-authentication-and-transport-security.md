@@ -285,11 +285,37 @@ The CSR's public key is what is signed; the coordinator ignores every CSR field 
 
 [Proposed] In `CommitAttempt`, `RenewLease` and `DeclineAttempt`, both repositories:
 
-1. Read the attempt row by ID **without** a lock: `worker_id`, `lease_token_hash`.
-2. Not found, or token digest mismatch (constant-time), or worker mismatch: return the error the code returns today for that case (`ErrAttemptNotFound`, `ErrStaleAttempt` 409, `WorkerMismatchError` 403). No lock taken, no event written, no state read beyond the attempt row.
-3. Only then lock the job row and run today's evaluation order unchanged (terminality, lease expiry, symmetric accept-until-swept).
+1. Read, without a lock, the job and the named attempt of that job in one query: `SELECT a.worker_id, a.lease_token_hash FROM jobs j LEFT JOIN attempts a ON a.id = $1 AND a.job_id = j.id WHERE j.id = $2`. The `a.job_id = j.id` condition (that is, `attempts.id = $1 AND attempts.job_id = $2`) means an attempt ID of another job is treated as unknown and its own token or worker can never pass step 2. The in-memory repository does the same check: the attempt must exist and its `JobID` must equal the job ID.
+2. Answer without locking, writing an event or reading more state, in this order: no job row: `ErrJobNotFound` (404, as today); no attempt row: `ErrStaleAttempt` (409 `STALE_ATTEMPT_REJECTED`, which is what an unknown attempt ID or an attempt of another job gets today on a non-terminal job: `unknown_attempt_on_running_job` in both `zz_audit_v23d1_test.go`, and the `unknown_attempt` and `attempt_of_another_job` cases of `RunRenewLeaseAcceptUntilSweptConformance`); token digest mismatch (constant-time): `ErrStaleAttempt`; `worker_id` mismatch: `WorkerMismatchError` (403). Token before worker, as today (`ErrorOrder` in `internal/storage/storagetest/decline.go`, "wrong token and wrong worker: stale first").
+3. Only then lock the job row and run today's evaluation order unchanged (terminality, `LOST`, supersession, attempt state, lease expiry, symmetric accept-until-swept). The token and worker checks inside that order stay and are now always passed.
 
-Behaviour change, in every mode: a commit with a wrong token for a running attempt of an already-terminal job now gets 409 `STALE_ATTEMPT_REJECTED` instead of 409 `JOB_ALREADY_TERMINAL`, and no longer closes the attempt or writes `DIAGNOSTIC_LATE_RESULT`; the sweeper closes it at lease expiry as for any silent worker (SEC-022's slot-leak fix is unaffected because it acts on valid commits and on the sweeper). A request that is valid today (correct token) gets the same answer as today. Needs an ADR-0014 amendment and a CHANGELOG "Behaviour change" entry (AM-1). It applies in `off` mode too, because it is cheaper and closes SEC-027's lock contention there as well. [Proposed]
+`ErrAttemptNotFound` (404) is not used by step 2. Today it is reachable only when the job's current attempt ID names a missing row, a state the repositories never create (`jobs.current_attempt_id` has no foreign key, so it is not impossible, only unreached); answering 404 for an unknown attempt ID would change the answer on running jobs as well and would tell a caller which attempt IDs exist.
+
+**A valid request gets today's exact answer in every job and attempt state.** Valid means: the attempt exists and belongs to the named job, the token is that attempt's token, and `worker_id` is that attempt's worker. Such a request passes step 2 untouched and step 3 is today's code. An unknown job ID also gets today's answer.
+
+**Every answer that changes** (all modes, all three methods unless stated; "today" is `origin/main` at this ADR):
+
+| Request | Job or attempt state | Today | After V3-2d |
+|---|---|---|---|
+| wrong token | job terminal, attempt `RUNNING` (commit, decline) | 409 `JOB_ALREADY_TERMINAL`; the attempt is closed and the slot freed (SEC-022 `rejectTerminalCommit`) | 409 `STALE_ATTEMPT_REJECTED`; nothing written; the sweeper closes the attempt at lease expiry |
+| wrong token | job terminal, attempt not `RUNNING` (renew, or any method on a closed attempt) | 409 `JOB_ALREADY_TERMINAL` | 409 `STALE_ATTEMPT_REJECTED` |
+| wrong token | attempt `LOST` (swept), with or without a newer attempt | 409 `LEASE_EXPIRED` (`ErrLeaseExpired`); commit also writes `DIAGNOSTIC_LATE_RESULT` | 409 `STALE_ATTEMPT_REJECTED` (`ErrStaleAttempt`); no diagnostic |
+| unknown attempt ID, or an attempt ID of another job | job terminal | 409 `JOB_ALREADY_TERMINAL` (`ErrJobAlreadyTerminal`) | 409 `STALE_ATTEMPT_REJECTED` (`ErrStaleAttempt`) |
+| right token, wrong `worker_id` | job terminal (any attempt state) | 409 `JOB_ALREADY_TERMINAL`; commit and decline on a `RUNNING` attempt also close it | 403 `WORKER_MISMATCH` (`WorkerMismatchError`); nothing written |
+| right token, wrong `worker_id` | attempt `LOST` | 409 `LEASE_EXPIRED`; commit writes `DIAGNOSTIC_LATE_RESULT` | 403 `WORKER_MISMATCH`; no diagnostic |
+| right token, wrong `worker_id` | attempt superseded but not `LOST`, or `COMPLETED`, `FAILED`, `CANCELLED`, `TIMED_OUT` | 409 `STALE_ATTEMPT_REJECTED` | 403 `WORKER_MISMATCH` |
+
+A wrong token together with a wrong worker follows the wrong-token rows. Today a commit rejected on a terminal job also writes `DIAGNOSTIC_LATE_RESULT` for any attempt of that job (at most one per attempt); after V3-2d only a request that passes step 2 can write it. Every changed answer goes to a request that names an attempt it cannot prove it holds; none of them changes job state. SEC-022's slot-leak fix is unaffected for valid late commits (they still reach `rejectTerminalCommit`); a `RUNNING` attempt of a terminal job whose worker is silent or sends a wrong token is closed by `SweepExpiredLeases` at lease expiry, as for any silent worker.
+
+**Existing tests that assert today's answers** and that V3-2d changes deliberately, in the same commit as the code, each with a comment naming this section:
+
+- `internal/storage/storagetest/conformance.go`: `RunCommitAttemptConflictOrderConformance` subtest `lost_is_evaluated_before_token_mismatch_and_supersession` ("old attempt, wrong token: want ErrLeaseExpired (LOST precedes token mismatch)"); `RunRenewLeaseRejectedAfterLostConformance` ("wrong token on a LOST attempt: want ErrLeaseExpired").
+- `internal/storage/storagetest/decline.go`: `ErrorOrder`, "lost, wrong token and worker" (want `ErrLeaseExpired`).
+- `internal/storage/zz_audit_v23d1_test.go` and `internal/storage/postgres/zz_audit_v23d1_test.go`: cases `terminal_unknown_attempt` (want `ErrJobAlreadyTerminal`) and `lost_and_superseded_attempt` (wrong token, want `ErrLeaseExpired` and a commit event).
+
+Found with `git grep` over `*_test.go` and `internal/storage/storagetest` for wrong, unknown and foreign tokens, attempts and workers; V3-2d re-runs that search and adds a conformance case for every row of the table above, plus one proving the valid-request answer is unchanged in each state.
+
+Needs an ADR-0014 amendment and a CHANGELOG "Behaviour change" entry listing the table above (AM-1). It applies in `off` mode too, because it is cheaper and closes SEC-027's lock contention there as well. [Proposed]
 
 ## 7. Authorization
 
@@ -418,7 +444,7 @@ The default for `mc admin client create` without `--scopes` is `jobs:submit jobs
 
 [Proposed]
 
-- **`/v1`:** additive. New routes (`/v1/enroll`, `/v1/enroll/renew`, `/v1/admin/...`), new error codes (`UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `QUEUE_LIMIT`, `QUEUE_FULL`, `NODE_ALREADY_ENROLLED`), no field removed. With `off`, every response is byte-identical to today except the SEC-024 ordering change (Section 6.6, AM-1) and the OD-40 startup refusal. With `on`, 401/403/404/429 for requests that lack a credential, scope or ownership: that is the purpose, and `on` is opt-in.
+- **`/v1`:** additive. New routes (`/v1/enroll`, `/v1/enroll/renew`, `/v1/admin/...`), new error codes (`UNAUTHENTICATED`, `FORBIDDEN`, `RATE_LIMITED`, `QUEUE_LIMIT`, `QUEUE_FULL`, `NODE_ALREADY_ENROLLED`), no field removed. With `off`, every response is byte-identical to today except the SEC-024 ordering change for requests with a wrong token, worker or attempt ID (Section 6.6 table, AM-1) and the OD-40 startup refusal. With `on`, 401/403/404/429 for requests that lack a credential, scope or ownership: that is the purpose, and `on` is opt-in.
 - **Existing local setups:** unchanged while `off`. Moving to `on`: `coordinator ca init`, `coordinator ca issue-server`, `coordinator admin bootstrap`, enroll each worker, give `mc` a token and the CA. A runbook in `docs/configuration.md` (AM-5).
 - **Tests and `make` targets:** the default `off` keeps `make gate`, `make test-db`, `make test-security`, `make demo` and `make bench` as they are. New tests build TLS with `httptest.NewUnstartedServer` plus `StartTLS`, and certificates generated in memory by a test helper (no key file in the repository).
 - **Old workers against an `on` coordinator:** they speak plain HTTP and fail; intended. Old and new worker coexistence is V3-3.
@@ -451,7 +477,7 @@ Order: a, then b and d in either order, then c, then e and f, then g, then h. V3
 
 | ID | Target | Change | Slice |
 |---|---|---|---|
-| AM-1 | ADR-0014 Section 1 renew contract and commit order; CHANGELOG "Behaviour change" | token and worker check before job lock and terminality (Section 6.6) | V3-2d |
+| AM-1 | ADR-0014 Section 1 renew contract and commit order; CHANGELOG "Behaviour change"; the tests listed in Section 6.6 | token and worker check before job lock and terminality (Section 6.6, step 1 scoped to the job). Every changed answer of the Section 6.6 table goes in the entry: wrong token on a terminal job or a `LOST` attempt (`ErrJobAlreadyTerminal` or `ErrLeaseExpired` -> `ErrStaleAttempt`); unknown or foreign attempt ID on a terminal job (`ErrJobAlreadyTerminal` -> `ErrStaleAttempt`); right token and wrong `worker_id` on a terminal, `LOST`, superseded or closed attempt (-> `WorkerMismatchError` 403). A valid request gets today's answer in every state | V3-2d |
 | AM-2 | `AGENTS.md` section 2 | the SEC-004 accepted gap applies only to `off` mode on loopback | V3-2h |
 | AM-3 | ADR-0022 Section 4.4 | with `on`, node routes are served to authenticated nodes regardless of address; the loopback rule applies to `off` only | V3-2c |
 | AM-4 | ADR-0024 Sections 4.4 and 13.1 item 6; `tests/review/container_disabled_guard_test.go` | container enabled only under Section 7.4; decline restricted; guard test replaced | V3-2g |
