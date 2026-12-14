@@ -38,6 +38,9 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1d2-audit | Audit V3-1d2 lifecycle tests, setuid probe, /dev/shm, overhead, and F-V3-1d1-audit-1 | Claude Code (claude) | Gemini | agent/gemini/V3-1d2-audit | in progress |
 | V3-1f | Worker memory reserve for container overhead (final memory check) | Claude Code (claude) | Gemini | agent/claude/V3-1f | in progress |
 | V3-1e | ADR-0024 record of what was built and measured, test-plan rows, gate evidence (docs only) | Gemini | orchestrator review | agent/gemini/V3-1e | in progress |
+| V3-2-ADR | Authentication, authorization and transport security design, ADR-0025 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-2-ADR | in progress |
+| V3-2-ADR-audit | Audit ADR-0025 authentication, authorization and transport security design | Claude Code (claude) | Gemini | agent/gemini/V3-2-ADR-audit | in progress |
+| V3-2-ACCEPT | Record owner answers OD-37 to OD-46 in ADR-0025, Status Accepted (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-2-ADR | in progress |
 | V3-1f-audit | Audit V3-1f worker memory reserve for container overhead | Claude Code (claude) | Gemini | agent/gemini/V3-1f-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
@@ -105,6 +108,20 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: update `docs/adr/0024-docker-executor.md` with every agreed difference from `V3-1c`, `V3-1d1`, and `V3-1d2` (including Section 7.4/7.6/8.1/11.1–11.5/4.3/13.1 and `/dev/shm` decision), update `docs/security/test-plan.md` section 3.1, `AGENTS.md` section 5 (AM-3), `CHANGELOG.md` [Unreleased], `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md`.
 - Owned files: `docs/adr/0024-docker-executor.md`, `docs/security/test-plan.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/gemini/V3-1e.md`.
 
+### V3-2-ADR — Authentication, authorization and transport security design, ADR-0025 Proposed (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2-ADR`, based on `origin/main` at `9b07890`. Status: in progress.
+- Goal: write `docs/adr/0025-authentication-and-transport-security.md` (Status Proposed): scope and threat model, TLS and mTLS, CA, API tokens, node enrollment and identity binding, lease-token-first checks (SEC-024, SEC-025, SEC-027), scopes and job ownership (SEC-069 part 2), container jobs after V3-2 (ADR-0024 OD-30 C), limits (SEC-047, SEC-063), audit events, storage, rollout, testing plan, slices V3-2a to V3-2h, owner questions OD-37 to OD-46. Design only: no code, migration, key or certificate, no change to any other ADR (amendments listed as AM-n).
+- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2-ADR.md`.
+
+### V3-2-ADR-audit — Audit ADR-0025 authentication, authorization and transport security design
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2-ADR-audit`, based on `origin/agent/claude/V3-2-ADR` at `bc766be`. Status: in progress.
+- Goal: design review of `docs/adr/0025-authentication-and-transport-security.md` and `reports/claude/V3-2-ADR.md`: verify `[Decided: ...]` citations, revocation timing, Section 6.6 behaviour changes and SEC-022 safety, enrollment and CSR checks, CA/key file rules and TLS 1.3 client support, mode transitions, scope/route mapping, limits/audit/migrations, testing/slicing/V3 gate coverage, OD-37..OD-46, and AM-7 test-plan conflicts.
+- Owned files: `reports/gemini/V3-2-ADR-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-2-ACCEPT — Record owner answers OD-37 to OD-46 in ADR-0025, Status Accepted (docs only)
+- Builder: Claude Code (`claude`). Reviewer: orchestrator review. Branch: `agent/claude/V3-2-ADR`, at `79264eb`. Status: in progress.
+- Goal: ADR-0025 Status Accepted (2026-12-14) with the owner answers (OD-37 A, OD-38 C, OD-39 D, OD-40 A, OD-41 B, OD-42 A, OD-43 A, OD-44 C, OD-45 A, OD-46 A); labels become `[Decided: owner OD-n]`; design the OD-39 D pending-node and approval consequences and the OD-44 C retention setting (`MINICLOUD_AUDIT_RETENTION`) as Proposed; confirm OD-46 A in AM-7 and Section 7.2. No other ADR, no test-plan edit.
+- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2-ACCEPT.md`.
 ### V3-1f-audit — Audit V3-1f worker memory reserve for container overhead
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1f-audit`, based on `origin/agent/claude/V3-1f` (`4c9bdbd`) with `origin/main` (`9b07890`) merged. Status: in progress.
 - Goal: audit `V3-1f`: verify production diff scope, interface-based overhead lookup, OD-30 C guard, saturation and non-positive overhead handling; run `TestDocker_Measure_ConcurrentOverhead` via `make test-docker` and compare PSS/anonymous numbers and 48 MiB justification; verify decline path and re-run 2+ mutation proofs; evaluate surviving mutant M5 (`o > 0` vs `o != 0`) and orchestrator decisions.
