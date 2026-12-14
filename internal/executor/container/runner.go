@@ -255,7 +255,8 @@ func equalStrings(a, b []string) bool {
 }
 
 // verifyMismatches compares a created container against ADR-0024 Section 6.3 step 2 and returns the
-// names of the fields that differ (never their values). A missing field is a mismatch.
+// names of the fields that differ (never their values). A missing field is a mismatch, except
+// HostConfig.Mounts: Docker omits that key when it is empty (measured under mcworker, 2026-12-14).
 func verifyMismatches(c map[string]any, s spec) []string {
 	var bad []string
 	str := func(want string, path ...string) {
@@ -307,7 +308,9 @@ func verifyMismatches(c map[string]any, s spec) []string {
 		bad = append(bad, "HostConfig.Tmpfs")
 	}
 	empty(h, "Binds")
-	empty(h, "Mounts")
+	if v, ok := field(c, h, "Mounts"); ok && !isEmptyList(v, ok) {
+		bad = append(bad, "HostConfig.Mounts")
+	}
 	empty(h, "VolumesFrom")
 	empty("Mounts")
 	empty(h, "Devices")

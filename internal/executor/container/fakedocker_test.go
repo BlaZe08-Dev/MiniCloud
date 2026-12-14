@@ -172,6 +172,7 @@ const testImage = "docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc
 
 // goodInspect is the docker inspect object of a correctly created container, in the shape measured
 // in ADR-0024 Section 1.3 P5 (reports/claude/V3-1-ADR.md, "HostConfig.CapAdd": null and so on).
+// HostConfig.Mounts is absent, as the real daemon omits it when empty (measured 2026-12-14).
 func goodInspect(lim ResolvedLimits, cmd []string) map[string]any {
 	mem := lim.MemoryMB * 1048576
 	c := make([]any, len(cmd))
@@ -192,7 +193,7 @@ func goodInspect(lim ResolvedLimits, cmd []string) map[string]any {
 			"NetworkMode": "none", "ReadonlyRootfs": true, "Privileged": false,
 			"CapDrop": []any{"ALL"}, "CapAdd": nil, "SecurityOpt": []any{"no-new-privileges"},
 			"Memory": mem, "MemorySwap": mem, "NanoCpus": int64(lim.CPUsMilli) * 1000000, "PidsLimit": lim.PIDs,
-			"Binds": nil, "Mounts": nil, "VolumesFrom": nil, "Devices": []any{},
+			"Binds": nil, "VolumesFrom": nil, "Devices": []any{},
 			"Tmpfs": map[string]any{
 				"/tmp":  "rw,nosuid,nodev,size=8m",
 				"/work": fmt.Sprintf("rw,nosuid,nodev,size=%dm,mode=1777", lim.TmpfsMB),
