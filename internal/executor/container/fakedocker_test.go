@@ -24,8 +24,11 @@ func TestMain(m *testing.M) {
 		// because the runner passes only PATH and DOCKER_HOST.
 		syscall.Exit(fakeDocker())
 	}
-	os.Exit(m.Run())
+	os.Exit(runTests(m))
 }
+
+// runTests runs the tests; the docker-tag build replaces it to add its preflight and end check.
+var runTests = (*testing.M).Run
 
 // resp is one scripted answer. Responses of a key are used in order; the last one repeats.
 type resp struct {
