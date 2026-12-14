@@ -2,21 +2,25 @@
 
 package container
 
-// Real-Docker tests (ADR-0024 Section 11.1). Run only as mcworker through the T1 wrapper:
+// Real-Docker tests (ADR-0024 Section 11.1). Run only as mcworker through the T1 wrapper, with
+// make test-docker (Makefile), which builds this binary and runs it as
 //
-//	go test -c -tags docker -o container.test ./internal/executor/container/
-//	sudo -u mcworker /usr/local/libexec/minicloud/mc-test-as-mcworker -test.v -test.run=Docker < container.test
+//	sudo -n -u mcworker /usr/local/libexec/minicloud/mc-test-as-mcworker -test.v -test.run=^TestDocker_ < container.test
 //
-// The wrapper sets DOCKER_HOST to mcworker's rootless socket. Every container has --network none and
-// the labels io.minicloud.managed=1 and io.minicloud.test_run=v3-1c; each test ends by asserting
-// that no container with that test_run label remains. Config.TestRun restricts the reapers to that
-// label, so they cannot touch any other container on the daemon.
+// The wrapper sets DOCKER_HOST to mcworker's rootless socket. TestMain picks a random run label;
+// every container carries io.minicloud.managed=1 and io.minicloud.test_run=<that label>, and its name
+// contains the label, so two runs at once never share a container name. Config.TestRun restricts the
+// reapers to the label. After the tests TestMain asserts that no container with the label remains.
+// Docker unreachable or the image missing is a FAIL with what to do, never a SKIP.
 
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -32,30 +36,112 @@ import (
 )
 
 const testRunLabel = LabelTestRun
-const testRun = "v3-1c"
 
-// realTask is a Task on the real daemon. Docker absent or DOCKER_HOST unset is a FAIL, not a SKIP.
-func realTask(t *testing.T) *Task {
-	t.Helper()
+// dockerTestImage is the pinned test image; make test-docker DOCKER_TEST_IMAGE=... overrides it
+// with -ldflags -X (used to show the missing-image FAIL).
+var dockerTestImage = testImage
+
+// testRun is this run's io.minicloud.test_run value, set by TestMain.
+var testRun string
+
+func init() { runTests = dockerMain }
+
+// newRunLabel is "run-" and 16 random hex digits: 20 characters of [a-z0-9-], valid for Config.TestRun.
+func newRunLabel() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return "run-" + hex.EncodeToString(b[:])
+}
+
+// nm is a container or attempt name unique to this run.
+func nm(s string) string { return testRun + "-" + s }
+
+// dockerMain is TestMain for the docker build: preflight, the tests, then the end check.
+func dockerMain(m *testing.M) int {
+	testRun = newRunLabel()
+	cfgDir, err := os.MkdirTemp("", "mc-docker-cfg-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "FAIL: preflight:", err)
+		return 1
+	}
+	defer os.RemoveAll(cfgDir)
+	task, err := newRealTask(cfgDir)
+	if err == nil {
+		err = preflight(task)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "FAIL: preflight:", err)
+		return 1
+	}
+	fmt.Printf("test run label %s=%s, image %s\n", LabelTestRun, testRun, dockerTestImage)
+	code := m.Run()
+	if err := endCheck(task, testRun); err != nil {
+		fmt.Fprintln(os.Stderr, "FAIL: end check:", err)
+		return 1
+	}
+	fmt.Printf("end check: no container with label %s=%s remains\n", LabelTestRun, testRun)
+	return code
+}
+
+func newRealTask(cfgDir string) (*Task, error) {
 	host := os.Getenv("DOCKER_HOST")
 	if !strings.HasPrefix(host, "unix:///run/user/") {
-		t.Fatalf("DOCKER_HOST=%q: run through the mcworker wrapper", host)
+		return nil, fmt.Errorf("DOCKER_HOST=%q: run through make test-docker (the mcworker T1 wrapper)", host)
 	}
 	return &Task{Config: Config{
-		AllowedImages: []string{testImage},
+		AllowedImages: []string{dockerTestImage},
 		DockerPath:    "/usr/bin/docker",
 		DockerHost:    host,
-		ConfigDir:     t.TempDir(),
-		WorkerID:      "w_v3_1c",
+		ConfigDir:     cfgDir,
+		WorkerID:      "w_v3_1d",
 		TestRun:       testRun,
-	}}
+	}}, nil
+}
+
+// preflight fails when the daemon is unreachable or the pinned image is not in the mcworker daemon.
+func preflight(task *Task) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if out, err := task.dockerOut(ctx, "version", "--format", "{{.Server.Version}}"); err != nil {
+		return fmt.Errorf("docker daemon at %s unreachable: %v %s", task.Config.DockerHost, err, out)
+	}
+	if _, err := task.dockerOut(ctx, "image", "inspect", "--format", "{{.Id}}", dockerTestImage); err != nil {
+		return fmt.Errorf("image %s is not in the mcworker daemon (tests never pull). Run as mcworker "+
+			"(docs/runbooks/mcworker-rootless-docker.md Step 6):\n  DOCKER_HOST=\"unix:///run/user/$(id -u)/docker.sock\" docker pull %s",
+			dockerTestImage, dockerTestImage)
+	}
+	return nil
+}
+
+// endCheck fails when any container with io.minicloud.test_run=<run> exists. It looks at nothing else.
+func endCheck(task *Task, run string) error {
+	out, err := task.dockerOut(context.Background(), "ps", "--all", "--filter", "label="+LabelTestRun+"="+run, "--format", "{{.Names}}")
+	if err != nil {
+		return fmt.Errorf("docker ps: %w", err)
+	}
+	if s := strings.TrimSpace(string(out)); s != "" {
+		return fmt.Errorf("containers left with %s=%s: %q", LabelTestRun, run, s)
+	}
+	return nil
+}
+
+// realTask is a Task on the real daemon with this run's label.
+func realTask(t *testing.T) *Task {
+	t.Helper()
+	task, err := newRealTask(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task
 }
 
 func realSpec(name string, cmd []string) spec {
 	return spec{
 		name:    name,
 		labels:  [][2]string{{LabelManaged, "1"}, {testRunLabel, testRun}, {LabelAttemptID, name}},
-		image:   testImage,
+		image:   dockerTestImage,
 		command: cmd,
 		lim:     ResolvedLimits{MemoryMB: 32, CPUsMilli: 500, PIDs: 64, TmpfsMB: 16},
 	}
@@ -63,9 +149,8 @@ func realSpec(name string, cmd []string) spec {
 
 func assertNoLeftover(t *testing.T, task *Task) {
 	t.Helper()
-	out, err := task.dockerOut(context.Background(), "ps", "-a", "--filter", "label="+testRunLabel+"="+testRun, "--format", "{{.Names}}")
-	if err != nil || strings.TrimSpace(string(out)) != "" {
-		t.Fatalf("leftover containers %q, err %v", out, err)
+	if err := endCheck(task, testRun); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -89,10 +174,10 @@ func TestDocker_RunnerEndToEnd(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			if _, err := task.dockerOut(ctx, "image", "inspect", "--format", "{{.Id}}", testImage); err != nil {
+			if _, err := task.dockerOut(ctx, "image", "inspect", "--format", "{{.Id}}", dockerTestImage); err != nil {
 				t.Fatalf("image inspect: %v (image must be pre-pulled into the mcworker daemon)", err)
 			}
-			s := realSpec("mc-v3-1c-"+c.name, c.cmd)
+			s := realSpec("mc-"+nm(c.name), c.cmd)
 			task.remove(s.name)
 			defer func() { task.remove(s.name); assertNoLeftover(t, task) }()
 			if err := task.createAndVerify(ctx, s); err != nil {
@@ -128,7 +213,7 @@ func TestDocker_VerifyCatchesMissingFlag(t *testing.T) {
 	task := realTask(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	s := realSpec("mc-v3-1c-nocapdrop", []string{"id"})
+	s := realSpec("mc-"+nm("nocapdrop"), []string{"id"})
 	args := createArgs(s)
 	i := slices.Index(args, "--cap-drop")
 	if i < 0 || args[i+1] != "ALL" {
@@ -190,11 +275,11 @@ func captureLog(t *testing.T) *bytes.Buffer {
 
 func realRunCtx(ctx context.Context, attempt string) context.Context {
 	return executor.WithAttempt(executor.WithMemoryMB(ctx, 64),
-		executor.AttemptInfo{JobID: "job_v3_1c", AttemptID: attempt, TimeoutSeconds: 2})
+		executor.AttemptInfo{JobID: "job_v3_1d", AttemptID: attempt, TimeoutSeconds: 2})
 }
 
 func realPayload(cmd ...string) []byte {
-	raw, _ := json.Marshal(map[string]any{"image": testImage, "command": cmd})
+	raw, _ := json.Marshal(map[string]any{"image": dockerTestImage, "command": cmd})
 	return raw
 }
 
@@ -212,7 +297,7 @@ func TestDocker_StopOnTimeout(t *testing.T) {
 	reg := executor.NewRegistry()
 	reg.Register(task)
 	start := time.Now()
-	_, code, err := reg.Execute(realRunCtx(context.Background(), "v3-1c-timeout"), TaskName, realPayload("sleep", "300"), 2*time.Second)
+	_, code, err := reg.Execute(realRunCtx(context.Background(), nm("timeout")), TaskName, realPayload("sleep", "300"), 2*time.Second)
 	d := time.Since(start)
 	t.Logf("Execute returned after %v: code %d err %v", d, code, err)
 	if !errors.Is(err, domain.ErrTaskTimeout) || code != 1 || executor.Classify(err) != domain.ClassTransient {
@@ -221,7 +306,7 @@ func TestDocker_StopOnTimeout(t *testing.T) {
 	if d > 2*time.Second+DefaultStopBudget {
 		t.Fatalf("took %v, past timeout + stop budget", d)
 	}
-	if exists(task, "mc-v3-1c-timeout") {
+	if exists(task, "mc-"+nm("timeout")) {
 		t.Fatal("container still exists after the stop path")
 	}
 	if strings.Contains(logs.String(), "stop path step failed") {
@@ -262,7 +347,7 @@ func runCancelled(t *testing.T, attempt string, cmd ...string) time.Duration {
 // TestDocker_StopOnCancel: cancellation of a sleep 300 job removes the container; sleep obeys
 // SIGTERM, so docker stop returns well inside the 3 s grace (the control for the next test).
 func TestDocker_StopOnCancel(t *testing.T) {
-	if d := runCancelled(t, "v3-1c-cancel", "sleep", "300"); d >= 3*time.Second {
+	if d := runCancelled(t, nm("cancel"), "sleep", "300"); d >= 3*time.Second {
 		t.Fatalf("stop took %v, want under the 3 s grace for a program that obeys SIGTERM", d)
 	}
 }
@@ -270,7 +355,7 @@ func TestDocker_StopOnCancel(t *testing.T) {
 // TestDocker_StopIgnoresSIGTERM: a program that ignores SIGTERM is killed by Docker after the
 // grace: docker stop succeeds (no kill step) and takes at least the grace.
 func TestDocker_StopIgnoresSIGTERM(t *testing.T) {
-	d := runCancelled(t, "v3-1c-trap", "sh", "-c", "trap '' TERM; sleep 300")
+	d := runCancelled(t, nm("trap"), "sh", "-c", "trap '' TERM; sleep 300")
 	if d < 3*time.Second || d > 3*time.Second+stopSlack {
 		t.Fatalf("stop took %v, want between the 3 s grace and grace + 5 s", d)
 	}
@@ -295,51 +380,91 @@ func createReal(t *testing.T, task *Task, name string, labels [][2]string, start
 }
 
 // TestDocker_DeadlineReaper: a created-not-started container just created is kept; a started one
-// with a tiny timeout label is kept inside its margin; both are removed once old enough; a managed
-// container of another test run, equally old, is never touched.
+// with a tiny timeout label is kept inside its margin; both are removed once old enough.
 func TestDocker_DeadlineReaper(t *testing.T) {
 	task := realTask(t)
-	const other = "mc-v3-1c-other-run"
-	defer func() {
-		task.remove(other)
-		assertNoLeftover(t, task)
-	}()
-	createReal(t, task, "mc-v3-1c-created", task.managedLabels([2]string{LabelWorkerID, "w_v3_1c"}, [2]string{LabelTimeoutSeconds, "0"}), false)
-	createReal(t, task, "mc-v3-1c-started", task.managedLabels([2]string{LabelWorkerID, "w_v3_1c"}, [2]string{LabelTimeoutSeconds, "1"}), true)
-	createReal(t, task, other, [][2]string{{LabelManaged, "1"}, {LabelTestRun, "v3-1c-other"}, {LabelTimeoutSeconds, "0"}}, false)
+	defer assertNoLeftover(t, task)
+	created, started := "mc-"+nm("created"), "mc-"+nm("started")
+	createReal(t, task, created, task.managedLabels([2]string{LabelWorkerID, task.Config.WorkerID}, [2]string{LabelTimeoutSeconds, "0"}), false)
+	createReal(t, task, started, task.managedLabels([2]string{LabelWorkerID, task.Config.WorkerID}, [2]string{LabelTimeoutSeconds, "1"}), true)
 
 	const lease = time.Second // margin 2 s
 	n, err := task.ReapExpired(context.Background(), lease)
-	if err != nil || n != 0 || !exists(task, "mc-v3-1c-created") || !exists(task, "mc-v3-1c-started") {
+	if err != nil || n != 0 || !exists(task, created) || !exists(task, started) {
 		t.Fatalf("first pass: n %d err %v; want both kept", n, err)
 	}
 	time.Sleep(3500 * time.Millisecond) // past Created + 0 + 2 s and StartedAt + 1 + 2 s
 	n, err = task.ReapExpired(context.Background(), lease)
 	t.Logf("second pass: removed %d, err %v", n, err)
-	if err != nil || n != 2 || exists(task, "mc-v3-1c-created") || exists(task, "mc-v3-1c-started") {
+	if err != nil || n != 2 || exists(task, created) || exists(task, started) {
 		t.Fatalf("second pass: n %d err %v; want both removed", n, err)
-	}
-	if !exists(task, other) {
-		t.Fatal("the reaper removed a container of another test run")
 	}
 }
 
 // TestDocker_StartupReaper: the startup reaper removes only containers with its own worker ID.
 func TestDocker_StartupReaper(t *testing.T) {
 	task := realTask(t)
+	own, otherWorker := "mc-"+nm("own"), "mc-"+nm("other-worker")
 	defer func() {
-		task.remove("mc-v3-1c-other-worker")
+		task.remove(otherWorker)
 		assertNoLeftover(t, task)
 	}()
-	createReal(t, task, "mc-v3-1c-own", task.managedLabels([2]string{LabelWorkerID, "w_v3_1c"}), true)
-	createReal(t, task, "mc-v3-1c-other-worker", task.managedLabels([2]string{LabelWorkerID, "w_v3_1c_other"}), false)
+	createReal(t, task, own, task.managedLabels([2]string{LabelWorkerID, task.Config.WorkerID}), true)
+	createReal(t, task, otherWorker, task.managedLabels([2]string{LabelWorkerID, task.Config.WorkerID + "_other"}), false)
 	n, err := task.ReapStartup(context.Background())
 	t.Logf("startup reaper: removed %d, err %v", n, err)
-	if err != nil || n != 1 || exists(task, "mc-v3-1c-own") {
+	if err != nil || n != 1 || exists(task, own) {
 		t.Fatalf("n %d err %v; want own container removed", n, err)
 	}
-	if !exists(task, "mc-v3-1c-other-worker") {
+	if !exists(task, otherWorker) {
 		t.Fatal("the startup reaper removed another worker's container")
+	}
+}
+
+// TestDocker_OtherRunUntouched: a container of another test run (same worker ID, managed, expired,
+// running) survives both reapers and this run's end check, while this run's own equal container is
+// removed by each reaper (positive control) and the end check under the other label sees it.
+func TestDocker_OtherRunUntouched(t *testing.T) {
+	task := realTask(t)
+	other := newRunLabel()
+	foreign := "mc-" + other + "-foreign"
+	labels := func(run string) [][2]string {
+		return [][2]string{{LabelManaged, "1"}, {LabelTestRun, run}, {LabelWorkerID, task.Config.WorkerID}, {LabelTimeoutSeconds, "0"}}
+	}
+	t.Cleanup(func() {
+		task.remove(foreign)
+		if err := endCheck(task, other); err != nil {
+			t.Errorf("cleanup of the other run's container: %v", err)
+		}
+	})
+	createReal(t, task, foreign, labels(other), true)
+	own := "mc-" + nm("own-expired")
+	createReal(t, task, own, labels(testRun), true)
+
+	time.Sleep(1500 * time.Millisecond) // both past StartedAt + 0 + 2 x 500 ms
+	n, err := task.ReapExpired(context.Background(), 500*time.Millisecond)
+	t.Logf("deadline reaper: removed %d, err %v; foreign exists %v", n, err, exists(task, foreign))
+	if err != nil || n != 1 || exists(task, own) || !exists(task, foreign) {
+		t.Fatalf("deadline reaper: n %d err %v; want only this run's container removed", n, err)
+	}
+
+	createReal(t, task, own, labels(testRun), true)
+	n, err = task.ReapStartup(context.Background())
+	t.Logf("startup reaper: removed %d, err %v; foreign exists %v", n, err, exists(task, foreign))
+	if err != nil || n != 1 || exists(task, own) || !exists(task, foreign) {
+		t.Fatalf("startup reaper: n %d err %v; want only this run's container removed", n, err)
+	}
+
+	if err := endCheck(task, testRun); err != nil {
+		t.Fatalf("this run's end check: %v (it must not see the other run's container)", err)
+	}
+	err = endCheck(task, other)
+	t.Logf("end check under the other run's label: %v", err)
+	if err == nil || !strings.Contains(err.Error(), foreign) {
+		t.Fatalf("end check under %s: %v, want it to list %s", other, err, foreign)
+	}
+	if !exists(task, foreign) {
+		t.Fatal("the other run's container is gone")
 	}
 }
 
@@ -352,17 +477,5 @@ func TestDocker_SelfCheck(t *testing.T) {
 	defer cancel()
 	if err := task.SelfCheck(ctx, true); err != nil {
 		t.Fatalf("SelfCheck: %v", err)
-	}
-}
-
-// TestDocker_ZZEndCheck lists every container with the test run label, and every managed one.
-func TestDocker_ZZEndCheck(t *testing.T) {
-	task := realTask(t)
-	for _, f := range []string{"label=" + LabelTestRun + "=" + testRun, "label=" + LabelManaged + "=1"} {
-		out, err := task.dockerOut(context.Background(), "ps", "-a", "--filter", f, "--format", "{{.Names}}")
-		t.Logf("docker ps -a --filter %s: %q err %v", f, out, err)
-		if err != nil || strings.TrimSpace(string(out)) != "" {
-			t.Fatalf("containers left for %s: %q err %v", f, out, err)
-		}
 	}
 }

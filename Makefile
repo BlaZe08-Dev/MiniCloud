@@ -1,4 +1,4 @@
-.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-stress test-compat bench bench-db
+.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-stress test-compat test-docker bench bench-db
 
 BIN_DIR := bin
 
@@ -160,6 +160,35 @@ test-stress: go-version
 	@set -e; \
 	URL=$$($(RESOLVE_DB_URL)); \
 	MINICLOUD_TEST_DATABASE_URL="$$URL" go test -tags stress -count=1 -timeout 90m -v ./tests/stress/
+
+# V3-1 real-Docker tests (ADR-0024 Section 11.1): the docker-tag tests of DOCKER_TEST_PACKAGES, built
+# here as the owner, then run as mcworker through the root-owned T1 wrapper (Section 10.3 item 7,
+# OD-36 A: NOPASSWD sudoers rule) against mcworker's rootless daemon. Heavy: the target takes
+# ~/.minicloud-heavy.lock itself, once per test binary, so do NOT wrap make test-docker in flock (the
+# inner flock would wait for the outer one forever). No database URL reaches the tests (the wrapper
+# runs them with env -i). The tests FAIL, never skip, when the wrapper, the daemon or the pinned image
+# is missing. DOCKER_TEST_WRAPPER and DOCKER_TEST_IMAGE exist to show those failures; leave them unset.
+DOCKER_TEST_WRAPPER ?= /usr/local/libexec/minicloud/mc-test-as-mcworker
+DOCKER_TEST_IMAGE ?=
+DOCKER_TEST_PACKAGES := ./internal/executor/container/
+DOCKER_TEST_TIMEOUT := 45m
+test-docker: export DOCKER_TEST_IMAGE := $(DOCKER_TEST_IMAGE)
+test-docker: go-version
+	@if [ ! -x "$(DOCKER_TEST_WRAPPER)" ]; then \
+		echo "FAIL: T1 wrapper $(DOCKER_TEST_WRAPPER) missing or not executable: run docs/runbooks/mcworker-rootless-docker.md Steps 8-9" >&2; exit 1; \
+	fi
+	@set -e; mkdir -p $(BIN_DIR); \
+	BIN=$$(mktemp "$(CURDIR)/$(BIN_DIR)/test-docker.XXXXXX"); trap 'rm -f "$$BIN"' EXIT; \
+	for p in $(DOCKER_TEST_PACKAGES); do \
+		if [ -n "$$DOCKER_TEST_IMAGE" ]; then \
+			q=$${p#./}; q=$${q%/}; \
+			go test -c -tags docker -ldflags "-X github.com/BlaZe08-Dev/MiniCloud/$$q.dockerTestImage=$$DOCKER_TEST_IMAGE" -o "$$BIN" "$$p"; \
+		else \
+			go test -c -tags docker -o "$$BIN" "$$p"; \
+		fi; \
+		echo "== $$p: running as mcworker"; \
+		flock ~/.minicloud-heavy.lock sudo -n -u mcworker "$(DOCKER_TEST_WRAPPER)" -test.v '-test.run=^TestDocker_' -test.timeout=$(DOCKER_TEST_TIMEOUT) < "$$BIN"; \
+	done
 
 # Rollback compatibility (ADR-0023 Sections 9.2 and 15.1, V2-3b decision D1): the coordinator of
 # COMPAT_TAG (default: the latest release) must start and run one submit-claim-commit on this tree's

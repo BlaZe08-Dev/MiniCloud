@@ -167,12 +167,18 @@ func TestExecute_HungDaemonEndsAtBudget(t *testing.T) {
 }
 
 // TestExecute_CancelRunsStopPath: cancellation (also lease loss and shutdown) mid-run stops and
-// removes the container and returns context.Canceled, never a result or a decline.
+// removes the container and returns context.Canceled, never a result or a decline. The elapsed-time
+// bound proves the cancel ends the attached start (Section 7.4 step 1) instead of waiting out the
+// fake start's 10 s (F-V3-1c-audit-1).
 func TestExecute_CancelRunsStopPath(t *testing.T) {
 	f := newFake(t, happy(t, 0, resp{SleepMS: 10_000}))
 	ctx, cancel := context.WithCancel(runCtx(64))
 	time.AfterFunc(300*time.Millisecond, cancel)
+	start := time.Now()
 	_, err := (&Task{Config: f.cfg}).Execute(ctx, []byte(samplePayload))
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("Execute took %v after a cancel at 300 ms, want under 5 s", d)
+	}
 	if !errors.Is(err, context.Canceled) || isDecline(err) {
 		t.Fatalf("err %v, want context.Canceled", err)
 	}
