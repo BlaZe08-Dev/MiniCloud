@@ -34,6 +34,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1d1 | make test-docker, escape probes, limit tests (first half of ADR-0024 V3-1d) | Claude Code (claude) | Gemini | agent/claude/V3-1d1 | in progress |
 | V3-1d1-audit | Audit V3-1d1 make test-docker, escape probes, limit tests, and F-V3-1c-audit-1 | Claude Code (claude) | Gemini | agent/gemini/V3-1d1-audit | in progress |
 | V3-1d2 | Lifecycle tests, setuid probe, /dev/shm and overhead measurement (second half of ADR-0024 V3-1d) | Claude Code (claude) | Gemini | agent/claude/V3-1d2 | in progress |
+| V3-1d2-audit | Audit V3-1d2 lifecycle tests, setuid probe, /dev/shm, overhead, and F-V3-1d1-audit-1 | Claude Code (claude) | Gemini | agent/gemini/V3-1d2-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -84,6 +85,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1d2`, based on `origin/main` at `c4dcfd0`. Status: in progress.
 - Goal: every ADR-0024 Section 11.4 lifecycle case at worker level with the test-only coordinator path of Section 11.1 (an `httptest` fake coordinator under the `docker` tag); the Section 11.2 setuid row on the pinned `debian:stable-slim` digest (owner decision 2026-12-14, option A), with no skip left; `/dev/shm` against the memory limit and the Section 4.3 per-attempt overhead, measured and reported only; F-V3-1d1-audit-1 (the disk checks measure only the `containers` part of the mcworker Docker data directory), mutation-proven. No production code, `cmd/` or ADR change.
 - Owned files: `internal/executor/container/` (docker-tag tests), `internal/worker/` (docker-tag tests), `Makefile` (`DOCKER_TEST_PACKAGES` only), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1d2.md`.
+
+### V3-1d2-audit — Audit V3-1d2 lifecycle tests, setuid probe, /dev/shm, overhead, and F-V3-1d1-audit-1
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1d2-audit`, based on `origin/agent/claude/V3-1d2` at `e95e861`. Status: in progress.
+- Goal: audit `V3-1d2`: run `make test-docker`, verify the test-only coordinator path and OD-30 C guards, audit every Section 11.4 lifecycle case and re-run at least three mutation proofs, confirm blocked renewal behaviour against ADR-0014 and worker code, verify the setuid probe and `no-new-privileges` mutation, reproduce the 16 MiB stand-in proof for `F-V3-1d1-audit-1`, review `/dev/shm` and overhead measurements (including shared-page fairness), and review Claude's 8 ADR differences for V3-1e.
+- Owned files: `reports/gemini/V3-1d2-audit.md`, `docs/agents/TASKS.md` (this row and entry).
 
 ## Done
 
