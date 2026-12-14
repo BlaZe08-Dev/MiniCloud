@@ -29,6 +29,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1b-audit | Audit V3-1b Docker CLI runner, executor/worker changes, self-check, and migration 000012 | Claude Code (claude) | Gemini | agent/gemini/V3-1b-audit | in progress |
 | V3-1-MEASURE | Fix verify for rootless, re-run probes P1 to P12 under mcworker, record facts | Claude Code (claude) | Gemini | agent/claude/V3-1-MEASURE | in progress |
 | V3-1-MEASURE-audit | Audit V3-1-MEASURE rootless verify fix, real-daemon tests, ADR-0024, and runbook | Claude Code (claude) | Gemini | agent/gemini/V3-1-MEASURE-audit | in progress |
+| V3-1c | Container stop path (ADR-0024 7.4) and orphan reapers (7.6), not enabled | Claude Code (claude) | Gemini | agent/claude/V3-1c | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -54,6 +55,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1-MEASURE-audit`, based on `origin/agent/claude/V3-1-MEASURE` at `24e1029`. Status: in progress.
 - Goal: audit `V3-1-MEASURE`: verify `verifyMismatches` relaxes only `HostConfig.Mounts` (mutation-prove both directions), re-run Claude's `docker`-tag tests and old-rule failure through the T1 wrapper, attack the real `mcworker` daemon with 5+ weakened flags (including bind mount via `--mount` and `-v`) in a throwaway worktree, spot-check P3/P7/P11, verify ADR-0024 Sections 1.3/6.3/10.3/13.1 and runbook Steps 1/4/6/7 against `136b`, review `deb6c6f`, and answer Claude's open questions.
 - Owned files: `reports/gemini/V3-1-MEASURE-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1c — Container stop path (ADR-0024 7.4) and orphan reapers (7.6), not enabled
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1c`, based on `origin/main` at `ea28977`. Status: in progress.
+- Goal: replace V3-1b's interim early-end `rm -f` with the full ADR-0024 Section 7.4 stop path (cancel attached start, `docker stop --time <grace>` under `grace + 5 s`, conditional `docker kill`, `docker rm -f`, one 20 s budget); add the Section 7.6 startup and deadline reapers as functions; a code-only test label `io.minicloud.test_run` that `Execute` and both reapers respect (orchestrator decision, Proposed). `cmd/worker` calls none of it (OD-30 C guards unchanged). Fake-docker tests for every step and filter, `docker`-tag tests through the T1 wrapper, mutation proofs.
+- Owned files: `internal/executor/container/`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1c.md`.
 
 ## Done
 

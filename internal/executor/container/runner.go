@@ -28,8 +28,14 @@ const (
 
 	// StderrTailBytes is how much of the end of stderr feeds the error text (Section 7.3).
 	StderrTailBytes = 8 * 1024
-	// DefaultCleanupBudget bounds the final docker rm -f when Config.StopBudget is zero.
-	DefaultCleanupBudget = 20 * time.Second
+	// DefaultStopBudget bounds the whole stop path (Section 7.4 step 5) and every other cleanup when
+	// Config.StopBudget is zero. [Proposed; placeholder]
+	DefaultStopBudget = 20 * time.Second
+	// DefaultStopGrace is the docker stop --time when Config.StopGrace is zero (Section 7.4 step 2).
+	// [Proposed; placeholder]
+	DefaultStopGrace = 5 * time.Second
+	// stopSlack is added to the grace for the docker stop call's own context (Section 7.4 step 2).
+	stopSlack = 5 * time.Second
 	// maxCLIOutput caps what is kept from a docker call other than start (inspect JSON, errors).
 	maxCLIOutput = 1 << 20
 	// cliWaitDelay keeps a docker child's open pipes from holding Wait after it is killed (Section 7.4).
@@ -43,7 +49,12 @@ const (
 	LabelAttemptID      = "io.minicloud.attempt_id"
 	LabelWorkerID       = "io.minicloud.worker_id"
 	LabelTimeoutSeconds = "io.minicloud.timeout_seconds"
+	// LabelTestRun marks test containers (Config.TestRun); production never sets it.
+	LabelTestRun = "io.minicloud.test_run"
 )
+
+// testRunRE is the value alphabet of Config.TestRun: short, and safe in a --filter argument.
+var testRunRE = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
 
 // errVerify is a verification mismatch: the daemon did not apply what was asked (Section 6.3 step 3).
 var errVerify = errors.New("container verification mismatch")
@@ -120,6 +131,10 @@ func (c Config) configErr() error {
 		return errors.New("docker config directory is missing, not a directory, or not empty")
 	case c.WorkerID == "":
 		return errors.New("worker ID is not set")
+	case c.TestRun != "" && !testRunRE.MatchString(c.TestRun):
+		return errors.New("test run label is not 1 to 32 characters of [a-z0-9-]")
+	case c.StopGrace < 0 || c.StopBudget < 0:
+		return errors.New("stop grace or stop budget is negative")
 	}
 	return nil
 }
@@ -391,15 +406,73 @@ func (t *Task) startAttached(ctx context.Context, name string) (stdout, stderrTa
 
 // remove runs docker rm -f under its own budget: the job's context may already be over.
 func (t *Task) remove(name string) {
-	budget := t.Config.StopBudget
-	if budget <= 0 {
-		budget = DefaultCleanupBudget
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	ctx, cancel := context.WithTimeout(context.Background(), t.stopBudget())
 	defer cancel()
 	if err := t.docker(ctx, io.Discard, io.Discard, "rm", "-f", name); err != nil {
 		slog.Warn("container: docker rm -f failed; the reaper removes it later", "container", name, "err", err)
 	}
+}
+
+func (t *Task) stopBudget() time.Duration {
+	if t.Config.StopBudget > 0 {
+		return t.Config.StopBudget
+	}
+	return DefaultStopBudget
+}
+
+// managedLabels is the label prefix of every container this task creates: managed, then the test
+// run label when Config.TestRun is set, then extra.
+func (t *Task) managedLabels(extra ...[2]string) [][2]string {
+	l := [][2]string{{LabelManaged, "1"}}
+	if t.Config.TestRun != "" {
+		l = append(l, [2]string{LabelTestRun, t.Config.TestRun})
+	}
+	return append(l, extra...)
+}
+
+// stop runs ADR-0024 Section 7.4 steps 2 to 4 under budget (step 5), after the caller has killed
+// and waited for the attached docker start (step 1). It returns every failed step ("is not running"
+// from docker kill is not a failure); nil means every step it ran succeeded. Every call is a docker child that t.docker waits for, so stop never
+// returns while one of them runs; once budget ends the remaining steps are skipped and the reaper
+// (Section 7.6) removes the container later.
+func (t *Task) stop(budget context.Context, name string) error {
+	var errs []error
+	grace := t.Config.StopGrace
+	if grace <= 0 {
+		grace = DefaultStopGrace
+	}
+	graceSec := int((grace + time.Second - 1) / time.Second)
+
+	// Step 2: SIGTERM, then SIGKILL by Docker after the grace, under grace + 5 s.
+	stepCtx, cancel := context.WithTimeout(budget, time.Duration(graceSec)*time.Second+stopSlack)
+	stopErr := t.docker(stepCtx, io.Discard, io.Discard, "stop", "--time", strconv.Itoa(graceSec), name)
+	cancel()
+
+	// Step 3: kill only if stop failed and the container is not known to have exited.
+	if stopErr != nil {
+		errs = append(errs, fmt.Errorf("docker stop: %w", stopErr))
+	}
+	if stopErr != nil && budget.Err() == nil {
+		state, err := t.inspect(budget, name)
+		if status, _ := field(state, "State", "Status"); err != nil || status != "exited" {
+			kerr := &cappedBuffer{limit: maxCLIOutput}
+			if err := t.docker(budget, io.Discard, kerr, "kill", name); err != nil &&
+				!bytes.Contains(kerr.buf.Bytes(), []byte("is not running")) {
+				errs = append(errs, fmt.Errorf("docker kill: %w", err))
+			}
+		}
+	}
+
+	// Step 4.
+	if budget.Err() == nil {
+		if err := t.docker(budget, io.Discard, io.Discard, "rm", "-f", name); err != nil {
+			errs = append(errs, fmt.Errorf("docker rm -f: %w", err))
+		}
+	}
+	if budget.Err() != nil {
+		errs = append(errs, fmt.Errorf("stop budget exhausted: %w", budget.Err()))
+	}
+	return errors.Join(errs...)
 }
 
 // decline returns the decline error, or the context's error when the job is already over, so a
@@ -444,21 +517,26 @@ func (t *Task) Execute(ctx context.Context, payload []byte) (string, error) {
 		return "", decline(ctx, "image_inspect", err)
 	}
 
-	// Step 3: a leftover of the same attempt is removed; step 7's removal is deferred from here on.
+	// Step 3: a leftover of the same attempt is removed; step 7's removal is deferred from here on,
+	// except after the stop path, which removes the container itself within its budget.
 	name := "mc-" + att.AttemptID
 	t.remove(name)
-	defer t.remove(name)
+	cleanup := true
+	defer func() {
+		if cleanup {
+			t.remove(name)
+		}
+	}()
 
 	// Step 4: create, verify, start.
 	s := spec{
 		name: name,
-		labels: [][2]string{
-			{LabelManaged, "1"},
-			{LabelJobID, att.JobID},
-			{LabelAttemptID, att.AttemptID},
-			{LabelWorkerID, t.Config.WorkerID},
-			{LabelTimeoutSeconds, strconv.Itoa(att.TimeoutSeconds)},
-		},
+		labels: t.managedLabels(
+			[2]string{LabelJobID, att.JobID},
+			[2]string{LabelAttemptID, att.AttemptID},
+			[2]string{LabelWorkerID, t.Config.WorkerID},
+			[2]string{LabelTimeoutSeconds, strconv.Itoa(att.TimeoutSeconds)},
+		),
 		image: p.Image, command: p.Command, env: p.Env, lim: lim,
 	}
 	if err := t.createAndVerify(ctx, s); err != nil {
@@ -469,14 +547,22 @@ func (t *Task) Execute(ctx context.Context, payload []byte) (string, error) {
 		return "", decline(ctx, "create_verify", err)
 	}
 
-	// Step 5.
+	// Step 5. The stop budget (Section 7.4 step 5) starts when ctx ends and covers step 1 too: the
+	// attached start runs under ctx, so ctx ending kills it and startAttached waits for it.
+	budget, endBudget := context.WithCancel(context.WithoutCancel(ctx))
+	defer endBudget()
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(t.stopBudget(), endBudget) })()
 	stdout, stderrTail, discarded := t.startAttached(ctx, name)
 	if discarded > 0 {
 		slog.Info("container: output past the caps discarded", "container", name, "bytes", discarded)
 	}
 	if err := ctx.Err(); err != nil {
-		// Timeout, cancellation, lease loss or shutdown: the registry's timeout branch maps a
-		// deadline; the deferred rm -f removes the container (the full stop path is V3-1c).
+		// Timeout, cancellation, lease loss or shutdown (Section 7.4). The registry's timeout
+		// branch maps a deadline; a cancelled or lost attempt reports as before.
+		cleanup = false
+		if serr := t.stop(budget, name); serr != nil {
+			slog.Warn("container: stop path step failed; if rm -f is among them the reaper removes the container later", "container", name, "err", serr)
+		}
 		return stdout, err
 	}
 

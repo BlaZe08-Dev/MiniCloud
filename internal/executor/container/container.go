@@ -107,10 +107,16 @@ type Config struct {
 	ConfigDir string
 	// WorkerID labels every container (io.minicloud.worker_id); it must be explicit and stable.
 	WorkerID string
-	// StopGrace is the docker stop grace of the stop path (Section 7.4; V3-1c, unused here).
+	// StopGrace is the docker stop --time of the stop path (Section 7.4 step 2), rounded up to whole
+	// seconds; zero means DefaultStopGrace.
 	StopGrace time.Duration
-	// StopBudget bounds the cleanup after a run (Section 7.4 step 5); zero means DefaultCleanupBudget.
+	// StopBudget bounds the whole stop path and every other cleanup (Section 7.4 step 5); zero means
+	// DefaultStopBudget.
 	StopBudget time.Duration
+	// TestRun, when set, adds the label io.minicloud.test_run=<TestRun> to every container this task
+	// creates and restricts both reapers to containers carrying it (V3-1c, orchestrator decision,
+	// Proposed). Tests only: production never sets it (no environment variable, no flag).
+	TestRun string
 }
 
 // Payload defines the JSON schema for a "container" task payload (ADR-0024 Section 4.1 & 4.2).
