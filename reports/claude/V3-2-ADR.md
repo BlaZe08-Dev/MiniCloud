@@ -108,3 +108,28 @@ None. This is a design-only task. Every test in ADR Section 11 is a planned test
 - **Attacks designed** (planned tests, Section 11): no certificate, wrong CA, expired, revoked, another worker's ID, every invalid token case, missing scope, cross-owner access, replayed and concurrent enrollment token, unbound token for an enrolled UUID, SEC-024/025/027 ordering, leak scan, rate and queue caps, redirect, a token file readable by others, and the container end-to-end test with negatives.
 - **Not tested:** nothing was executed; the task ships no code.
 - **Findings:** none new. Two inconsistencies with `docs/security/test-plan.md` section 3.2 are recorded above as deviations (AM-7), not as findings (inferred).
+
+## Fix round 1
+
+Audit: `reports/gemini/V3-2-ADR-audit.md` (merged from `origin/agent/gemini/V3-2-ADR-audit`, tip `28b787a`). `origin/main` (`340e664`) was already in the branch. Design only; no code changed.
+
+| Finding | Commit | What changed |
+|---|---|---|
+| F-V3-2-ADR-audit-1 (major) | `f7e3a2c` | Section 6.6 rewritten: step 1 reads the job and the attempt of that job in one query (`attempts.id = $1 AND attempts.job_id = $2`; in-memory the same check); step 2 order; a table of every changed answer (wrong token on a terminal job or a `LOST` attempt; unknown or foreign attempt ID on a terminal job; right token and wrong `worker_id` on a terminal, `LOST`, superseded or closed attempt); a plain statement that a valid request gets today's answer in every state; the existing tests that assert today's answers, for V3-2d to change deliberately. AM-1 and Section 12 updated to match |
+| F-V3-2-ADR-audit-2 | `9edbe58` | Sections 4.5 and 6.4: revocation immediate on the single V3-2 coordinator because the revoke handler updates the cache on commit; lags by up to the refresh interval with more than one coordinator (not in V3) or a direct database write |
+| F-V3-2-ADR-audit-3 | `a9e5726` | Section 6.2: `ParseCertificateRequest`, `CheckSignature()`, ECDSA P-256 only (else 400), subject and SANs from the coordinator. Section 4.2: `MINICLOUD_CA_KEY_FILE`, `0600` and own-UID check, startup refused otherwise |
+| F-V3-2-ADR-audit-4 | `eba978d` | Section 5.3: cache-miss read gets its own deadline (middleware is outside `requestDeadlineMiddleware`). Section 8.1/8.2: V3-2e extends `writeError` with `Retry-After` for 429 and `QUEUE_FULL`. Section 4.2: `cmd/mcbench` gets `MINICLOUD_CA_FILE` and `MINICLOUD_TOKEN` in V3-2a. AM-10: CHANGELOG "Behaviour change" for OD-40 A |
+| AM-7 (orchestrator decision) | `eba978d` | AM-7 row records the audit's wording for both test-plan 3.2 rows; the test plan is not edited |
+
+**Deviation from the brief (F-V3-2-ADR-audit-1).** The brief and the audit say an unknown attempt ID on a terminal job changes to `ErrAttemptNotFound`. The ADR instead answers `ErrStaleAttempt` (409) for a missing or foreign attempt. Reason (confirmed by code reading): today an unknown attempt ID on a non-terminal job already gets `ErrStaleAttempt` (`unknown_attempt_on_running_job` in both `zz_audit_v23d1_test.go`; `unknown_attempt` and `attempt_of_another_job` in `RunRenewLeaseAcceptUntilSweptConformance`; "unknown attempt" in `decline.go` `ErrorOrder`). Answering `ErrAttemptNotFound` (404) would change those answers too and would tell a caller which attempt IDs exist. So the only change for an unknown attempt is on a terminal job: `ErrJobAlreadyTerminal` -> `ErrStaleAttempt`. An unknown job keeps `ErrJobNotFound` (the step 1 query joins from `jobs`).
+
+**Tests found beyond the brief** that V3-2d must change: `RunRenewLeaseRejectedAfterLostConformance` (wrong token on `LOST`), `decline.go` `ErrorOrder` "lost, wrong token and worker", and `lost_and_superseded_attempt` in both `zz_audit_v23d1_test.go`.
+
+OD-37 to OD-46 stay open.
+
+```text
+ok:     make test-docs
+DB COVERAGE OK: 674 database skips, each in exactly one target
+PASS 928 SKIP 241 FAIL 0
+GATE PASSED (241 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+```
