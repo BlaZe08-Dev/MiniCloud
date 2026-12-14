@@ -24,7 +24,6 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-<<<<<<< HEAD
 | DOC-SYNC-20 | Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-20 | in progress |
 | V3-1b | Docker CLI runner, executor and worker changes, self-check, decline reason container_unavailable | Claude Code (claude) | Gemini | agent/claude/V3-1b | in progress |
 | V3-1b-audit | Audit V3-1b Docker CLI runner, executor/worker changes, self-check, and migration 000012 | Claude Code (claude) | Gemini | agent/gemini/V3-1b-audit | in progress |
@@ -42,6 +41,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-2-ADR-audit | Audit ADR-0025 authentication, authorization and transport security design | Claude Code (claude) | Gemini | agent/gemini/V3-2-ADR-audit | in progress |
 | V3-2-ACCEPT | Record owner answers OD-37 to OD-46 in ADR-0025, Status Accepted (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-2-ADR | in progress |
 | V3-1f-audit | Audit V3-1f worker memory reserve for container overhead | Claude Code (claude) | Gemini | agent/gemini/V3-1f-audit | in progress |
+| V3-2a | Auth mode switch, TLS 1.3 listener and client config, MiniCloud CA, startup refusals (ADR-0025 V3-2a) | Claude Code (claude) | Gemini | agent/claude/V3-2a | in progress |
+| V3-2a-audit | Audit V3-2a auth mode switch, TLS 1.3, MiniCloud CA, key checks, and OD-40 A | Claude Code (claude) | Gemini | agent/gemini/V3-2a-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -126,6 +127,16 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1f-audit`, based on `origin/agent/claude/V3-1f` (`4c9bdbd`) with `origin/main` (`9b07890`) merged. Status: in progress.
 - Goal: audit `V3-1f`: verify production diff scope, interface-based overhead lookup, OD-30 C guard, saturation and non-positive overhead handling; run `TestDocker_Measure_ConcurrentOverhead` via `make test-docker` and compare PSS/anonymous numbers and 48 MiB justification; verify decline path and re-run 2+ mutation proofs; evaluate surviving mutant M5 (`o > 0` vs `o != 0`) and orchestrator decisions.
 - Owned files: `reports/gemini/V3-1f-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-2a — Auth mode switch, TLS 1.3 listener and client config, MiniCloud CA, startup refusals (ADR-0025 V3-2a)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2a`, based on `origin/main` at `1ef1d84`. Status: in progress.
+- Goal: ADR-0025 Section 13 row V3-2a: `MINICLOUD_AUTH_MODE` (`off` default, `on`); OD-40 A refusal of a non-loopback address with `off`; TLS 1.3 listener with `on` (`MINICLOUD_TLS_CERT_FILE`, `MINICLOUD_TLS_KEY_FILE`, `MINICLOUD_TLS_CLIENT_CA_FILE`, `MINICLOUD_CA_KEY_FILE`); key-file mode and owner checks; `coordinator ca init` and `ca issue-server` (OD-38 C); client TLS config and redirect refusal for worker, `mc`, `mcbench` (`MINICLOUD_CA_FILE`); throwaway certificate test helper. No credentials (V3-2b/c). Also removes a stray merge marker from this file.
+- Owned files: `internal/config`, `cmd/coordinator`, `cmd/worker`, `cmd/mc`, `cmd/mcbench` (client TLS config only), `internal/pki` (new), `docs/agents/TASKS.md` (marker fix, this row and entry), `reports/claude/V3-2a.md`.
+
+### V3-2a-audit — Audit V3-2a auth mode switch, TLS 1.3, MiniCloud CA, key checks, and OD-40 A
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2a-audit`, based on `origin/agent/claude/V3-2a` at `7706b88`. Status: in progress.
+- Goal: audit `V3-2a` against ADR-0025 Sections 3.3, 4.1 to 4.5, 11, 12, 13: verify `off` unchanged on loopback and OD-40 A non-loopback refusals across address forms, `on` loopback-only with WARN and TLS 1.3, TLS 1.3 minimum and client verification/redirect refusal across worker/mc/mcbench, P-256 key files/0600/owner UID/`ca init --force` guard/no secrets in logs, worker transport shortcut, Q1 (`MINICLOUD_CA_KEY_FILE` required with `on`), and re-run 4 mutation proofs.
+- Owned files: `reports/gemini/V3-2a-audit.md`, `docs/agents/TASKS.md` (this row and entry).
 
 ## Done
 

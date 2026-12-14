@@ -20,9 +20,13 @@ type API struct {
 	Sleep func(time.Duration)
 }
 
+// apiTransport is the coordinator transport from pki.ClientTransport, set once in run; nil keeps
+// today's plain HTTP client.
+var apiTransport http.RoundTripper
+
 // NewAPI returns a client bound to the real clock.
 func NewAPI(base string) *API {
-	return &API{Base: base, HTTP: &http.Client{Timeout: 30 * time.Second}, Now: time.Now, Sleep: time.Sleep}
+	return &API{Base: base, HTTP: &http.Client{Timeout: 30 * time.Second, Transport: apiTransport}, Now: time.Now, Sleep: time.Sleep}
 }
 
 func (a *API) do(method, path string, body any) (int, []byte, time.Duration, error) {
