@@ -42,6 +42,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-2-ADR-audit | Audit ADR-0025 authentication, authorization and transport security design | Claude Code (claude) | Gemini | agent/gemini/V3-2-ADR-audit | in progress |
 | V3-2-ACCEPT | Record owner answers OD-37 to OD-46 in ADR-0025, Status Accepted (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-2-ADR | in progress |
 | V3-1f-audit | Audit V3-1f worker memory reserve for container overhead | Claude Code (claude) | Gemini | agent/gemini/V3-1f-audit | in progress |
+| V3-2d | Lease-token-first order in CommitAttempt, RenewLease, DeclineAttempt (ADR-0025 Section 6.6, AM-1) | Claude Code (claude) | Gemini | agent/claude/V3-2d | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -126,6 +127,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1f-audit`, based on `origin/agent/claude/V3-1f` (`4c9bdbd`) with `origin/main` (`9b07890`) merged. Status: in progress.
 - Goal: audit `V3-1f`: verify production diff scope, interface-based overhead lookup, OD-30 C guard, saturation and non-positive overhead handling; run `TestDocker_Measure_ConcurrentOverhead` via `make test-docker` and compare PSS/anonymous numbers and 48 MiB justification; verify decline path and re-run 2+ mutation proofs; evaluate surviving mutant M5 (`o > 0` vs `o != 0`) and orchestrator decisions.
 - Owned files: `reports/gemini/V3-1f-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-2d — Lease-token-first order in CommitAttempt, RenewLease, DeclineAttempt (ADR-0025 Section 6.6, AM-1)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2d`, based on `origin/main` at `1ef1d84`. Status: in progress.
+- Goal: ADR-0025 Section 6.6 in both repositories (SEC-024, SEC-025, SEC-027): an unlocked read of the job and the named attempt of that job, then the attempt, token (constant time) and worker checks before the job row lock; every answer of the changed-answers table changes as written, a valid request keeps today's answer in every state; the named tests changed with a Section 6.6 comment; conformance rows, cross-job, valid-request table, SEC-022 sweep and PostgreSQL lock check; CHANGELOG "Behaviour change" (AM-1 part).
+- Owned files: `internal/storage/` (both repositories and storagetest conformance), `CHANGELOG.md` ("Behaviour change" entry), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2d.md`.
 
 ## Done
 
