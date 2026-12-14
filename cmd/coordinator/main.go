@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -19,6 +21,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/logsafe"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres"
@@ -124,7 +127,33 @@ func startBackground(ctx context.Context, svc *coordinator.Service, cfg *config.
 	}
 }
 
+// serverTLS returns nil with MINICLOUD_AUTH_MODE=off, and with on the listener's tls.Config after
+// every file check of pki.ServerTLSConfig (ADR-0025 Sections 4.1 and 4.2).
+func serverTLS(cfg *config.CoordinatorConfig) (*tls.Config, error) {
+	if cfg.AuthMode != config.AuthModeOn {
+		return nil, nil
+	}
+	return pki.ServerTLSConfig(cfg.TLSCertFile, cfg.TLSKeyFile, cfg.TLSClientCAFile, cfg.CAKeyFile, time.Now())
+}
+
+// serve runs the API server: today's plain HTTP path when tlsCfg is nil, otherwise a TLS listener on
+// addr, so a plain HTTP request on that port is answered 400 by net/http and never reaches a handler.
+func serve(server *api.Server, addr string, tlsCfg *tls.Config) error {
+	if tlsCfg == nil {
+		return server.Start()
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return server.Serve(tls.NewListener(ln, tlsCfg))
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "ca" {
+		os.Exit(runCA(os.Args[2:], os.Stdout, os.Stderr))
+	}
+
 	// 1. Structured logging setup
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
@@ -138,6 +167,16 @@ func main() {
 	if err != nil {
 		slog.Error("configuration validation failed", "err", err)
 		os.Exit(1)
+	}
+	tlsCfg, err := serverTLS(cfg)
+	if err != nil {
+		slog.Error("TLS configuration refused", "err", err)
+		os.Exit(1)
+	}
+	if tlsCfg != nil {
+		// V3-2a: TLS only. No credential exists yet, so the config refuses any non-loopback address.
+		slog.Warn("MINICLOUD_AUTH_MODE=on: TLS 1.3 listener only; tokens and node certificates are NOT checked yet " +
+			"(ADR-0025 slices V3-2b, V3-2c); every route is open to any local TLS client; loopback address required")
 	}
 
 	// 3. Initialize storage and core components
@@ -224,7 +263,7 @@ func main() {
 	// 4. Start HTTP Server in background goroutine
 	go func() {
 		slog.Info("coordinator listening for requests", "addr", cfg.HTTPAddr)
-		if err := server.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := serve(server, cfg.HTTPAddr, tlsCfg); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("http server failed", "err", err)
 			os.Exit(1)
 		}
