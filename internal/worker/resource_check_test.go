@@ -173,13 +173,23 @@ type crig struct {
 // (nil: no probe, as with node reporting off). The receipt clock is the fake clock.
 func newCRig(t *testing.T, probe platform.Probe, slots int) *crig {
 	t.Helper()
+	return newCRigTask(t, probe, slots, nil)
+}
+
+// newCRigTask is newCRig with the spy registered as wrap(spy) (nil: the spy itself).
+func newCRigTask(t *testing.T, probe platform.Probe, slots int, wrap func(*spyTask) executor.Task) *crig {
+	t.Helper()
 	c := &ccoord{}
 	ts := httptest.NewServer(c)
 	t.Cleanup(ts.Close)
 	clk := workertest.NewFakeClock(t0)
 	spy := &spyTask{}
 	reg := executor.NewRegistry()
-	reg.Register(spy)
+	if wrap != nil {
+		reg.Register(wrap(spy))
+	} else {
+		reg.Register(spy)
+	}
 	reg.Register(&executor.EchoTask{})
 	a := worker.NewAgent(&config.WorkerConfig{WorkerID: "w1", CoordinatorURL: ts.URL, HeartbeatInterval: time.Hour, TotalSlots: slots}, reg)
 	a.SetClock(clk)

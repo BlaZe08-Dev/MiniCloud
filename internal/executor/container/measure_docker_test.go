@@ -136,3 +136,153 @@ func TestDocker_Measure_Overhead(t *testing.T) {
 	t.Logf("docker CLI peak RSS over the runs (kB): create %d, inspect %d, start --attach %d, rm -f %d",
 		peak["create"], peak["inspect"], peak["start"], peak["rm"])
 }
+
+// rollup returns the Rss, Pss and Anonymous lines (kB) of /proc/<pid>/smaps_rollup.
+func rollup(pid int) (map[string]int64, error) {
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/smaps_rollup", pid))
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]int64{}
+	for _, l := range strings.Split(string(raw), "\n") {
+		f := strings.Fields(l)
+		if len(f) == 3 && (f[0] == "Rss:" || f[0] == "Pss:" || f[0] == "Anonymous:") {
+			var v int64
+			if _, err := fmt.Sscan(f[1], &v); err != nil {
+				return nil, err
+			}
+			m[strings.TrimSuffix(f[0], ":")] = v
+		}
+	}
+	if len(m) != 3 {
+		return nil, fmt.Errorf("pid %d: smaps_rollup lacks Rss/Pss/Anonymous: %q", pid, raw)
+	}
+	return m, nil
+}
+
+// shimPID is the pid of the containerd shim whose command line names id.
+func shimPID(id string) (int, error) {
+	cmdlines, _ := filepath.Glob("/proc/[0-9]*/cmdline")
+	for _, p := range cmdlines {
+		raw, err := os.ReadFile(p)
+		if err != nil || !strings.Contains(string(raw), "containerd-shim") {
+			continue
+		}
+		if slices.Contains(strings.Split(strings.TrimRight(string(raw), "\x00"), "\x00"), id) {
+			var pid int
+			_, err := fmt.Sscan(filepath.Base(filepath.Dir(p)), &pid)
+			return pid, err
+		}
+	}
+	return 0, fmt.Errorf("no containerd shim names %s", id)
+}
+
+// memAvailableKB is MemAvailable from /proc/meminfo.
+func memAvailableKB(t *testing.T) int64 {
+	t.Helper()
+	raw, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(raw), "\n") {
+		if f := strings.Fields(l); len(f) == 3 && f[0] == "MemAvailable:" {
+			var v int64
+			if _, err := fmt.Sscan(f[1], &v); err != nil {
+				t.Fatal(err)
+			}
+			return v
+		}
+	}
+	t.Fatal("no MemAvailable in /proc/meminfo")
+	return 0
+}
+
+// TestDocker_Measure_ConcurrentOverhead (V3-1f): with 1, 2 and 4 concurrent sleep containers, each
+// started as the runner does (docker start --attach, which lives for the whole run), the sum over
+// the attached CLIs and the containerd shims of smaps_rollup Rss, Pss and Anonymous, and the drop
+// of host MemAvailable from before the first create to all running. Report only: it asserts only
+// that the measurement ran. Basis of ContainerOverheadMB.
+func TestDocker_Measure_ConcurrentOverhead(t *testing.T) {
+	task := realTask(t)
+	defer assertNoLeftover(t, task)
+	type sums struct{ cliRss, cliPss, cliAnon, shimRss, shimPss, shimAnon, availDrop int64 }
+	got := map[int]sums{}
+	for _, n := range []int{1, 2, 4} {
+		var names []string
+		var clis []*exec.Cmd
+		cleanup := func() {
+			for _, name := range names {
+				task.remove(name)
+			}
+			for _, c := range clis {
+				_ = c.Wait()
+			}
+		}
+		time.Sleep(2 * time.Second) // let the previous round's memory return
+		before := memAvailableKB(t)
+		for i := range n {
+			s := realSpec("mc-"+nm(fmt.Sprintf("ovh-c%d-%d", n, i)), []string{"sleep", "60"})
+			task.remove(s.name)
+			names = append(names, s.name)
+			cliRun(t, task, createArgs(s)...)
+			cmd := exec.Command(task.Config.DockerPath, "--config", task.Config.ConfigDir, "start", "--attach", s.name)
+			cmd.Env = []string{"PATH=/usr/bin:/bin", "DOCKER_HOST=" + task.Config.DockerHost}
+			if err := cmd.Start(); err != nil {
+				cleanup()
+				t.Fatal(err)
+			}
+			clis = append(clis, cmd)
+		}
+		var sm sums
+		var ids []string
+		for _, name := range names {
+			_, _, id := cliRun(t, task, "inspect", "--format", "{{.Id}}", name)
+			ids = append(ids, strings.TrimSpace(id))
+		}
+		// Every shim present means every container started.
+		var shims []int
+		deadline := time.Now().Add(20 * time.Second)
+		for len(shims) < n {
+			shims = shims[:0]
+			for _, id := range ids {
+				if pid, err := shimPID(id); err == nil {
+					shims = append(shims, pid)
+				}
+			}
+			if len(shims) < n && time.Now().After(deadline) {
+				cleanup()
+				t.Fatalf("n=%d: only %d shims after 20 s", n, len(shims))
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		time.Sleep(time.Second) // settle
+		sm.availDrop = before - memAvailableKB(t)
+		for _, c := range clis {
+			r, err := rollup(c.Process.Pid)
+			if err != nil {
+				cleanup()
+				t.Fatal(err)
+			}
+			sm.cliRss += r["Rss"]
+			sm.cliPss += r["Pss"]
+			sm.cliAnon += r["Anonymous"]
+		}
+		for _, pid := range shims {
+			r, err := rollup(pid)
+			if err != nil {
+				cleanup()
+				t.Fatal(err)
+			}
+			sm.shimRss += r["Rss"]
+			sm.shimPss += r["Pss"]
+			sm.shimAnon += r["Anonymous"]
+		}
+		cleanup()
+		got[n] = sm
+		t.Logf("n=%d (kB): CLI Rss %d Pss %d Anonymous %d; shim Rss %d Pss %d Anonymous %d; CLI+shim Pss %d Anonymous %d; MemAvailable drop %d",
+			n, sm.cliRss, sm.cliPss, sm.cliAnon, sm.shimRss, sm.shimPss, sm.shimAnon, sm.cliPss+sm.shimPss, sm.cliAnon+sm.shimAnon, sm.availDrop)
+	}
+	one, four := got[1], got[4]
+	t.Logf("per extra container, (n=4 - n=1)/3 (kB): CLI+shim Pss %d, CLI+shim Anonymous %d, MemAvailable drop %d",
+		(four.cliPss+four.shimPss-one.cliPss-one.shimPss)/3, (four.cliAnon+four.shimAnon-one.cliAnon-one.shimAnon)/3, (four.availDrop-one.availDrop)/3)
+}
