@@ -573,3 +573,46 @@ func TestDocker_Lifecycle_CommandNotFound(t *testing.T) {
 		t.Fatal("container still exists")
 	}
 }
+
+// logDocker writes a docker wrapper that logs each subcommand to <dir>/calls and runs the real binary.
+func logDocker(t *testing.T) (path, calls string) {
+	t.Helper()
+	dir := t.TempDir()
+	path, calls = filepath.Join(dir, "docker"), filepath.Join(dir, "calls")
+	script := "#!/bin/bash\necho \"$3\" >> " + calls + "\nexec /usr/bin/docker \"$@\"\n"
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path, calls
+}
+
+// TestDocker_Overhead_FinalCheck (V3-1f): through the real container task, a job whose memory_mb fits
+// the probed memory only without container.ContainerOverheadMB declines memory with no docker call;
+// with the overhead's room it runs in a real container.
+func TestDocker_Overhead_FinalCheck(t *testing.T) {
+	noLeftAtEnd(t)
+	path, calls := logDocker(t)
+	for _, c := range []struct {
+		extraMB int64 // room above memory_mb (reserve 0)
+		run     bool
+	}{{container.ContainerOverheadMB - 1, false}, {container.ContainerOverheadMB, true}} {
+		_ = os.Remove(calls)
+		r := newLCRig(t, lcTask(t, lcWorkerID, path, ""), 1)
+		a := lcAsg(lcName(fmt.Sprintf("ovh-%d", c.extraMB)), 60, "echo", "ok")
+		worker.SetCheckProbeForTest(r.agent, &memProbe{avail: availMiB(*a.Requirements.MemoryMB + c.extraMB)})
+		lcWaitDone(t, r.runAsync(t, context.Background(), a), time.Minute)
+		raw, _ := os.ReadFile(calls)
+		results, declines, _ := r.coord.snapshot()
+		t.Logf("room memory_mb+%d MiB: docker calls %q; results %v; declines %v", c.extraMB, string(raw), results, declines)
+		if c.run {
+			if len(results) != 1 || results[0]["output"] != "ok\n" || len(declines) != 0 || !strings.Contains(string(raw), "create\n") {
+				t.Fatal("want one result with output ok from a real container, no decline")
+			}
+		} else if len(raw) != 0 || len(results) != 0 || len(declines) != 1 || declines[0]["reason"] != string(domain.DeclineMemory) {
+			t.Fatal("want one memory decline, no result and no docker call")
+		}
+		if lcExists("mc-" + a.AttemptID) {
+			t.Fatal("container still exists")
+		}
+	}
+}

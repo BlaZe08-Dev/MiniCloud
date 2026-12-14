@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/executor/container"
 )
 
 // The worker's final memory check and its decline (ADR-0023 Section 7.5, V2-3d2b).
@@ -133,6 +135,10 @@ func (a *Agent) finalCheck(ctx context.Context, asg *coordinator.WorkAssignment,
 		return out, false // fail closed: a demand job without usable check values never runs
 	}
 	out.reserveMB = rc.MemoryReserveMB
+	if asg.TaskType == container.TaskName {
+		// The docker CLI and shim live outside the container's limit (V3-1f); saturate, never wrap.
+		out.demMB = min(out.demMB, math.MaxInt64-container.ContainerOverheadMB) + container.ContainerOverheadMB
+	}
 
 	a.checkMu.Lock()
 	defer a.checkMu.Unlock()
@@ -179,7 +185,8 @@ func (a *Agent) forgetCheck(attemptID string) {
 	delete(a.checked, attemptID)
 }
 
-// logDecline logs a failed check: IDs, reason and the four numbers, never the lease token.
+// logDecline logs a failed check: IDs, reason and the four numbers, never the lease token. For a
+// container job demand_mib includes container.ContainerOverheadMB.
 func logDecline(asg *coordinator.WorkAssignment, out checkOutcome) {
 	attrs := []any{"job_id", asg.JobID, "attempt_id", asg.AttemptID, "reason", string(out.reason)}
 	if out.availMiB != nil {

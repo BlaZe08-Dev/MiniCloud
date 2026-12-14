@@ -90,6 +90,13 @@ const (
 
 	// TmpfsReserveMB is the 8 MiB /tmp tmpfs mount size that counts against memory_mb alongside /work (ADR-0024 Section 4.2 & 6.1).
 	TmpfsReserveMB = 8
+
+	// ContainerOverheadMB is host memory outside the container per running attempt (attached docker
+	// CLI plus containerd shim), which the worker's final memory check adds to a container job's
+	// memory_mb (ADR-0023 Section 7.5, V3-1f). Measured (TestDocker_Measure_ConcurrentOverhead,
+	// reports/claude/V3-1f.md): about 39 MiB PSS for one container, about 15 MiB PSS and 14 MiB
+	// anonymous per extra one; 48 covers one container with margin.
+	ContainerOverheadMB = 48
 )
 
 // Config holds code-provided configuration for the container task (ADR-0024 Sections 5, 6.4, 7.1).

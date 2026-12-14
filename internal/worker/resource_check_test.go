@@ -64,6 +64,7 @@ func availMiB(m int64) *int64 { v := m * cMiB; return &v }
 
 // spyTask counts executions. With release set it blocks until release closes or its context ends.
 type spyTask struct {
+	name    string // "" is "spy"
 	calls   atomic.Int64
 	started chan string
 	release chan struct{}
@@ -72,7 +73,12 @@ type spyTask struct {
 	onRun   func()
 }
 
-func (s *spyTask) Name() string            { return "spy" }
+func (s *spyTask) Name() string {
+	if s.name != "" {
+		return s.name
+	}
+	return "spy"
+}
 func (s *spyTask) Validate(_ []byte) error { return nil }
 func (s *spyTask) Execute(ctx context.Context, _ []byte) (string, error) {
 	s.calls.Add(1)
@@ -173,11 +179,17 @@ type crig struct {
 // (nil: no probe, as with node reporting off). The receipt clock is the fake clock.
 func newCRig(t *testing.T, probe platform.Probe, slots int) *crig {
 	t.Helper()
+	return newCRigNamed(t, probe, slots, "")
+}
+
+// newCRigNamed is newCRig with the spy registered under taskName ("" is "spy").
+func newCRigNamed(t *testing.T, probe platform.Probe, slots int, taskName string) *crig {
+	t.Helper()
 	c := &ccoord{}
 	ts := httptest.NewServer(c)
 	t.Cleanup(ts.Close)
 	clk := workertest.NewFakeClock(t0)
-	spy := &spyTask{}
+	spy := &spyTask{name: taskName}
 	reg := executor.NewRegistry()
 	reg.Register(spy)
 	reg.Register(&executor.EchoTask{})
