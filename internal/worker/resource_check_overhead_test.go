@@ -78,7 +78,12 @@ func TestWorker_Check_ContainerOverhead_CountsInRecent(t *testing.T) {
 				t.Fatalf("avail %d: second attempt did not run; declines %v", c.availMB, declineReasons(r.coord))
 			}
 		} else {
-			<-d2
+			select {
+			case <-d2:
+			case <-r.spy.started:
+				close(r.spy.release)
+				t.Fatalf("avail %d: second attempt ran, want a memory decline", c.availMB)
+			}
 			if got := declineReasons(r.coord); !slices.Equal(got, []string{"memory"}) {
 				t.Fatalf("avail %d: declines %v, want [memory]", c.availMB, got)
 			}
