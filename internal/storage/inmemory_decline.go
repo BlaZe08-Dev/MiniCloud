@@ -17,6 +17,10 @@ func (r *InMemoryRepository) DeclineAttempt(ctx context.Context, jobID, attemptI
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// ADR-0025 Section 6.6: attempt, token and worker are checked before the job's state.
+	if err := r.checkAttemptCredentialsLocked(jobID, attemptID, leaseToken, workerID); err != nil {
+		return nil, err
+	}
 
 	job, exists := r.jobs[jobID]
 	if !exists {

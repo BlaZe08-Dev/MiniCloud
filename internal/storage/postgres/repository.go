@@ -1098,11 +1098,17 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 // CommitAttempt validates the commit, updates the attempt, sets the job terminal state,
 // inserts the terminal result, and logs the audit events, all in a single transaction.
 //
-// Rejections are evaluated in the order of ADR-0014 / protocol 6.3: terminal job
+// ADR-0025 Section 6.6: before the job row is locked, checkAttemptCredentials rejects an attempt
+// that is unknown or of another job, a wrong token (ErrStaleAttempt) and a wrong worker
+// (ErrWorkerMismatch). Then rejections are evaluated in the order of ADR-0014 / protocol 6.3: terminal job
 // (ErrJobAlreadyTerminal), swept attempt (ErrLeaseExpired), then superseded attempt, non-RUNNING
 // attempt or wrong token (ErrStaleAttempt), then wrong worker (ErrWorkerMismatch). An attempt
 // whose lease has passed but which is still RUNNING is accepted (accept-until-swept).
 func (r *Repository) CommitAttempt(ctx context.Context, jobID, attemptID, leaseToken, workerID string, outcome domain.AttemptOutcome, backoff domain.BackoffFunc) (*domain.Job, error) {
+	// ADR-0025 Section 6.6: attempt, token and worker are checked before the job row is locked.
+	if err := r.checkAttemptCredentials(ctx, jobID, attemptID, leaseToken, workerID); err != nil {
+		return nil, err
+	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, mapPgError(err)

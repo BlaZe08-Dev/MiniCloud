@@ -449,7 +449,7 @@ var DeclineCases = []DeclineCase{
 				t.Fatalf("unknown job: %v", err)
 			}
 		})
-		// Superseded: a swept attempt, then a new one; the old ID is LOST and wins over a wrong token and worker.
+		// Superseded: a swept attempt, then a new one; the old ID is LOST (a wrong token is checked first, ADR-0025 Section 6.6).
 		d.h.Advance(t, 24*time.Hour)
 		if _, err := d.h.Repo.SweepExpiredLeases(ctx, domain.SweepParams{Limit: 10, Backoff: func(int) time.Duration { return 0 }}); err != nil {
 			t.Fatal(err)
@@ -459,7 +459,9 @@ var DeclineCases = []DeclineCase{
 		}
 		d.h.Advance(t, time.Minute)
 		d.expectWritesNothing(t, "lost attempt", "job_1", []string{att.ID}, func() {
-			expectErr(t, "lost, wrong token and worker", decl(att.ID, "wrong", "w_a2"), domain.ErrLeaseExpired)
+			// ADR-0025 Section 6.6 (V3-2d): the token is checked first, so a wrong token on a LOST
+			// attempt is stale (was ErrLeaseExpired).
+			expectErr(t, "lost, wrong token and worker", decl(att.ID, "wrong", "w_a2"), domain.ErrStaleAttempt)
 			expectErr(t, "lost, right token", decl(att.ID, att.LeaseToken, "w_a1"), domain.ErrLeaseExpired)
 		})
 		att2 := placeDispatch(t, d.h, "job_1", "w_a2")

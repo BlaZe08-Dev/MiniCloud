@@ -145,7 +145,8 @@ func TestAudit_V23d1_InMemory_ErrorParityWithCommitAttempt(t *testing.T) {
 				if _, err := repo.CommitAttempt(ctx, "j4", att.ID, att.LeaseToken, "w1", okOutcome, nil); err != nil {
 					t.Fatal(err)
 				}
-				return "j4", "unknown-att", "tok", "w1", domain.ErrJobAlreadyTerminal, false
+				// ADR-0025 Section 6.6 (V3-2d): unknown attempt on a terminal job, was ErrJobAlreadyTerminal.
+				return "j4", "unknown-att", "tok", "w1", domain.ErrStaleAttempt, false
 			},
 		},
 		{
@@ -179,7 +180,9 @@ func TestAudit_V23d1_InMemory_ErrorParityWithCommitAttempt(t *testing.T) {
 				if _, err := repo.DispatchJob(ctx, "j6", "w2"); err != nil {
 					t.Fatal(err)
 				}
-				return "j6", att1.ID, "wrong-token", "w1", domain.ErrLeaseExpired, true
+				// ADR-0025 Section 6.6 (V3-2d): wrong token on a LOST attempt, was ErrLeaseExpired plus a
+				// DIAGNOSTIC_LATE_RESULT commit event; now ErrStaleAttempt and nothing written.
+				return "j6", att1.ID, "wrong-token", "w1", domain.ErrStaleAttempt, false
 			},
 		},
 		{

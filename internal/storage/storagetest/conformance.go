@@ -896,10 +896,12 @@ func RunCommitAttemptTerminalJobConformance(t *testing.T, newHarness func(t *tes
 		attB := conformanceRunningJob(t, repo, "j_foreign_b", "w_foreign")
 		h.ForceJobState(t, "j_foreign_a", domain.StateCancelled)
 
-		// Terminal job A, but the caller names job B's attempt.
+		// Terminal job A, but the caller names job B's attempt. ADR-0025 Section 6.6 (V3-2d): an
+		// attempt of another job is unknown and rejected before the job's state is read, so the
+		// answer changed from ErrJobAlreadyTerminal to ErrStaleAttempt.
 		_, err := repo.CommitAttempt(ctx, "j_foreign_a", attB.ID, attB.LeaseToken, "w_foreign", outcome, nil)
-		if !errors.Is(err, domain.ErrJobAlreadyTerminal) {
-			t.Fatalf("expected ErrJobAlreadyTerminal, got %v", err)
+		if !errors.Is(err, domain.ErrStaleAttempt) {
+			t.Fatalf("expected ErrStaleAttempt (ADR-0025 Section 6.6), got %v", err)
 		}
 		if got := conformanceAttemptState(t, repo, attB.ID); got != domain.AttemptRunning {
 			t.Fatalf("an attempt of another job must not be closed, got %s", got)
@@ -919,8 +921,9 @@ func RunCommitAttemptTerminalJobConformance(t *testing.T, newHarness func(t *tes
 
 		for i := 0; i < 3; i++ {
 			_, err := repo.CommitAttempt(ctx, "j_unknown", "att_does_not_exist", "tok", "w_unknown", outcome, nil)
-			if !errors.Is(err, domain.ErrJobAlreadyTerminal) {
-				t.Fatalf("expected ErrJobAlreadyTerminal, got %v", err)
+			// ADR-0025 Section 6.6 (V3-2d): unknown attempt ID on a terminal job, was ErrJobAlreadyTerminal.
+			if !errors.Is(err, domain.ErrStaleAttempt) {
+				t.Fatalf("expected ErrStaleAttempt (ADR-0025 Section 6.6), got %v", err)
 			}
 		}
 		if got := countEvents(conformanceEvents(t, repo, "j_unknown"), domain.JobEventDiagnosticLateResult); got != 0 {
@@ -1571,9 +1574,10 @@ func RunRenewLeaseRejectedAfterLostConformance(t *testing.T, newHarness func(t *
 		if _, err := h.Repo.RenewLease(ctx, "j_x", att1.ID, att1.LeaseToken, "w_x"); !errors.Is(err, domain.ErrLeaseExpired) {
 			t.Fatalf("renewal of the superseded LOST attempt: want ErrLeaseExpired, got %v", err)
 		}
-		// The ADR evaluates LOST before token mismatch, so a wrong token on a LOST attempt is also LEASE_EXPIRED.
-		if _, err := h.Repo.RenewLease(ctx, "j_x", att1.ID, "wrong", "w_x"); !errors.Is(err, domain.ErrLeaseExpired) {
-			t.Fatalf("wrong token on a LOST attempt: want ErrLeaseExpired (ADR-0014 evaluation order), got %v", err)
+		// ADR-0025 Section 6.6 (V3-2d): the token is checked before LOST, so a wrong token on a LOST
+		// attempt is STALE_ATTEMPT_REJECTED (was LEASE_EXPIRED under the ADR-0014 order).
+		if _, err := h.Repo.RenewLease(ctx, "j_x", att1.ID, "wrong", "w_x"); !errors.Is(err, domain.ErrStaleAttempt) {
+			t.Fatalf("wrong token on a LOST attempt: want ErrStaleAttempt (ADR-0025 Section 6.6), got %v", err)
 		}
 		assertNotResurrected(t, h, att1.ID, lease1)
 		if got := requireLease(t, conformanceAttempt(t, h.Repo, att2.ID)); !timesClose(got, lease2) {
@@ -2017,8 +2021,10 @@ func RunCommitAttemptConflictOrderConformance(t *testing.T, newHarness func(t *t
 		if err := commit(h, "j_c", att1, att1.LeaseToken); !errors.Is(err, domain.ErrLeaseExpired) {
 			t.Fatalf("old attempt, right token: want ErrLeaseExpired, got %v", err)
 		}
-		if err := commit(h, "j_c", att1, "wrong-token"); !errors.Is(err, domain.ErrLeaseExpired) {
-			t.Fatalf("old attempt, wrong token: want ErrLeaseExpired (LOST precedes token mismatch), got %v", err)
+		// ADR-0025 Section 6.6 (V3-2d): the token is checked before LOST, so a wrong token on the
+		// LOST attempt is ErrStaleAttempt (was ErrLeaseExpired) and writes no diagnostic.
+		if err := commit(h, "j_c", att1, "wrong-token"); !errors.Is(err, domain.ErrStaleAttempt) {
+			t.Fatalf("old attempt, wrong token: want ErrStaleAttempt (ADR-0025 Section 6.6), got %v", err)
 		}
 		if d := diagnostics(t, h, "j_c"); len(d) != 1 {
 			t.Fatalf("%d diagnostics, want 1 per attempt", len(d))

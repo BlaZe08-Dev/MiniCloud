@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -21,6 +22,8 @@ const pgLockNotAvailable = "55P03"
 // attempts; the workers row is not needed).
 //
 // Evaluation order (ADR-0014, protocol 6.3), mirroring CommitAttempt:
+//  0. ADR-0025 Section 6.6, before any lock or state read: job exists, attempt of this job, token,
+//     worker (ErrJobNotFound, ErrStaleAttempt, ErrStaleAttempt, ErrWorkerMismatch)
 //  1. Job exists (ErrJobNotFound)
 //  2. Job is not terminal (ErrJobAlreadyTerminal)
 //  3. An attempt of this job named by the caller was swept to LOST (ErrLeaseExpired)
@@ -32,6 +35,10 @@ const pgLockNotAvailable = "55P03"
 // CANCEL_REQUESTED job the call reports cancel_requested and returns the current expiry without
 // extending it. A renewal records no event; every rejection leaves the database unchanged.
 func (r *Repository) RenewLease(ctx context.Context, jobID, attemptID, leaseToken, workerID string) (*domain.LeaseRenewal, error) {
+	// ADR-0025 Section 6.6: attempt, token and worker are checked before the job row is locked.
+	if err := r.checkAttemptCredentials(ctx, jobID, attemptID, leaseToken, workerID); err != nil {
+		return nil, err
+	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, mapPgError(err)
@@ -113,6 +120,30 @@ func (r *Repository) RenewLease(ctx context.Context, jobID, attemptID, leaseToke
 	default:
 		return nil, domain.ErrStaleAttempt
 	}
+}
+
+// checkAttemptCredentials is ADR-0025 Section 6.6 steps 1 and 2: one unlocked read on the pool,
+// outside any transaction, of the job and the named attempt of that job. No job row is
+// ErrJobNotFound; otherwise storage.CheckAttemptCredentials decides. A caller that fails here
+// never locks the job row, writes an event or reads more state (SEC-024, SEC-025, SEC-027). The
+// answer cannot go stale before the locked re-check: an attempt's job, worker and token hash
+// never change and attempt rows are never deleted.
+func (r *Repository) checkAttemptCredentials(ctx context.Context, jobID, attemptID, leaseToken, workerID string) error {
+	var attWorkerID, tokenHash *string
+	err := r.pool.QueryRow(ctx, `
+		SELECT a.worker_id, a.lease_token_hash
+		FROM jobs j LEFT JOIN attempts a ON a.id = $1 AND a.job_id = j.id
+		WHERE j.id = $2;`, attemptID, jobID).Scan(&attWorkerID, &tokenHash)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrJobNotFound
+		}
+		return mapPgError(err)
+	}
+	if attWorkerID == nil || tokenHash == nil {
+		return storage.CheckAttemptCredentials(false, "", "", leaseToken, workerID)
+	}
+	return storage.CheckAttemptCredentials(true, *attWorkerID, *tokenHash, leaseToken, workerID)
 }
 
 // sweepDisposition is what happened to one sweep candidate.
