@@ -116,13 +116,15 @@ func control(t *testing.T, task *Task, name, script string, mutate func([]string
 }
 
 // without removes the flag and its value from args.
-func without(args []string, flag, value string) []string {
+func without(t *testing.T, args []string, flag, value string) []string {
+	t.Helper()
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] == flag && args[i+1] == value {
 			return slices.Delete(slices.Clone(args), i, i+2)
 		}
 	}
-	panic("createArgs has no " + flag + " " + value)
+	t.Fatalf("createArgs has no %s %s", flag, value)
+	return nil
 }
 
 // TestDocker_Escape_HostFilesystem: no host file is visible, the image's /etc/shadow is unreadable to
@@ -210,7 +212,7 @@ find / -xdev -perm -4000 -user root 2>/dev/null | sed 's/^/suid:/'`, nil)
 	failed(t, out, "unshareU", "unshareM", "su")
 
 	ctl := control(t, task, "ctl-priv", status, func(a []string) []string {
-		return without(without(a, "--cap-drop", "ALL"), "--security-opt", "no-new-privileges")
+		return without(t, without(t, a, "--cap-drop", "ALL"), "--security-opt", "no-new-privileges")
 	})
 	if statusField(t, ctl, "CapBnd") == "0000000000000000" || statusField(t, ctl, "NoNewPrivs") != "0" {
 		t.Fatalf("positive control: want a non-zero CapBnd and NoNewPrivs 0, so the reading is proven")
@@ -287,7 +289,7 @@ nc -w 3 1.1.1.1 80 </dev/null; echo public=$?`
 	if lan != "" {
 		failed(t, out, "lan")
 	}
-	ctl := control(t, task, "ctl-net", "cat /proc/net/dev", func(a []string) []string { return without(a, "--network", "none") })
+	ctl := control(t, task, "ctl-net", "cat /proc/net/dev", func(a []string) []string { return without(t, a, "--network", "none") })
 	if got := netIfaces(ctl); len(got) < 2 || !slices.Contains(got, "lo") {
 		t.Fatalf("positive control on the default bridge: interfaces %q, want lo and more", got)
 	}
