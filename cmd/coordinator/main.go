@@ -153,6 +153,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "ca" {
 		os.Exit(runCA(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "admin" {
+		os.Exit(runAdmin(os.Args[2:], os.Stdout, os.Stderr))
+	}
 
 	// 1. Structured logging setup
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
@@ -174,9 +177,15 @@ func main() {
 		os.Exit(1)
 	}
 	if tlsCfg != nil {
-		// V3-2a: TLS only. No credential exists yet, so the config refuses any non-loopback address.
-		slog.Warn("MINICLOUD_AUTH_MODE=on: TLS 1.3 listener only; tokens and node certificates are NOT checked yet " +
-			"(ADR-0025 slices V3-2b, V3-2c); every route is open to any local TLS client; loopback address required")
+		if cfg.StorageDriver != "postgres" {
+			// The first admin is created by `coordinator admin bootstrap` in the database (ADR-0025 Section 5.2).
+			slog.Error("MINICLOUD_AUTH_MODE=on needs MINICLOUD_STORAGE_DRIVER=postgres: API tokens are stored in the database")
+			os.Exit(1)
+		}
+		// V3-2b: client and admin routes need a bearer token; node certificates arrive in V3-2c, so the
+		// config still refuses any non-loopback address.
+		slog.Warn("MINICLOUD_AUTH_MODE=on: TLS 1.3 listener; client and admin routes need a bearer token; worker and node " +
+			"write routes are NOT authenticated yet (ADR-0025 slice V3-2c); loopback address required")
 	}
 
 	// 3. Initialize storage and core components
@@ -254,7 +263,11 @@ func main() {
 	// The local-only decision is taken once, from the configured address (ADR-0022 Section 4.4),
 	// logged once with the boolean only, and never recomputed.
 	slog.Info("node routes local-only decision", "local_only", cfg.NodeLocalOnly)
-	server := api.NewServer(cfg.HTTPAddr, svc, api.WithLocalOnly(cfg.NodeLocalOnly))
+	opts := []api.Option{api.WithLocalOnly(cfg.NodeLocalOnly)}
+	if tlsCfg != nil {
+		opts = append(opts, api.WithAuth(repo.(storage.AuthRepository)))
+	}
+	server := api.NewServer(cfg.HTTPAddr, svc, opts...)
 
 	// Start the worker reaper, the lease sweeper and, under round_robin, the assignment loop (once;
 	// stopped on shutdown below).
