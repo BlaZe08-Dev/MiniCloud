@@ -35,6 +35,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1d1-audit | Audit V3-1d1 make test-docker, escape probes, limit tests, and F-V3-1c-audit-1 | Claude Code (claude) | Gemini | agent/gemini/V3-1d1-audit | in progress |
 | V3-1d2 | Lifecycle tests, setuid probe, /dev/shm and overhead measurement (second half of ADR-0024 V3-1d) | Claude Code (claude) | Gemini | agent/claude/V3-1d2 | in progress |
 | V3-1d2-audit | Audit V3-1d2 lifecycle tests, setuid probe, /dev/shm, overhead, and F-V3-1d1-audit-1 | Claude Code (claude) | Gemini | agent/gemini/V3-1d2-audit | in progress |
+| V3-1f | Worker memory reserve for container overhead (final memory check) | Claude Code (claude) | Gemini | agent/claude/V3-1f | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -90,6 +91,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1d2-audit`, based on `origin/agent/claude/V3-1d2` at `e95e861`. Status: in progress.
 - Goal: audit `V3-1d2`: run `make test-docker`, verify the test-only coordinator path and OD-30 C guards, audit every Section 11.4 lifecycle case and re-run at least three mutation proofs, confirm blocked renewal behaviour against ADR-0014 and worker code, verify the setuid probe and `no-new-privileges` mutation, reproduce the 16 MiB stand-in proof for `F-V3-1d1-audit-1`, review `/dev/shm` and overhead measurements (including shared-page fairness), and review Claude's 8 ADR differences for V3-1e.
 - Owned files: `reports/gemini/V3-1d2-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1f — Worker memory reserve for container overhead (final memory check)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1f`, based on `origin/main` at `8b36b64` (contains V3-1d2 `e95e861`). Status: in progress.
+- Goal: measure the marginal host memory of 1, 2 and 4 concurrent containers (docker CLI and containerd shim, `smaps_rollup` PSS and anonymous, host `MemAvailable`); the worker's ADR-0023 final memory check adds a named `ContainerOverheadMB` to a `container` job's `memory_mb`, so a worker without that headroom declines `memory`. Coordinator, API, reservations and other task types unchanged; code only, no setting (OD-30 C).
+- Owned files: `internal/worker/` (final check and tests), `internal/executor/container/` (constant and docker-tag test), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1f.md`.
 
 ## Done
 
