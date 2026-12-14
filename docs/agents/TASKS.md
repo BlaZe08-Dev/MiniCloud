@@ -12,7 +12,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | Resource | Held by | Notes |
 |---|---|---|
-| Next migration number | none | `000011_dispatch_waiting_index.sql` merged with V2-3i (PR #113, merge commit `3f7cdbd`) and `000010_dispatch_no_req_index.sql` merged with V2-3h (PR #111, merge commit `f551393`); next migration number is `000012` (`000009_resource_placement.sql` merged with V2-3b, merge commit `2e5c21e`) |
+| Next migration number | none | `000012_decline_container_unavailable.sql` merged with V3-1b (PR #140, merge commit `bc29e22`); next migration number is `000013` (`000011_dispatch_waiting_index.sql` merged with V2-3i, PR #113 `3f7cdbd`) |
 | `go.mod` / `go.sum` | none | Released by GO-127 (merge commit 0510405): `go 1.27.4`, no `toolchain` line |
 | `internal/domain` | none | Released by V2-3d2a (merge commit `a9802eb`) |
 | `internal/storage` | none | Released by V2-3d2a (merge commit `a9802eb`) |
@@ -24,6 +24,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
+<<<<<<< HEAD
 | DOC-SYNC-20 | Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-20 | in progress |
 | V3-1b | Docker CLI runner, executor and worker changes, self-check, decline reason container_unavailable | Claude Code (claude) | Gemini | agent/claude/V3-1b | in progress |
 | V3-1b-audit | Audit V3-1b Docker CLI runner, executor/worker changes, self-check, and migration 000012 | Claude Code (claude) | Gemini | agent/gemini/V3-1b-audit | in progress |
@@ -36,6 +37,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1d2 | Lifecycle tests, setuid probe, /dev/shm and overhead measurement (second half of ADR-0024 V3-1d) | Claude Code (claude) | Gemini | agent/claude/V3-1d2 | in progress |
 | V3-1d2-audit | Audit V3-1d2 lifecycle tests, setuid probe, /dev/shm, overhead, and F-V3-1d1-audit-1 | Claude Code (claude) | Gemini | agent/gemini/V3-1d2-audit | in progress |
 | V3-1f | Worker memory reserve for container overhead (final memory check) | Claude Code (claude) | Gemini | agent/claude/V3-1f | in progress |
+| V3-1e | ADR-0024 record of what was built and measured, test-plan rows, gate evidence (docs only) | Gemini | orchestrator review | agent/gemini/V3-1e | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -97,9 +99,26 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: measure the marginal host memory of 1, 2 and 4 concurrent containers (docker CLI and containerd shim, `smaps_rollup` PSS and anonymous, host `MemAvailable`); the worker's ADR-0023 final memory check adds a named `ContainerOverheadMB` to a `container` job's `memory_mb`, so a worker without that headroom declines `memory`. Coordinator, API, reservations and other task types unchanged; code only, no setting (OD-30 C).
 - Owned files: `internal/worker/` (final check and tests), `internal/executor/container/` (constant and docker-tag test), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1f.md`.
 
+### V3-1e — ADR-0024 record of what was built and measured, test-plan rows, gate evidence (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V3-1e`, based on `origin/main` at `8b36b64`. Status: in progress.
+- Goal: update `docs/adr/0024-docker-executor.md` with every agreed difference from `V3-1c`, `V3-1d1`, and `V3-1d2` (including Section 7.4/7.6/8.1/11.1–11.5/4.3/13.1 and `/dev/shm` decision), update `docs/security/test-plan.md` section 3.1, `AGENTS.md` section 5 (AM-3), `CHANGELOG.md` [Unreleased], `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md`.
+- Owned files: `docs/adr/0024-docker-executor.md`, `docs/security/test-plan.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/gemini/V3-1e.md`.
+
 ## Done
 
 | ID | Title | Merged in |
+|---|---|---|
+| V3-1d2-audit | Audit V3-1d2 lifecycle tests, setuid probe, /dev/shm, overhead, and F-V3-1d1-audit-1 | PR #148, merge commit 8b36b64 (APPROVE, no findings); auditor: Gemini |
+| V3-1d2 | Lifecycle tests, setuid probe, /dev/shm and overhead measurement (second half of ADR-0024 V3-1d) | PR #147, merge commit a3372a0, audit PR #148, merge commit 8b36b64; builder: Claude Code; auditor: Gemini |
+| V3-1d1-audit | Audit V3-1d1 make test-docker, escape probes, limit tests, and F-V3-1c-audit-1 | PR #146, merge commit c4dcfd0 (APPROVE); auditor: Gemini |
+| V3-1d1 | make test-docker, escape probes, limit tests (first half of ADR-0024 V3-1d) | PR #145, merge commit b61f63e, audit PR #146, merge commit c4dcfd0; builder: Claude Code; auditor: Gemini |
+| V3-1c-audit | Audit V3-1c stop path, orphan reapers, test_run label, and self-check order | PR #144, merge commit c967c95 (APPROVE); auditor: Gemini |
+| V3-1c | Container stop path (ADR-0024 7.4) and orphan reapers (7.6), not enabled | PR #143, merge commit 6a02d98, audit PR #144, merge commit c967c95; builder: Claude Code; auditor: Gemini |
+| V3-1-MEASURE-audit | Audit V3-1-MEASURE rootless verify fix, real-daemon tests, ADR-0024, and runbook | PR #142, merge commit ea28977 (APPROVE, no findings); auditor: Gemini |
+| V3-1-MEASURE | Fix verify for rootless, re-run probes P1 to P12 under mcworker, record facts | PR #141, merge commit c18b023, audit PR #142, merge commit ea28977; builder: Claude Code; auditor: Gemini |
+| V3-1b-audit | Audit V3-1b Docker CLI runner, executor/worker changes, self-check, and migration 000012 | merged into V3-1b (`d512ba3`), PR #140, merge commit bc29e22; auditor: Gemini |
+| V3-1b | Docker CLI runner, executor and worker changes, self-check, decline reason container_unavailable | PR #140, merge commit bc29e22 (includes V3-1b-audit `d512ba3`); builder: Claude Code; auditor: Gemini |
+| DOC-SYNC-20 | Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only) | PR #139, merge commit 9b5908c; builder: Gemini; auditor: orchestrator review |
 |---|---|---|
 | TEST-HYGIENE-1-audit | Light audit of TEST-HYGIENE-1 (test only) | PR #128, merge commit 01f06ec (APPROVE WITH FINDINGS); auditor: Claude Code |
 | TEST-HYGIENE-1 | No leftover test processes (Pdeathsig), fewer timing-sensitive tests (FLAKY-6) (test only) | PR #127, merge commit d1a837a, audit PR #128, merge commit 01f06ec; builder: Claude Code (claude2); auditor: Claude Code (claude) |
