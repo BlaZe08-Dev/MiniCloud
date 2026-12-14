@@ -27,6 +27,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1e | ADR-0024 record of what was built and measured, test-plan rows, gate evidence (docs only) | Gemini | orchestrator review | agent/gemini/V3-1e | in progress |
 | V3-2-ADR | Authentication, authorization and transport security design, ADR-0025 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-2-ADR | in progress |
 | V3-2-ADR-audit | Audit ADR-0025 authentication, authorization and transport security design | Claude Code (claude) | Gemini | agent/gemini/V3-2-ADR-audit | in progress |
+| V3-2-ACCEPT | Record owner answers OD-37 to OD-46 in ADR-0025, Status Accepted (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-2-ADR | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -97,6 +98,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2-ADR-audit`, based on `origin/agent/claude/V3-2-ADR` at `bc766be`. Status: in progress.
 - Goal: design review of `docs/adr/0025-authentication-and-transport-security.md` and `reports/claude/V3-2-ADR.md`: verify `[Decided: ...]` citations, revocation timing, Section 6.6 behaviour changes and SEC-022 safety, enrollment and CSR checks, CA/key file rules and TLS 1.3 client support, mode transitions, scope/route mapping, limits/audit/migrations, testing/slicing/V3 gate coverage, OD-37..OD-46, and AM-7 test-plan conflicts.
 - Owned files: `reports/gemini/V3-2-ADR-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-2-ACCEPT — Record owner answers OD-37 to OD-46 in ADR-0025, Status Accepted (docs only)
+- Builder: Claude Code (`claude`). Reviewer: orchestrator review. Branch: `agent/claude/V3-2-ADR`, at `79264eb`. Status: in progress.
+- Goal: ADR-0025 Status Accepted (2026-12-14) with the owner answers (OD-37 A, OD-38 C, OD-39 D, OD-40 A, OD-41 B, OD-42 A, OD-43 A, OD-44 C, OD-45 A, OD-46 A); labels become `[Decided: owner OD-n]`; design the OD-39 D pending-node and approval consequences and the OD-44 C retention setting (`MINICLOUD_AUDIT_RETENTION`) as Proposed; confirm OD-46 A in AM-7 and Section 7.2. No other ADR, no test-plan edit.
+- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2-ACCEPT.md`.
 
 ## Done
 
