@@ -32,6 +32,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1c | Container stop path (ADR-0024 7.4) and orphan reapers (7.6), not enabled | Claude Code (claude) | Gemini | agent/claude/V3-1c | in progress |
 | V3-1c-audit | Audit V3-1c stop path, orphan reapers, test_run label, and self-check order | Claude Code (claude) | Gemini | agent/gemini/V3-1c-audit | in progress |
 | V3-1d1 | make test-docker, escape probes, limit tests (first half of ADR-0024 V3-1d) | Claude Code (claude) | Gemini | agent/claude/V3-1d1 | in progress |
+| V3-1d1-audit | Audit V3-1d1 make test-docker, escape probes, limit tests, and F-V3-1c-audit-1 | Claude Code (claude) | Gemini | agent/gemini/V3-1d1-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -72,6 +73,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1d1`, based on `origin/main` at `c967c95`. Status: in progress.
 - Goal: `make test-docker` (ADR-0024 Section 11.1: docker-tag test binary run as `mcworker` through the T1 wrapper under the heavy lock, preflight FAILs for a missing wrapper, daemon or image, a random per-run `io.minicloud.test_run` label with an end check, two-run isolation proven); every Section 11.2 escape probe with its positive control and every Section 11.3 limit test, through the real `Execute`; F-V3-1c-audit-1 (elapsed bound in `TestExecute_CancelRunsStopPath`, mutation-proven). No production code, `cmd/`, ADR or `AGENTS.md` change.
 - Owned files: `Makefile` (`test-docker` target only), `internal/executor/container/` (tests and test helpers), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1d1.md`.
+
+### V3-1d1-audit — Audit V3-1d1 make test-docker, escape probes, limit tests, and F-V3-1c-audit-1
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1d1-audit`, based on `origin/agent/claude/V3-1d1` at `241bbfb`. Status: in progress.
+- Goal: audit `V3-1d1`: re-run `make test-docker` and the two failure demos (`DOCKER_TEST_WRAPPER=/nonexistent`, `DOCKER_TEST_IMAGE=<bogus>`), verify wrapper/daemon isolation and `sudo -n`, verify per-run label and `TestDocker_OtherRunUntouched`, audit Section 11.2 escape probes and Section 11.3 limit tests, verify F-V3-1c-audit-1 with `WithoutCancel` mutation, and review `/dev/shm` and Claude's 7 ADR differences for V3-1e.
+- Owned files: `reports/gemini/V3-1d1-audit.md`, `docs/agents/TASKS.md` (this row and entry).
 
 ## Done
 
