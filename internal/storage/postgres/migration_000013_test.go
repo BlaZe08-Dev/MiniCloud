@@ -61,7 +61,7 @@ func TestMigration000013_UpgradeAddsClientsTokensOwner(t *testing.T) {
 		t.Fatalf("existing job after 000013 = %v", kept)
 	}
 	idx := scanStrings(t, conn, `SELECT indexdef FROM pg_indexes WHERE schemaname = $1 AND indexname = 'idx_jobs_owner_open'`, schema)
-	if len(idx) != 1 || !strings.Contains(idx[0], "(owner_client_id)") ||
+	if len(idx) != 1 || !strings.Contains(idx[0], "(owner_client_id)") || !strings.Contains(idx[0], "owner_client_id IS NOT NULL") ||
 		!strings.Contains(idx[0], "'SUCCEEDED'") || !strings.Contains(idx[0], "'FAILED'") || !strings.Contains(idx[0], "'CANCELLED'") {
 		t.Fatalf("idx_jobs_owner_open = %v", idx)
 	}

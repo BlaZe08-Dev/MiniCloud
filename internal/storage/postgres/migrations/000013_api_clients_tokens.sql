@@ -1,6 +1,11 @@
 -- MiniCloud API clients, bearer tokens and job ownership
 -- Migration: 000013_api_clients_tokens.sql (task V3-2b; ADR-0025 Sections 5.2, 7.2 and 10)
--- Forward-only (ADR-0010). Tables and index exactly as ADR-0025 Section 10 row 000013.
+-- Forward-only (ADR-0010). Tables and index as ADR-0025 Section 10 row 000013, with one change: the
+-- partial index also requires owner_client_id IS NOT NULL. With the ADR's predicate alone the planner
+-- used it for the dispatch query (state IN ('QUEUED','RETRYING') implies the predicate) in a BitmapAnd
+-- and dropped the ordered scan of idx_jobs_dispatch_waiting (TestAudit_V23h/V23i_PlannerUsesIndexWithoutHints
+-- failed). The open-job count it serves (owner_client_id = $1) still implies the narrower predicate,
+-- and a job with no owner never counts toward a client's cap.
 -- Lock impact (ADR-0004 amendment 2026-12-08): the two CREATE TABLEs touch no existing table.
 -- ALTER TABLE jobs ADD COLUMN ... NULL without a default is a catalog-only change but takes an
 -- ACCESS EXCLUSIVE lock on jobs for that moment. The partial index on jobs is a plain CREATE INDEX
@@ -30,4 +35,4 @@ ALTER TABLE jobs ADD COLUMN owner_client_id TEXT NULL REFERENCES api_clients(id)
 
 CREATE INDEX idx_jobs_owner_open
   ON jobs (owner_client_id)
-  WHERE state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED');
+  WHERE owner_client_id IS NOT NULL AND state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED');
