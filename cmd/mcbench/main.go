@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 )
 
 // startClusterFn is startCluster; tests replace it with a fake cluster.
@@ -80,6 +82,12 @@ func run(args []string) error {
 	if err := CheckLoopbackURL(*coordURL); err != nil {
 		return err
 	}
+	// ADR-0025 Section 4.2: mcbench is an API client; https needs MINICLOUD_CA_FILE (pki.ClientTransport).
+	rt, err := pki.ClientTransport(*coordURL, os.Getenv("MINICLOUD_CA_FILE"))
+	if err != nil {
+		return err
+	}
+	apiTransport = rt
 	if *policy != "round_robin" && *policy != "fifo_pull" {
 		return fmt.Errorf("--policy must be round_robin or fifo_pull")
 	}

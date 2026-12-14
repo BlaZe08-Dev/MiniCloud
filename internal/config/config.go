@@ -79,7 +79,23 @@ type CoordinatorConfig struct {
 	PlacementDeclineCooldown    time.Duration
 	PlacementMaxDeclines        int
 	PlacementUnplaceableTimeout time.Duration
+
+	// AuthMode is MINICLOUD_AUTH_MODE (ADR-0025 Section 3.3): AuthModeOff (unset or empty) or AuthModeOn.
+	AuthMode string
+	// MINICLOUD_TLS_CERT_FILE, MINICLOUD_TLS_KEY_FILE, MINICLOUD_TLS_CLIENT_CA_FILE (the MiniCloud CA
+	// certificate) and MINICLOUD_CA_KEY_FILE (ADR-0025 Section 4.2): required with AuthModeOn, ignored
+	// with AuthModeOff. Only presence is checked here; cmd/coordinator reads and checks the files.
+	TLSCertFile     string
+	TLSKeyFile      string
+	TLSClientCAFile string
+	CAKeyFile       string
 }
+
+// MINICLOUD_AUTH_MODE values (ADR-0025 Section 3.3).
+const (
+	AuthModeOff = "off"
+	AuthModeOn  = "on"
+)
 
 // DefaultNodeMaxCount is a placeholder, not measured.
 const DefaultNodeMaxCount = 10000
@@ -119,6 +135,10 @@ type WorkerConfig struct {
 	NodeReportingEnabled     bool
 	NodeStateDir             string
 	NodeTelemetryIntervalSet bool
+
+	// CAFile is MINICLOUD_CA_FILE (ADR-0025 Section 4.4): the CA the coordinator's certificate is
+	// checked against. Required with an https coordinator URL, refused with any other (pki.ClientTransport).
+	CAFile string
 }
 
 // LoadCoordinatorConfig loads and validates configuration from environment variables.
@@ -225,6 +245,15 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 		PlacementDeclineCooldown:    plainDuration("MINICLOUD_PLACEMENT_DECLINE_COOLDOWN", domain.DefaultDeclineCooldown),
 		PlacementMaxDeclines:        plainInt("MINICLOUD_PLACEMENT_MAX_DECLINES", domain.DefaultMaxDeclines),
 		PlacementUnplaceableTimeout: plainDuration("MINICLOUD_PLACEMENT_UNPLACEABLE_TIMEOUT", domain.DefaultUnplaceableTimeout),
+
+		AuthMode:        getEnv("MINICLOUD_AUTH_MODE", ""),
+		TLSCertFile:     os.Getenv("MINICLOUD_TLS_CERT_FILE"),
+		TLSKeyFile:      os.Getenv("MINICLOUD_TLS_KEY_FILE"),
+		TLSClientCAFile: os.Getenv("MINICLOUD_TLS_CLIENT_CA_FILE"),
+		CAKeyFile:       os.Getenv("MINICLOUD_CA_KEY_FILE"),
+	}
+	if cfg.AuthMode == "" {
+		cfg.AuthMode = AuthModeOff
 	}
 	if os.Getenv("MINICLOUD_PLACEMENT_DECLINE_COOLDOWN") == "" {
 		// Owner decision 2026-12-03 (V2-3a): an unset cool-down scales with the telemetry interval, so a
@@ -241,6 +270,9 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 	}
 	if cfg.HTTPAddr == "" {
 		return nil, fmt.Errorf("MINICLOUD_HTTP_ADDR cannot be empty")
+	}
+	if err := validateAuthMode(cfg); err != nil {
+		return nil, err
 	}
 	if _, old := os.LookupEnv("MINICLOUD_NODE_HARDWARE_MIN_INTERVAL"); old {
 		return nil, fmt.Errorf("MINICLOUD_NODE_HARDWARE_MIN_INTERVAL is no longer supported: the hardware limit is now " +
@@ -321,6 +353,39 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 	}
 
 	return cfg, nil
+}
+
+// validateAuthMode applies ADR-0025 Section 3.3. off: the address must be a literal loopback IP
+// (OD-40 A; a host name, localhost included, is refused as in ADR-0022 Section 4.4, because it is not
+// resolved at startup). on: the four TLS files are required. Until V3-2b and V3-2c add credential
+// checks, on also requires a loopback address: on encrypts but authenticates nobody yet, so it must
+// not open the coordinator to the network (V3-2a interim rule, fail closed).
+func validateAuthMode(cfg *CoordinatorConfig) error {
+	switch cfg.AuthMode {
+	case AuthModeOff:
+		if !cfg.NodeLocalOnly {
+			return fmt.Errorf("MINICLOUD_AUTH_MODE=off allows only a loopback IP address in MINICLOUD_HTTP_ADDR "+
+				"(127.0.0.1 or [::1]; got %q). Bind to loopback, or use MINICLOUD_AUTH_MODE=on (ADR-0025 OD-40 A)", cfg.HTTPAddr)
+		}
+	case AuthModeOn:
+		for _, f := range []struct{ key, val string }{
+			{"MINICLOUD_TLS_CERT_FILE", cfg.TLSCertFile},
+			{"MINICLOUD_TLS_KEY_FILE", cfg.TLSKeyFile},
+			{"MINICLOUD_TLS_CLIENT_CA_FILE", cfg.TLSClientCAFile},
+			{"MINICLOUD_CA_KEY_FILE", cfg.CAKeyFile},
+		} {
+			if f.val == "" {
+				return fmt.Errorf("%s is required when MINICLOUD_AUTH_MODE=on", f.key)
+			}
+		}
+		if !cfg.NodeLocalOnly {
+			return fmt.Errorf("MINICLOUD_AUTH_MODE=on does not check credentials yet (ADR-0025 slices V3-2b, V3-2c); "+
+				"until then MINICLOUD_HTTP_ADDR must be a loopback IP address (got %q)", cfg.HTTPAddr)
+		}
+	default:
+		return fmt.Errorf("MINICLOUD_AUTH_MODE must be %q or %q (got %q)", AuthModeOff, AuthModeOn, cfg.AuthMode)
+	}
+	return nil
 }
 
 // validateAssignment checks the dispatch policy and the assignment variables (ADR-0017 Section 5.5),
@@ -455,6 +520,7 @@ func LoadWorkerConfig() (*WorkerConfig, error) {
 		TotalSlots:               slots,
 		HeartbeatInterval:        heartbeat,
 		LogLevel:                 getEnv("MINICLOUD_LOG_LEVEL", "info"),
+		CAFile:                   os.Getenv("MINICLOUD_CA_FILE"),
 	}
 
 	if cfg.CoordinatorURL == "" {
