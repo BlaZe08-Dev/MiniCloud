@@ -25,6 +25,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
 | V3-1e | ADR-0024 record of what was built and measured, test-plan rows, gate evidence (docs only) | Gemini | orchestrator review | agent/gemini/V3-1e | in progress |
+| V3-2-ADR | Authentication, authorization and transport security design, ADR-0025 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-2-ADR | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -85,6 +86,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V3-1e`, based on `origin/main` at `8b36b64`. Status: in progress.
 - Goal: update `docs/adr/0024-docker-executor.md` with every agreed difference from `V3-1c`, `V3-1d1`, and `V3-1d2` (including Section 7.4/7.6/8.1/11.1–11.5/4.3/13.1 and `/dev/shm` decision), update `docs/security/test-plan.md` section 3.1, `AGENTS.md` section 5 (AM-3), `CHANGELOG.md` [Unreleased], `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md`.
 - Owned files: `docs/adr/0024-docker-executor.md`, `docs/security/test-plan.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/gemini/V3-1e.md`.
+
+### V3-2-ADR — Authentication, authorization and transport security design, ADR-0025 Proposed (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2-ADR`, based on `origin/main` at `9b07890`. Status: in progress.
+- Goal: write `docs/adr/0025-authentication-and-transport-security.md` (Status Proposed): scope and threat model, TLS and mTLS, CA, API tokens, node enrollment and identity binding, lease-token-first checks (SEC-024, SEC-025, SEC-027), scopes and job ownership (SEC-069 part 2), container jobs after V3-2 (ADR-0024 OD-30 C), limits (SEC-047, SEC-063), audit events, storage, rollout, testing plan, slices V3-2a to V3-2h, owner questions OD-37 to OD-46. Design only: no code, migration, key or certificate, no change to any other ADR (amendments listed as AM-n).
+- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2-ADR.md`.
 
 ## Done
 
