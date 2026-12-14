@@ -166,7 +166,9 @@ Alternative considered: two listeners (one `RequireAndVerifyClientCert` for work
 
 ### 4.2 Files, ownership and permissions
 
-[Proposed] New settings (all ignored when `off`): `MINICLOUD_TLS_CERT_FILE`, `MINICLOUD_TLS_KEY_FILE`, `MINICLOUD_TLS_CLIENT_CA_FILE`, `MINICLOUD_CA_KEY_FILE` (coordinator); `MINICLOUD_CA_FILE`, `MINICLOUD_NODE_CERT_FILE`, `MINICLOUD_NODE_KEY_FILE` (worker; defaults under `MINICLOUD_NODE_STATE_DIR`); `MINICLOUD_CA_FILE` (`mc`).
+[Proposed] New settings (all ignored when `off`): `MINICLOUD_TLS_CERT_FILE`, `MINICLOUD_TLS_KEY_FILE`, `MINICLOUD_TLS_CLIENT_CA_FILE`, `MINICLOUD_CA_KEY_FILE` (coordinator); `MINICLOUD_CA_FILE`, `MINICLOUD_NODE_CERT_FILE`, `MINICLOUD_NODE_KEY_FILE` (worker; defaults under `MINICLOUD_NODE_STATE_DIR`); `MINICLOUD_CA_FILE` (`mc`, and `cmd/mcbench`, see below).
+
+`cmd/mcbench` is an API client too: V3-2a teaches it `MINICLOUD_CA_FILE` and `MINICLOUD_TOKEN` (read as `mc` does, Section 5.5), so the Section 17 `on` versus `off` benchmark can run.
 
 - Private keys: ECDSA P-256 (`crypto/ecdsa`), PEM, written with mode `0600` in a directory with mode `0700`, owned by the account that runs the process. At startup a process refuses a key file that is group- or world-readable or not owned by its own UID (the same fail-closed rule as SSH). Certificates may be `0644`.
 - The CA private key lives only on the coordinator's machine, in `MINICLOUD_CA_KEY_FILE`, a separate file from the server key. It is read by the coordinator process (`POST /v1/enroll`, `POST /v1/enroll/renew`) and by `coordinator ca init` and `ca issue-server`. The same rule as every private key applies: mode `0600` and owned by the process's own UID, checked at startup; otherwise the coordinator (or the `ca` subcommand) refuses to start. With `on`, a missing `MINICLOUD_CA_KEY_FILE` is also a startup refusal, because enrollment cannot sign without it.
@@ -231,7 +233,7 @@ No CRL or OCSP: the coordinator is the only relying party and holds the revocati
 
 The 401 body is the existing error envelope with one fixed message for every cause, so the response does not tell a caller whether a token exists, expired or was revoked. The cause goes to the log (Section 9.3). The route handler then checks that the principal kind fits the route (a node on a client route or a client on a worker route: 403 `FORBIDDEN`) and the scope (Section 7).
 
-Caches: the token and credential tables are loaded at startup and refreshed on a short interval [Proposed; placeholder: 5 s]; a revoke through the API updates the cache of the coordinator that handled it immediately. With one coordinator (V3-2 scope) revocation is therefore immediate; with several (V3-4, SEC-028) it is bounded by the refresh interval. A cache miss falls through to one indexed database read, so a token created a moment ago works.
+Caches: the token and credential tables are loaded at startup and refreshed on a short interval [Proposed; placeholder: 5 s]; a revoke through the API updates the cache of the coordinator that handled it immediately. With one coordinator (V3-2 scope) revocation is therefore immediate; with several (V3-4, SEC-028) it is bounded by the refresh interval. A cache miss falls through to one indexed database read, so a token created a moment ago works. `authMiddleware` sits outside `requestDeadlineMiddleware` (`internal/api/server.go` func `Handler` wraps deadline inside recovery), so that read gets its own deadline: a `context.WithTimeout` of `RequestTimeout` around the query; a timeout answers 503 `SERVICE_UNAVAILABLE`, never lets the request through. [Proposed; V3-2b]
 
 ### 5.4 Admin routes
 
@@ -364,12 +366,13 @@ The default for `mc admin client create` without `--scopes` is `jobs:submit jobs
 ### 8.1 Per client (429)
 
 - **Submit rate:** a token bucket per client ID in memory (a small stdlib implementation; `golang.org/x/time/rate` would be a new direct dependency and is not needed). Placeholder: 20 per second, burst 40. Over: 429 `RATE_LIMITED` with `Retry-After`.
+- **`Retry-After` on every limit answer:** today `writeError` (`internal/api/handlers.go`) sets `Retry-After: 1` only for 503 `SERVICE_UNAVAILABLE`. V3-2e extends it to 429 `RATE_LIMITED`, 429 `QUEUE_LIMIT` and 503 `QUEUE_FULL` (value from the bucket refill time for `RATE_LIMITED`, `1` [Proposed; placeholder] for the others) and adds a test for each.
 - **Open jobs:** count of the client's non-terminal jobs (partial index, Section 10) checked at submit inside the insert transaction. Placeholder: 1000. Over: 429 `QUEUE_LIMIT`.
 - Nodes have no submit; their poll rate is already bounded by the worker's backoff (`internal/worker` func `ComputeBackoffWithJitter`) and by `ReadHeaderTimeout`. A per-node request rate is not added in V3-2.
 
 ### 8.2 Global (503)
 
-- **Open jobs across all clients.** Placeholder: 10000. Over: 503 `QUEUE_FULL` with `Retry-After`, the existing 503 envelope (`internal/api/handlers.go` func `writeError`).
+- **Open jobs across all clients.** Placeholder: 10000. Over: 503 `QUEUE_FULL` with `Retry-After` (set by the V3-2e change to `writeError`, Section 8.1), in the existing error envelope.
 
 ### 8.3 Connections
 
@@ -485,9 +488,10 @@ Order: a, then b and d in either order, then c, then e and f, then g, then h. V3
 | AM-4 | ADR-0024 Sections 4.4 and 13.1 item 6; `tests/review/container_disabled_guard_test.go` | container enabled only under Section 7.4; decline restricted; guard test replaced | V3-2g |
 | AM-5 | `docs/configuration.md` | the settings of Sections 4.2, 7.4 and the `on` runbook (includes ADR-0024 AM-5) | V3-2a to V3-2g |
 | AM-6 | `docs/schema.md`, `docs/protocol.md` | new tables, columns, lock order, routes and error codes | V3-2b, V3-2c, V3-2f, V3-2h |
-| AM-7 | `docs/security/test-plan.md` section 3.2 | rows of Section 11; "TLS Certificate Revocation" row reworded (Section 4.1); "Client API Authorization" row expects 404 for cross-owner reads if OD-46 A | V3-2h |
+| AM-7 | `docs/security/test-plan.md` section 3.2 | rows of Section 11. Orchestrator decision (fix round 1, Proposed until the ADR is accepted), taking the audit's wording: "TLS Certificate Revocation": an expired or foreign certificate fails at the TLS handshake; a revoked certificate gets 401 in the middleware before any handler runs (Section 4.1). "Client API Authorization": a missing scope gets 403 `FORBIDDEN`; a cross-owner read or cancel gets 404 `JOB_NOT_FOUND` if OD-46 A; "tenant" becomes "client" in both columns. The test plan is not edited by this ADR | V3-2h |
 | AM-8 | `docs/security/findings.md` | SEC-004, SEC-024, SEC-025, SEC-027, SEC-047, SEC-063, SEC-068, SEC-069, SEC-070 status with test evidence | V3-2h |
 | AM-9 | `docs/security/threat-model.md` | trust boundaries with `on`; the Section 3.6 threats | V3-2h |
+| AM-10 | CHANGELOG "Behaviour change" | if OD-40 A: `off` with a non-loopback address is refused at startup (today it starts with node routes off) | V3-2a |
 
 ## 16. Owner questions
 
