@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 )
 
 var (
@@ -25,6 +26,32 @@ func getCoordinatorURL() string {
 		return url
 	}
 	return "http://127.0.0.1:8080"
+}
+
+// client returns the HTTP client for url (ADR-0025 Section 4.4): today's default client for an http
+// URL without MINICLOUD_CA_FILE; for https, TLS 1.3 trusting only that CA, redirects refused.
+func client(url string) (*http.Client, error) {
+	rt, err := pki.ClientTransport(url, os.Getenv("MINICLOUD_CA_FILE"))
+	if err != nil || rt == nil {
+		return http.DefaultClient, err
+	}
+	return &http.Client{Transport: rt}, nil
+}
+
+func get(url string) (*http.Response, error) {
+	c, err := client(url)
+	if err != nil {
+		return nil, err
+	}
+	return c.Get(url)
+}
+
+func post(url, contentType string, body io.Reader) (*http.Response, error) {
+	c, err := client(url)
+	if err != nil {
+		return nil, err
+	}
+	return c.Post(url, contentType, body)
 }
 
 func main() {
@@ -62,7 +89,8 @@ Usage:
   mc workers
 
 Environment Variables:
-  MINICLOUD_COORDINATOR_URL   Coordinator HTTP API base URL (default: http://127.0.0.1:8080)`)
+  MINICLOUD_COORDINATOR_URL   Coordinator HTTP API base URL (default: http://127.0.0.1:8080)
+  MINICLOUD_CA_FILE           CA certificate for an https coordinator URL (required with https)`)
 }
 
 func handleSubmit(args []string) {
@@ -102,7 +130,7 @@ func handleSubmit(args []string) {
 	}
 	reqBody, _ := json.Marshal(req)
 
-	resp, err := http.Post(*coordURL+"/v1/jobs", "application/json", bytes.NewReader(reqBody))
+	resp, err := post(*coordURL+"/v1/jobs", "application/json", bytes.NewReader(reqBody))
 	if err != nil {
 		fmt.Fprintf(stderr, "Error submitting job: %v\n", err)
 		exitFunc(1)
@@ -139,7 +167,7 @@ func handleGet(args []string) {
 	jobID := args[0]
 	coordURL := getCoordinatorURL()
 
-	resp, err := http.Get(fmt.Sprintf("%s/v1/jobs/%s", coordURL, jobID))
+	resp, err := get(fmt.Sprintf("%s/v1/jobs/%s", coordURL, jobID))
 	if err != nil {
 		fmt.Fprintf(stderr, "Error querying job: %v\n", err)
 		exitFunc(1)
@@ -192,7 +220,7 @@ func handleGet(args []string) {
 
 // fetchAttempts reads GET /v1/jobs/{id}/attempts.
 func fetchAttempts(coordURL, jobID string) ([]*domain.Attempt, error) {
-	resp, err := http.Get(fmt.Sprintf("%s/v1/jobs/%s/attempts", coordURL, jobID))
+	resp, err := get(fmt.Sprintf("%s/v1/jobs/%s/attempts", coordURL, jobID))
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +247,7 @@ func handleAttempts(args []string) {
 	jobID := args[0]
 	coordURL := getCoordinatorURL()
 
-	resp, err := http.Get(fmt.Sprintf("%s/v1/jobs/%s/attempts", coordURL, jobID))
+	resp, err := get(fmt.Sprintf("%s/v1/jobs/%s/attempts", coordURL, jobID))
 	if err != nil {
 		fmt.Fprintf(stderr, "Error querying attempts: %v\n", err)
 		exitFunc(1)
@@ -262,7 +290,7 @@ func handleAttempts(args []string) {
 
 func handleWorkers(args []string) {
 	coordURL := getCoordinatorURL()
-	resp, err := http.Get(coordURL + "/v1/workers")
+	resp, err := get(coordURL + "/v1/workers")
 	if err != nil {
 		fmt.Fprintf(stderr, "Error querying workers: %v\n", err)
 		exitFunc(1)
