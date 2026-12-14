@@ -30,6 +30,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1-MEASURE | Fix verify for rootless, re-run probes P1 to P12 under mcworker, record facts | Claude Code (claude) | Gemini | agent/claude/V3-1-MEASURE | in progress |
 | V3-1-MEASURE-audit | Audit V3-1-MEASURE rootless verify fix, real-daemon tests, ADR-0024, and runbook | Claude Code (claude) | Gemini | agent/gemini/V3-1-MEASURE-audit | in progress |
 | V3-1c | Container stop path (ADR-0024 7.4) and orphan reapers (7.6), not enabled | Claude Code (claude) | Gemini | agent/claude/V3-1c | in progress |
+| V3-1c-audit | Audit V3-1c stop path, orphan reapers, test_run label, and self-check order | Claude Code (claude) | Gemini | agent/gemini/V3-1c-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -60,6 +61,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1c`, based on `origin/main` at `ea28977`. Status: in progress.
 - Goal: replace V3-1b's interim early-end `rm -f` with the full ADR-0024 Section 7.4 stop path (cancel attached start, `docker stop --time <grace>` under `grace + 5 s`, conditional `docker kill`, `docker rm -f`, one 20 s budget); add the Section 7.6 startup and deadline reapers as functions; a code-only test label `io.minicloud.test_run` that `Execute` and both reapers respect (orchestrator decision, Proposed). `cmd/worker` calls none of it (OD-30 C guards unchanged). Fake-docker tests for every step and filter, `docker`-tag tests through the T1 wrapper, mutation proofs.
 - Owned files: `internal/executor/container/`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1c.md`.
+
+### V3-1c-audit — Audit V3-1c stop path, orphan reapers, test_run label, and self-check order
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1c-audit`, based on `origin/agent/claude/V3-1c` at `34393f5`. Status: in progress.
+- Goal: audit `V3-1c`: verify ADR-0024 Section 7.4 stop path (step order, conditional kill, 20 s budget from ctx end, `grace + 5 s` stop, `WaitDelay`, no outliving child/goroutine, mutation-prove each step), re-run Claude's `docker`-tag tests via T1 wrapper plus throwaway child-forking `trap "" TERM` and `pgrep` check, verify Section 7.6 reapers (deadlines, missing/invalid timeout label, inspect label re-check, 64-hex ID parsing, `io.minicloud.test_run` isolation on real daemon, startup reaper worker ID scope), verify code-only test run label validation, verify `9519a10` self-check order, verify OD-30 C guards and `cmd/` isolation, and review Claude's open questions.
+- Owned files: `reports/gemini/V3-1c-audit.md`, `docs/agents/TASKS.md` (this row and entry).
 
 ## Done
 
