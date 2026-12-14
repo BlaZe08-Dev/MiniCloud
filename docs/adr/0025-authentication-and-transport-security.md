@@ -190,11 +190,13 @@ Node certificate content [Proposed]: `Subject.CommonName` = node UUID; one URI S
 
 | Credential | Rotation | Revocation |
 |---|---|---|
-| Node certificate | the worker calls `POST /v1/enroll/renew` with its current certificate when two thirds of its lifetime has passed, sending a new CSR (new key); the coordinator records the new serial; old and new are both valid until the old expires or is revoked | `mc admin node revoke <node_id>` sets `revoked_at` on every credential of that node; effective on the next request (Section 6.4) |
+| Node certificate | the worker calls `POST /v1/enroll/renew` with its current certificate when two thirds of its lifetime has passed, sending a new CSR (new key); the coordinator records the new serial; old and new are both valid until the old expires or is revoked | `mc admin node revoke <node_id>` sets `revoked_at` on every credential of that node; effective on the next request on the single V3-2 coordinator (Section 6.4) |
 | Server certificate | owner replaces the files and restarts the coordinator (no hot reload in V3-2) | not applicable; clients trust the CA |
 | CA | `coordinator ca init --force` with the coordinator stopped, then re-issue the server certificate and re-enroll every node. Deliberately manual: it is the A4 recovery | not applicable |
-| Bearer token | create a new token for the same client, switch, revoke the old one (Section 5.2) | `mc admin token revoke <token_id>`; effective on the next request |
+| Bearer token | create a new token for the same client, switch, revoke the old one (Section 5.2) | `mc admin token revoke <token_id>`; effective on the next request on the single V3-2 coordinator |
 | Enrollment token | not applicable (single use, short expiry) | `mc admin enroll-token revoke <id>` |
+
+"Effective on the next request" holds because V3-2 runs one coordinator and the revoke API handler updates that coordinator's in-process cache when its transaction commits (Section 5.3). With more than one coordinator (V3-4, not in V3-2) another coordinator would keep accepting the revoked credential for up to the cache refresh interval [Proposed; placeholder: 5 s]; a revoke written straight to the database, bypassing the API, lags by the same interval on any coordinator.
 
 No CRL or OCSP: the coordinator is the only relying party and holds the revocation list in its own database.
 
@@ -267,7 +269,7 @@ The CSR's public key is what is signed; the coordinator ignores every CSR field 
 
 ### 6.4 Credential check per request
 
-[Proposed] After the handshake verified the chain and validity, the middleware looks up the leaf certificate's serial in the credential cache: unknown or `revoked_at` set: 401; the node's own `nodes` row missing: 401. This is how revocation works without CRLs (Section 4.5).
+[Proposed] After the handshake verified the chain and validity, the middleware looks up the leaf certificate's serial in the credential cache: unknown or `revoked_at` set: 401; the node's own `nodes` row missing: 401. This is how revocation works without CRLs (Section 4.5). It is immediate on the single V3-2 coordinator because the revoke handler updates the cache on commit; with more than one coordinator (not in V3) it would lag by up to the refresh interval (Section 5.3).
 
 ### 6.5 Binding requests to the authenticated node
 
