@@ -166,10 +166,10 @@ Alternative considered: two listeners (one `RequireAndVerifyClientCert` for work
 
 ### 4.2 Files, ownership and permissions
 
-[Proposed] New settings (all ignored when `off`): `MINICLOUD_TLS_CERT_FILE`, `MINICLOUD_TLS_KEY_FILE`, `MINICLOUD_TLS_CLIENT_CA_FILE` (coordinator); `MINICLOUD_CA_FILE`, `MINICLOUD_NODE_CERT_FILE`, `MINICLOUD_NODE_KEY_FILE` (worker; defaults under `MINICLOUD_NODE_STATE_DIR`); `MINICLOUD_CA_FILE` (`mc`).
+[Proposed] New settings (all ignored when `off`): `MINICLOUD_TLS_CERT_FILE`, `MINICLOUD_TLS_KEY_FILE`, `MINICLOUD_TLS_CLIENT_CA_FILE`, `MINICLOUD_CA_KEY_FILE` (coordinator); `MINICLOUD_CA_FILE`, `MINICLOUD_NODE_CERT_FILE`, `MINICLOUD_NODE_KEY_FILE` (worker; defaults under `MINICLOUD_NODE_STATE_DIR`); `MINICLOUD_CA_FILE` (`mc`).
 
 - Private keys: ECDSA P-256 (`crypto/ecdsa`), PEM, written with mode `0600` in a directory with mode `0700`, owned by the account that runs the process. At startup a process refuses a key file that is group- or world-readable or not owned by its own UID (the same fail-closed rule as SSH). Certificates may be `0644`.
-- The CA private key lives only on the coordinator's machine, in a separate file from the server key, `0600`. It is read only by the commands that sign (enrollment, renewal, `ca issue`).
+- The CA private key lives only on the coordinator's machine, in `MINICLOUD_CA_KEY_FILE`, a separate file from the server key. It is read by the coordinator process (`POST /v1/enroll`, `POST /v1/enroll/renew`) and by `coordinator ca init` and `ca issue-server`. The same rule as every private key applies: mode `0600` and owned by the process's own UID, checked at startup; otherwise the coordinator (or the `ca` subcommand) refuses to start. With `on`, a missing `MINICLOUD_CA_KEY_FILE` is also a startup refusal, because enrollment cannot sign without it.
 - Nothing is committed: `.gitignore` gains the default state directory names if any default falls inside the repository (V3-2a checks).
 
 ### 4.3 Certificate authority
@@ -257,7 +257,7 @@ Caches: the token and credential tables are loaded at startup and refreshed on a
 4. Coordinator, in one transaction: `UPDATE enrollment_tokens SET used_at = now(), used_by_node = $uuid WHERE token_hash = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now() AND (node_id IS NULL OR node_id = $uuid) RETURNING id`. No row: 401, nothing else happens (A5). Then the A6 check (Section 6.3), insert the `nodes` row if absent (ADR-0022 Section 3.1 shape, no hardware), sign the CSR (CA key), insert `node_credentials`, write the `node.enrolled` audit event, commit, return the certificate.
 5. Worker writes the certificate next to its key; later runs use mTLS.
 
-The CSR's public key is what is signed; the coordinator ignores every CSR field except the public key and the UUID, and sets subject, SAN, usage and validity itself.
+CSR checks [Proposed], before the token `UPDATE` so a bad CSR does not consume the token: `x509.ParseCertificateRequest` succeeds; `csr.CheckSignature()` succeeds (proof that the worker holds the private key); the public key is `*ecdsa.PublicKey` on `elliptic.P256()`, every other type or curve refused with 400. The coordinator takes only the public key and the node UUID from the request; subject, SANs, key usage and validity come from the coordinator (Section 4.3), never from the CSR.
 
 ### 6.3 Re-enrollment and binding to existing IDs
 
