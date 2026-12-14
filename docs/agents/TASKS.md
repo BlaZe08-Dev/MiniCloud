@@ -28,6 +28,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1b | Docker CLI runner, executor and worker changes, self-check, decline reason container_unavailable | Claude Code (claude) | Gemini | agent/claude/V3-1b | in progress |
 | V3-1b-audit | Audit V3-1b Docker CLI runner, executor/worker changes, self-check, and migration 000012 | Claude Code (claude) | Gemini | agent/gemini/V3-1b-audit | in progress |
 | V3-1-MEASURE | Fix verify for rootless, re-run probes P1 to P12 under mcworker, record facts | Claude Code (claude) | Gemini | agent/claude/V3-1-MEASURE | in progress |
+| V3-1-MEASURE-audit | Audit V3-1-MEASURE rootless verify fix, real-daemon tests, ADR-0024, and runbook | Claude Code (claude) | Gemini | agent/gemini/V3-1-MEASURE-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -48,6 +49,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1-MEASURE`, based on `origin/main` at `bc29e22`. Status: in progress.
 - Goal: `verifyMismatches` accepts an absent `HostConfig.Mounts` (Docker omits it when empty; every other path stays missing = mismatch), the fake omits it too; first `docker`-tag test of the real runner (`internal/executor/container/docker_test.go`, not in `make gate`) through the T1 wrapper; ADR-0024 Section 1.3 probes P1 to P12 repeated under `mcworker`; ADR-0024 Sections 1.3, 6.1, 6.3, 8.1, 10.3 and new 13.1 (deviations) record the owner's 2026-12-14 runbook run and the probe results; runbook Steps 1, 4, 6 and 7 fixed. Real Docker only through `mc-test-as-mcworker`.
 - Owned files: `internal/executor/container/`, `docs/adr/0024-docker-executor.md`, `docs/runbooks/mcworker-rootless-docker.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-MEASURE.md`.
+
+### V3-1-MEASURE-audit — Audit V3-1-MEASURE rootless verify fix, real-daemon tests, ADR-0024, and runbook
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1-MEASURE-audit`, based on `origin/agent/claude/V3-1-MEASURE` at `24e1029`. Status: in progress.
+- Goal: audit `V3-1-MEASURE`: verify `verifyMismatches` relaxes only `HostConfig.Mounts` (mutation-prove both directions), re-run Claude's `docker`-tag tests and old-rule failure through the T1 wrapper, attack the real `mcworker` daemon with 5+ weakened flags (including bind mount via `--mount` and `-v`) in a throwaway worktree, spot-check P3/P7/P11, verify ADR-0024 Sections 1.3/6.3/10.3/13.1 and runbook Steps 1/4/6/7 against `136b`, review `deb6c6f`, and answer Claude's open questions.
+- Owned files: `reports/gemini/V3-1-MEASURE-audit.md`, `docs/agents/TASKS.md` (this row and entry).
 
 ## Done
 
