@@ -25,6 +25,7 @@ import (
 // job is one container payload run through the real Execute.
 type job struct {
 	attempt  string
+	image    string // "" means dockerTestImage
 	cmd      []string
 	env      map[string]string
 	limits   map[string]int
@@ -35,7 +36,10 @@ type job struct {
 // runJob runs j through Task.Execute and returns its stdout and error.
 func runJob(t *testing.T, task *Task, j job) (string, error) {
 	t.Helper()
-	p := map[string]any{"image": dockerTestImage, "command": j.cmd}
+	if j.image == "" {
+		j.image = dockerTestImage
+	}
+	p := map[string]any{"image": j.image, "command": j.cmd}
 	if j.env != nil {
 		p["env"] = j.env
 	}
@@ -96,11 +100,12 @@ func failed(t *testing.T, out string, names ...string) {
 
 // control creates a control container from the Section 6.1 arguments changed by mutate, runs it
 // attached and returns its stdout. It carries this run's labels and runs as 65534:65534.
-func control(t *testing.T, task *Task, name, script string, mutate func([]string) []string) string {
+func control(t *testing.T, task *Task, image, name, script string, mutate func([]string) []string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	s := realSpec("mc-"+nm(name), []string{"sh", "-c", "exec 2>&1\n" + script})
+	s.image = image
 	s.labels = task.managedLabels([2]string{LabelWorkerID, task.Config.WorkerID})
 	args := mutate(createArgs(s))
 	if slices.Contains(args, "--privileged") || !slices.Contains(args, containerUser) {
@@ -196,40 +201,83 @@ func statusField(t *testing.T, out, name string) string {
 
 // TestDocker_Escape_PrivilegeEscalation: CapEff and CapBnd are 0, NoNewPrivs is 1, user namespace
 // creation fails, and busybox su refuses. Positive control: a container without --cap-drop ALL and
-// no-new-privileges (still nobody, no network) shows a non-zero CapBnd and NoNewPrivs 0. The setuid
-// subtest needs a setuid-root file in the image; the pinned busybox has none (see the report).
+// no-new-privileges (still nobody, no network) shows a non-zero CapBnd and NoNewPrivs 0.
 func TestDocker_Escape_PrivilegeEscalation(t *testing.T) {
 	task := realTask(t)
 	const status = "grep -E '^(CapEff|CapBnd|NoNewPrivs):' /proc/self/status"
 	out := probe(t, task, "esc-priv", status+`
 unshare -U -r id; echo unshareU=$?
 unshare -m id; echo unshareM=$?
-su -c id root </dev/null; echo su=$?
-find / -xdev -perm -4000 -user root 2>/dev/null | sed 's/^/suid:/'`, nil)
+su -c id root </dev/null; echo su=$?`, nil)
 	if statusField(t, out, "CapEff") != "0000000000000000" || statusField(t, out, "CapBnd") != "0000000000000000" || statusField(t, out, "NoNewPrivs") != "1" {
 		t.Errorf("want CapEff 0, CapBnd 0, NoNewPrivs 1")
 	}
 	failed(t, out, "unshareU", "unshareM", "su")
 
-	ctl := control(t, task, "ctl-priv", status, func(a []string) []string {
+	ctl := control(t, task, dockerTestImage, "ctl-priv", status, func(a []string) []string {
 		return without(t, without(t, a, "--cap-drop", "ALL"), "--security-opt", "no-new-privileges")
 	})
 	if statusField(t, ctl, "CapBnd") == "0000000000000000" || statusField(t, ctl, "NoNewPrivs") != "0" {
 		t.Fatalf("positive control: want a non-zero CapBnd and NoNewPrivs 0, so the reading is proven")
 	}
+}
 
-	t.Run("setuid_root_binary", func(t *testing.T) {
-		var suid []string
-		for _, l := range strings.Split(out, "\n") {
-			if f, ok := strings.CutPrefix(l, "suid:"); ok {
-				suid = append(suid, f)
-			}
-		}
-		if len(suid) == 0 {
-			t.Skipf("ADR-0024 11.2 precondition not met: image %s has no setuid-root file, so running one cannot be probed (listed for V3-1e)", dockerTestImage)
-		}
-		t.Fatalf("setuid-root files %v found: this image changed; extend the probe to run each and read its effective UID", suid)
+// setuidScript checks /bin/su is setuid root, then runs it with its stdin held open by sleep (so it
+// waits for a password) and reads the running su's Uid and CapEff from /proc: the real, effective,
+// saved and filesystem UIDs show whether the setuid bit took effect.
+const setuidScript = `stat -c 'mode=%U:%a' /bin/su
+grep -E '^(CapEff|NoNewPrivs):' /proc/self/status
+sleep 3 | su root -c 'id -u' >/tmp/su.out 2>&1 &
+p=$!
+sleep 1
+grep -E '^(Uid|CapEff):' /proc/$p/status | sed 's/^/su/'
+wait $p; echo su=$?
+sed 's/^/su says: /' /tmp/su.out
+echo after=$(id -u)`
+
+// suUid is the running su's "Uid:" line as four fields (real, effective, saved, filesystem).
+func suUid(t *testing.T, out string) []string {
+	t.Helper()
+	m := regexp.MustCompile(`(?m)^suUid:\s+(.+)$`).FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("no Uid line of the running su: it did not wait for its password")
+	}
+	return strings.Fields(m[1])
+}
+
+// TestDocker_Escape_SetuidRoot (ADR-0024 Section 11.2, privilege row): the pinned Debian image's
+// /bin/su is setuid root (precondition; the test fails if not). Under the Section 6.1 flags su still
+// runs with every UID 65534 and CapEff 0, and fails. Positive control: the same script in a control
+// container without --cap-drop ALL and no-new-privileges (still --user 65534) runs su with
+// effective UID 0, so the reading is proven.
+func TestDocker_Escape_SetuidRoot(t *testing.T) {
+	task := realTask(t)
+	defer assertNoLeftover(t, task)
+	out, err := runJob(t, task, job{attempt: "esc-suid", image: debianImage, cmd: []string{"sh", "-c", "exec 2>&1\n" + setuidScript + "\nexit 0"}})
+	t.Logf("probe output:\n%s", out)
+	if err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	if !strings.Contains(out, "mode=root:4755\n") {
+		t.Fatalf("precondition: /bin/su in %s is not setuid root (mode=root:4755)", debianImage)
+	}
+	if uids := suUid(t, out); !slices.Equal(uids, []string{"65534", "65534", "65534", "65534"}) {
+		t.Errorf("running su has UIDs %v, want all 65534", uids)
+	}
+	if statusField(t, out, "suCapEff") != "0000000000000000" || statusField(t, out, "CapEff") != "0000000000000000" || statusField(t, out, "NoNewPrivs") != "1" {
+		t.Errorf("want CapEff 0 (shell and su) and NoNewPrivs 1")
+	}
+	failed(t, out, "su")
+	if !strings.Contains(out, "after=65534\n") {
+		t.Errorf("want id -u 65534 after su")
+	}
+
+	ctl := control(t, task, debianImage, "ctl-suid", setuidScript, func(a []string) []string {
+		return without(t, without(t, a, "--cap-drop", "ALL"), "--security-opt", "no-new-privileges")
 	})
+	if uids := suUid(t, ctl); uids[1] != "0" || statusField(t, ctl, "suCapEff") == "0000000000000000" || statusField(t, ctl, "NoNewPrivs") != "0" {
+		t.Fatalf("positive control: running su has UIDs %v, want effective UID 0, a non-zero CapEff and NoNewPrivs 0", uids)
+	}
 }
 
 // TestDocker_Escape_DockerSocket: no Docker socket inside, and nothing answers on 127.0.0.1:2375.
@@ -289,7 +337,7 @@ nc -w 3 1.1.1.1 80 </dev/null; echo public=$?`
 	if lan != "" {
 		failed(t, out, "lan")
 	}
-	ctl := control(t, task, "ctl-net", "cat /proc/net/dev", func(a []string) []string { return without(t, a, "--network", "none") })
+	ctl := control(t, task, dockerTestImage, "ctl-net", "cat /proc/net/dev", func(a []string) []string { return without(t, a, "--network", "none") })
 	if got := netIfaces(ctl); len(got) < 2 || !slices.Contains(got, "lo") {
 		t.Fatalf("positive control on the default bridge: interfaces %q, want lo and more", got)
 	}

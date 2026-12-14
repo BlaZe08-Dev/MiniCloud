@@ -170,7 +170,7 @@ test-stress: go-version
 # is missing. DOCKER_TEST_WRAPPER and DOCKER_TEST_IMAGE exist to show those failures; leave them unset.
 DOCKER_TEST_WRAPPER ?= /usr/local/libexec/minicloud/mc-test-as-mcworker
 DOCKER_TEST_IMAGE ?=
-DOCKER_TEST_PACKAGES := ./internal/executor/container/
+DOCKER_TEST_PACKAGES := ./internal/executor/container/ ./internal/worker/
 DOCKER_TEST_TIMEOUT := 45m
 test-docker: export DOCKER_TEST_IMAGE := $(DOCKER_TEST_IMAGE)
 test-docker: go-version

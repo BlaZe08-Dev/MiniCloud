@@ -41,6 +41,10 @@ const testRunLabel = LabelTestRun
 // with -ldflags -X (used to show the missing-image FAIL).
 var dockerTestImage = testImage
 
+// debianImage is debian:stable-slim, pinned: it has a setuid-root /bin/su (ADR-0024 Section 11.2
+// privilege row), which busybox lacks. Allowlisted by these tests only; the owner pre-pulled it.
+const debianImage = "debian@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab"
+
 // testRun is this run's io.minicloud.test_run value, set by TestMain.
 var testRun string
 
@@ -91,7 +95,7 @@ func newRealTask(cfgDir string) (*Task, error) {
 		return nil, fmt.Errorf("DOCKER_HOST=%q: run through make test-docker (the mcworker T1 wrapper)", host)
 	}
 	return &Task{Config: Config{
-		AllowedImages: []string{dockerTestImage},
+		AllowedImages: []string{dockerTestImage, debianImage},
 		DockerPath:    "/usr/bin/docker",
 		DockerHost:    host,
 		ConfigDir:     cfgDir,
@@ -111,6 +115,11 @@ func preflight(task *Task) error {
 		return fmt.Errorf("image %s is not in the mcworker daemon (tests never pull). Run as mcworker "+
 			"(docs/runbooks/mcworker-rootless-docker.md Step 6):\n  DOCKER_HOST=\"unix:///run/user/$(id -u)/docker.sock\" docker pull %s",
 			dockerTestImage, dockerTestImage)
+	}
+	if _, err := task.dockerOut(ctx, "image", "inspect", "--format", "{{.Id}}", debianImage); err != nil {
+		return fmt.Errorf("image %s is not in the mcworker daemon (tests never pull). Pull it as the owner with:\n"+
+			"  sudo -u mcworker env HOME=/home/mcworker DOCKER_HOST=unix:///run/user/997/docker.sock docker pull %s\n"+
+			"(sudo -iu drops empty arguments, so use sudo -u with HOME)", debianImage, debianImage)
 	}
 	return nil
 }

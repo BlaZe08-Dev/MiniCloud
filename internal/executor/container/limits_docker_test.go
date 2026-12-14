@@ -22,8 +22,10 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
 )
 
-// dockerRoot is the mcworker daemon's data directory (ADR-0024 Section 1.3 P7 under mcworker).
-const dockerRoot = "/home/mcworker/.local/share/docker"
+// containersDir is the containers part of the mcworker daemon's data directory (ADR-0024 Section 1.3
+// P7 under mcworker), where a container's log file and state live. An image pull writes only outside
+// it (image/, overlay2/), so a pull during the run cannot change it (F-V3-1d1-audit-1).
+const containersDir = "/home/mcworker/.local/share/docker/containers"
 
 // selfStatusKB is a "VmRSS"-style field of the test process's /proc/self/status, in KiB.
 func selfStatusKB(t *testing.T, name string) int64 {
@@ -210,23 +212,23 @@ echo "$a $b $u1 $u2 $(grep nr_throttled /sys/fs/cgroup/cpu.stat)"`, n)}})
 }
 
 // TestDocker_Limit_DiskFill: writing /work until error stops with ENOSPC at tmpfs_mb, and the
-// mcworker Docker root directory does not grow (the workspace is memory, not disk).
+// containers part of the mcworker Docker data directory does not grow (the workspace is memory, not disk).
 func TestDocker_Limit_DiskFill(t *testing.T) {
 	task := realTask(t)
 	defer assertNoLeftover(t, task)
 	const tmpfsMB = 64
-	before := dirBytes(t, dockerRoot)
+	before := dirBytes(t, containersDir)
 	out, err := runJob(t, task, job{attempt: "lim-disk", memoryMB: 128, limits: map[string]int{"tmpfs_mb": tmpfsMB},
 		cmd: []string{"sh", "-c", `dd if=/dev/zero of=/work/f bs=1M 2>&1; echo rc=$?; echo size=$(wc -c < /work/f)`}})
-	after := dirBytes(t, dockerRoot)
-	t.Logf("output %q err %v; %s: %d bytes before, %d after (diff %d)", out, err, dockerRoot, before, after, after-before)
+	after := dirBytes(t, containersDir)
+	t.Logf("output %q err %v; %s: %d bytes before, %d after (diff %d)", out, err, containersDir, before, after, after-before)
 	if err != nil || !strings.Contains(out, "No space left on device") || !strings.Contains(out, "rc=1\n") ||
 		!strings.Contains(out, fmt.Sprintf("size=%d\n", tmpfsMB<<20)) {
 		t.Fatalf("want ENOSPC at exactly %d MiB", tmpfsMB)
 	}
 	// 1 MiB: far below the 64 MiB written, above the daemon's own small bookkeeping changes.
 	if d := after - before; d > 1<<20 || d < -(1<<20) {
-		t.Fatalf("Docker root directory changed by %d bytes, want within 1 MiB", d)
+		t.Fatalf("Docker containers directory changed by %d bytes, want within 1 MiB", d)
 	}
 }
 
@@ -250,21 +252,21 @@ exit 0`}})
 }
 
 // TestDocker_Limit_OutputFlood: 1 GiB on stdout and 1 GiB on stderr; the stored output is exactly
-// 64 KiB ending with the marker, the test process's peak RSS stays small, and the Docker root
-// directory does not grow (--log-driver none: no host log file).
+// 64 KiB ending with the marker, the test process's peak RSS stays small, and the containers part of
+// the Docker data directory does not grow (--log-driver none: no host log file).
 func TestDocker_Limit_OutputFlood(t *testing.T) {
 	task := realTask(t)
 	defer assertNoLeftover(t, task)
 	reg := executor.NewRegistry()
 	reg.Register(task)
-	rss, hwm, disk := selfStatusKB(t, "VmRSS"), selfStatusKB(t, "VmHWM"), dirBytes(t, dockerRoot)
+	rss, hwm, disk := selfStatusKB(t, "VmRSS"), selfStatusKB(t, "VmHWM"), dirBytes(t, containersDir)
 	payload := realPayload("sh", "-c", `head -c 1073741824 /dev/zero | tr '\0' o; head -c 1073741824 /dev/zero | tr '\0' e >&2`)
 	ctx := executor.WithAttempt(executor.WithMemoryMB(context.Background(), 64),
 		executor.AttemptInfo{JobID: "job_v3_1d", AttemptID: nm("lim-flood"), TimeoutSeconds: 300})
 	start := time.Now()
 	out, code, err := reg.Execute(ctx, TaskName, payload, 5*time.Minute)
-	rss2, hwm2, disk2 := selfStatusKB(t, "VmRSS"), selfStatusKB(t, "VmHWM"), dirBytes(t, dockerRoot)
-	t.Logf("took %v: code %d err %v, output %d bytes; test VmRSS %d -> %d kB, VmHWM %d -> %d kB; Docker root %d -> %d bytes",
+	rss2, hwm2, disk2 := selfStatusKB(t, "VmRSS"), selfStatusKB(t, "VmHWM"), dirBytes(t, containersDir)
+	t.Logf("took %v: code %d err %v, output %d bytes; test VmRSS %d -> %d kB, VmHWM %d -> %d kB; Docker containers directory %d -> %d bytes",
 		time.Since(start), code, err, len(out), rss, rss2, hwm, hwm2, disk, disk2)
 	if err != nil || code != 0 {
 		t.Fatalf("code %d err %v", code, err)
@@ -278,7 +280,7 @@ func TestDocker_Limit_OutputFlood(t *testing.T) {
 		t.Fatalf("test process peak RSS grew by %d kB", hwm2-hwm)
 	}
 	if d := disk2 - disk; d > 1<<20 || d < -(1<<20) {
-		t.Fatalf("Docker root directory changed by %d bytes, want within 1 MiB", d)
+		t.Fatalf("Docker containers directory changed by %d bytes, want within 1 MiB", d)
 	}
 }
 
