@@ -661,6 +661,9 @@ func (r *InMemoryRepository) DispatchNextJob(ctx context.Context, workerID strin
 // to terminal state, stores the result, and records an audit event.
 //
 // Invariants enforced atomically, in this order:
+// 0. ADR-0025 Section 6.6: job exists (ErrJobNotFound); the attempt exists and belongs to the job,
+// the token matches and the worker matches (ErrStaleAttempt, then ErrWorkerMismatch), before any
+// state below is read; the checks in 6 and 7 are then always passed
 // 1. Job exists (ErrJobNotFound)
 // 2. Job is not already terminal (ErrJobAlreadyTerminal)
 // 3. Attempt was not swept to LOST (ErrLeaseExpired; records one bounded diagnostic event)
@@ -674,6 +677,10 @@ func (r *InMemoryRepository) DispatchNextJob(ctx context.Context, workerID strin
 func (r *InMemoryRepository) CommitAttempt(ctx context.Context, jobID, attemptID, leaseToken, workerID string, outcome domain.AttemptOutcome, backoff domain.BackoffFunc) (*domain.Job, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// ADR-0025 Section 6.6: attempt, token and worker are checked before the job's state.
+	if err := r.checkAttemptCredentialsLocked(jobID, attemptID, leaseToken, workerID); err != nil {
+		return nil, err
+	}
 
 	job, exists := r.jobs[jobID]
 	if !exists {
@@ -920,6 +927,8 @@ func (r *InMemoryRepository) CancelJob(ctx context.Context, jobID string) (*doma
 // RenewLease extends the lease of a RUNNING attempt to repository-now plus the lease duration.
 //
 // Evaluation order (ADR-0014, protocol 6.3), mirroring CommitAttempt:
+//  0. ADR-0025 Section 6.6, before any lock or state read: job exists, attempt of this job, token,
+//     worker (ErrJobNotFound, ErrStaleAttempt, ErrStaleAttempt, ErrWorkerMismatch)
 //  1. Job exists (ErrJobNotFound)
 //  2. Job is not terminal (ErrJobAlreadyTerminal)
 //  3. Attempt of this job was swept to LOST (ErrLeaseExpired)
@@ -933,6 +942,10 @@ func (r *InMemoryRepository) CancelJob(ctx context.Context, jobID string) (*doma
 func (r *InMemoryRepository) RenewLease(ctx context.Context, jobID, attemptID, leaseToken, workerID string) (*domain.LeaseRenewal, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// ADR-0025 Section 6.6: attempt, token and worker are checked before the job's state.
+	if err := r.checkAttemptCredentialsLocked(jobID, attemptID, leaseToken, workerID); err != nil {
+		return nil, err
+	}
 
 	job, exists := r.jobs[jobID]
 	if !exists {

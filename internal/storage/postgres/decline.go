@@ -21,6 +21,10 @@ func (r *Repository) DeclineAttempt(ctx context.Context, jobID, attemptID, lease
 	if p.MaxDeclines < 1 {
 		return nil, domain.ErrInvalidRequest
 	}
+	// ADR-0025 Section 6.6: attempt, token and worker are checked before the job row is locked.
+	if err := r.checkAttemptCredentials(ctx, jobID, attemptID, leaseToken, workerID); err != nil {
+		return nil, err
+	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, mapPgError(err)

@@ -84,3 +84,8 @@ func TestConformance_Decline_EventDetailShapes(t *testing.T) { runDeclineCase(t,
 func TestConformance_Decline_RequeueClearsNotBefore(t *testing.T) {
 	runDeclineCase(t, "RequeueClearsNotBefore")
 }
+
+// ADR-0025 Section 6.6 (V3-2d): attempt, token and worker are checked before the job row is locked.
+func TestConformance_LeaseTokenFirst(t *testing.T) {
+	storagetest.RunLeaseTokenFirstConformance(t, newPostgresPlacementHarness)
+}
