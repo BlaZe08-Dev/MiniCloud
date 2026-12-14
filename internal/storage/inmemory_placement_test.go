@@ -26,6 +26,17 @@ func newInMemoryPlacementHarness(t *testing.T) storagetest.PlacementHarness {
 				t.Fatalf("UpdateJob(%s): %v", jobID, err)
 			}
 		},
+		ForceAttemptState: func(t *testing.T, attemptID string, state domain.AttemptState) {
+			t.Helper()
+			att, err := repo.GetAttempt(ctx, attemptID)
+			if err != nil {
+				t.Fatalf("GetAttempt(%s): %v", attemptID, err)
+			}
+			att.State = state
+			if err := repo.UpdateAttempt(ctx, att); err != nil {
+				t.Fatalf("UpdateAttempt(%s): %v", attemptID, err)
+			}
+		},
 		SetNotBefore: func(t *testing.T, jobID string, in time.Duration) {
 			t.Helper()
 			job := mustJob(t, repo, jobID)

@@ -24,6 +24,8 @@ type PlacementHarness struct {
 	AssignmentHarness
 	// ForceJobState sets a job's state directly (a terminal job with a RUNNING attempt).
 	ForceJobState func(t *testing.T, jobID string, state domain.JobState)
+	// ForceAttemptState sets an attempt's state directly (TIMED_OUT, which no path produces yet).
+	ForceAttemptState func(t *testing.T, attemptID string, state domain.AttemptState)
 	// SetNotBefore writes jobs.not_before = repository-now + in on a job in any state, bypassing the
 	// state machine (a claim clears not_before, so a decline test needs the column forced).
 	SetNotBefore func(t *testing.T, jobID string, in time.Duration)
