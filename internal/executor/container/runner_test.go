@@ -101,8 +101,14 @@ func TestVerify_GoodPasses_EachMutationFails(t *testing.T) {
 	g["HostConfig"].(map[string]any)["CapAdd"] = []any{}
 	g["Config"].(map[string]any)["Entrypoint"] = []any{}
 	g["HostConfig"].(map[string]any)["Devices"] = nil
+	g["HostConfig"].(map[string]any)["Mounts"] = []any{}
 	if bad := verifyMismatches(decode(g), s); len(bad) != 0 {
 		t.Fatalf("[] or null as empty reported %v", bad)
+	}
+	// HostConfig.Mounts present as null passes too; absent passes (goodInspect, the real daemon's shape).
+	g["HostConfig"].(map[string]any)["Mounts"] = nil
+	if bad := verifyMismatches(decode(g), s); len(bad) != 0 {
+		t.Fatalf("HostConfig.Mounts null reported %v", bad)
 	}
 
 	hc := func(k string, v any) func(map[string]any) {

@@ -21,7 +21,7 @@ docker info --format 'ServerVersion={{.ServerVersion}} CgroupVersion={{.CgroupVe
 docker ps --filter name=minicloud-postgres --format '{{.Names}} {{.Status}}'
 uname -r
 sysctl kernel.apparmor_restrict_unprivileged_userns
-command -v dockerd-rootless-setuptool.sh rootlesskit newuidmap newgidmap || echo "missing prerequisite(s)"
+for c in dockerd-rootless-setuptool.sh rootlesskit newuidmap newgidmap; do command -v "$c" || echo "missing: $c"; done  # one check per name: a single "command -v a b || echo" did not report two missing names on 2026-12-14
 ```
 
 **Expected output:**
@@ -122,19 +122,20 @@ ls -l /usr/bin/newuidmap /usr/bin/newgidmap
 
 ## Step 4: Install rootless Docker AS `mcworker` in a real user session
 
-`dockerd-rootless-setuptool.sh install` and `systemctl --user` require a real systemd user session (`XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`). Plain `sudo -iu mcworker` does **not** set those variables or connect to the user D-Bus. Use `machinectl shell mcworker@` (recommended, creates a full `systemd-logind` session) or, if `machinectl` is not installed, `sudo -iu mcworker` with `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` explicitly exported (which works because Step 3 enabled lingering and started `user@<uid>.service`).
+`dockerd-rootless-setuptool.sh install` and `systemctl --user` require a real systemd user session (`XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`). Plain `sudo -iu mcworker` does **not** set those variables or connect to the user D-Bus. `machinectl` is often **not installed** on Zorin OS and Ubuntu desktops (package `systemd-container`); on the 2026-12-14 run it was missing. Use option B first: `sudo -iu mcworker` with `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` exported, which works because Step 3 enabled lingering and started `user@<uid>.service`. This is the option that worked on 2026-12-14.
 
-Option A (if `machinectl` is installed):
-
-```bash
-sudo machinectl shell mcworker@
-```
-
-Option B (if `machinectl` is not installed — verify `/run/user/$(id -u mcworker)/bus` exists from lingering):
+Option B (works without `machinectl`; used on 2026-12-14). First check that the user bus exists. `/run/user/<uid>` is `drwx------ mcworker`, so a plain `ls` as the owner gives "Permission denied"; check it as `mcworker`:
 
 ```bash
 MC_UID=$(id -u mcworker)
+sudo -u mcworker ls -l "/run/user/${MC_UID}/bus"   # expect: srw-rw-rw- ... mcworker ... bus
 sudo -iu mcworker env XDG_RUNTIME_DIR="/run/user/${MC_UID}" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${MC_UID}/bus" bash
+```
+
+Option A (only if `command -v machinectl` prints a path; creates a full `systemd-logind` session):
+
+```bash
+sudo machinectl shell mcworker@
 ```
 
 Inside the `mcworker` session, run:
@@ -148,7 +149,7 @@ systemctl --user status docker --no-pager
 *(Stay in the `mcworker` session for Steps 5–7, or note that Steps 5–7 run as `mcworker`.)*
 
 **Expected output:**
-- `dockerd-rootless-setuptool.sh install` succeeds and prints the rootless `DOCKER_HOST=unix:///run/user/<uid>/docker.sock`.
+- `dockerd-rootless-setuptool.sh install` succeeds and prints the rootless `DOCKER_HOST=unix:///run/user/<uid>/docker.sock`. It also creates a Docker CLI context `rootless` in `mcworker`'s `~/.docker` and makes it current. That is harmless: the worker and the tests set `DOCKER_HOST` explicitly and the worker passes `--config <empty dir>`.
 - `systemctl --user status docker` shows `Active: active (running)`.
 - Rootful Docker and `minicloud-postgres` remain untouched.
 
@@ -198,6 +199,8 @@ DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock" docker pull \
 DOCKER_HOST="unix:///run/user/$(id -u)/docker.sock" docker images --digests
 ```
 
+**Transient DNS failure:** on 2026-12-14 the first pull failed with `lookup registry-1.docker.io on 127.0.0.53:53: server misbehaving`. About a minute later `getent hosts registry-1.docker.io` resolved and the same pull succeeded. If you see this error, wait, check `getent hosts registry-1.docker.io`, and re-run the same pull command (it is safe to repeat).
+
 **Expected output:**
 - Pull completes with digest `sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`.
 - `docker images --digests` lists `busybox` with that digest.
@@ -242,13 +245,13 @@ docker create \
   id
 
 docker inspect --format 'NetworkMode={{.HostConfig.NetworkMode}} ReadonlyRootfs={{.HostConfig.ReadonlyRootfs}} Privileged={{.HostConfig.Privileged}}
-CapDrop={{.HostConfig.CapDrop}} CapAdd={{.HostConfig.CapAdd}} SecurityOpt={{.HostConfig.SecurityOpt}}
+CapDrop={{json .HostConfig.CapDrop}} CapAdd={{json .HostConfig.CapAdd}} SecurityOpt={{json .HostConfig.SecurityOpt}}
 Memory={{.HostConfig.Memory}} MemorySwap={{.HostConfig.MemorySwap}} NanoCpus={{.HostConfig.NanoCpus}} PidsLimit={{.HostConfig.PidsLimit}}
-Ulimits={{.HostConfig.Ulimits}} Tmpfs={{.HostConfig.Tmpfs}}
-Binds={{.HostConfig.Binds}} HostMounts={{.HostConfig.Mounts}} VolumesFrom={{.HostConfig.VolumesFrom}} Mounts={{.Mounts}} Devices={{.HostConfig.Devices}}
+Ulimits={{json .HostConfig.Ulimits}} Tmpfs={{json .HostConfig.Tmpfs}}
+Binds={{json .HostConfig.Binds}} HostMounts={{json .HostConfig.Mounts}} VolumesFrom={{json .HostConfig.VolumesFrom}} Mounts={{json .Mounts}} Devices={{json .HostConfig.Devices}}
 IpcMode={{.HostConfig.IpcMode}} PidMode={{.HostConfig.PidMode}} UTSMode={{.HostConfig.UTSMode}} UsernsMode={{.HostConfig.UsernsMode}} CgroupnsMode={{.HostConfig.CgroupnsMode}}
 Init={{.HostConfig.Init}} RestartPolicy={{.HostConfig.RestartPolicy.Name}} LogType={{.HostConfig.LogConfig.Type}}
-User={{.Config.User}} WorkingDir={{.Config.WorkingDir}} Entrypoint={{.Config.Entrypoint}} Cmd={{.Config.Cmd}}' mc-smoke-v3-1r
+User={{.Config.User}} WorkingDir={{.Config.WorkingDir}} Entrypoint={{json .Config.Entrypoint}} Cmd={{json .Config.Cmd}}' mc-smoke-v3-1r
 
 docker start -a mc-smoke-v3-1r
 docker rm mc-smoke-v3-1r
@@ -257,16 +260,20 @@ docker ps -a --filter label=io.minicloud.test_run=v3-1r
 
 Exit the `mcworker` session after this step (`exit`).
 
+**Why `{{json ...}}`:** the rootless daemon **omits** the `HostConfig.Mounts` key when it is empty (measured 2026-12-14). A plain `{{.HostConfig.Mounts}}` then fails the whole template with `map has no entry for key "Mounts"`. `{{json .HostConfig.Mounts}}` prints `null` for an absent key, the same as for a present `null`. `json` also prints lists exactly, so `null` and `[]` can be told apart.
+
 **Expected output:**
 - `docker inspect` shows:
   - `NetworkMode=none`, `ReadonlyRootfs=true`, `Privileged=false`
-  - `CapDrop=[ALL]`, `CapAdd=[]`, `SecurityOpt=[no-new-privileges]`
+  - `CapDrop=["ALL"]`, `CapAdd=null`, `SecurityOpt=["no-new-privileges"]`
   - `Memory=33554432`, `MemorySwap=33554432`, `NanoCpus=500000000`, `PidsLimit=64`
-  - `Ulimits` has `core=0:0` and `nofile=1024:1024`; `Tmpfs` has `/work` (`rw,nosuid,nodev,size=16m,mode=1777`) and `/tmp` (`rw,nosuid,nodev,size=8m`)
-  - `Binds`, `HostMounts`, `VolumesFrom`, `Mounts`, `Devices` are all `[]`
+  - `Ulimits=[{"Hard":0,"Name":"core","Soft":0},{"Hard":1024,"Name":"nofile","Soft":1024}]`; `Tmpfs={"/tmp":"rw,nosuid,nodev,size=8m","/work":"rw,nosuid,nodev,size=16m,mode=1777"}`
+  - `Binds=null`, `HostMounts=null` (the key is absent), `VolumesFrom=null`, `Mounts=[]`, `Devices=[]`: each `null` or `[]`, never a non-empty list
   - `IpcMode=private`, `PidMode=`, `UTSMode=`, `UsernsMode=`, `CgroupnsMode=private`
   - `Init=true`, `RestartPolicy=no`, `LogType=none`
-  - `User=65534:65534`, `WorkingDir=/work`, `Entrypoint=[]`, `Cmd=[id]`
+  - `User=65534:65534`, `WorkingDir=/work`, `Entrypoint=null`, `Cmd=["id"]`
+
+  (This exact output was measured under `mcworker` on 2026-12-14 by task V3-1-MEASURE, with the same flags and the label `io.minicloud.test_run=v3-1-measure`.)
 - `docker start -a` prints `uid=65534(nobody) gid=65534(nobody) groups=65534(nobody)`.
 - `docker ps -a --filter label=io.minicloud.test_run=v3-1r` prints only the header line (no leftover container).
 

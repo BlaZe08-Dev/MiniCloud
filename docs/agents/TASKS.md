@@ -27,6 +27,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | DOC-SYNC-20 | Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-20 | in progress |
 | V3-1b | Docker CLI runner, executor and worker changes, self-check, decline reason container_unavailable | Claude Code (claude) | Gemini | agent/claude/V3-1b | in progress |
 | V3-1b-audit | Audit V3-1b Docker CLI runner, executor/worker changes, self-check, and migration 000012 | Claude Code (claude) | Gemini | agent/gemini/V3-1b-audit | in progress |
+| V3-1-MEASURE | Fix verify for rootless, re-run probes P1 to P12 under mcworker, record facts | Claude Code (claude) | Gemini | agent/claude/V3-1-MEASURE | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -42,6 +43,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1b-audit`, based on `origin/agent/claude/V3-1b` at `3c72f98`. Status: in progress.
 - Goal: audit `V3-1b` against ADR-0024 and ADR-0023: verify `docker create` flags and flag-smuggling resistance, verify-after-create checks (mutating every check), exit mapping order, executor/worker `DeclineError`/`ExitError`/context values, migration 000012 and lock impact, decline endpoint scope for `container_unavailable`, early-end container/process cleanup, OD-30 C guards and `cmd/` isolation, and Claude's report questions. No production edits; mutation proofs and attack tests in a throwaway worktree.
 - Owned files: `reports/gemini/V3-1b-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1-MEASURE — Fix verify for rootless, re-run probes P1 to P12 under mcworker, record facts
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1-MEASURE`, based on `origin/main` at `bc29e22`. Status: in progress.
+- Goal: `verifyMismatches` accepts an absent `HostConfig.Mounts` (Docker omits it when empty; every other path stays missing = mismatch), the fake omits it too; first `docker`-tag test of the real runner (`internal/executor/container/docker_test.go`, not in `make gate`) through the T1 wrapper; ADR-0024 Section 1.3 probes P1 to P12 repeated under `mcworker`; ADR-0024 Sections 1.3, 6.1, 6.3, 8.1, 10.3 and new 13.1 (deviations) record the owner's 2026-12-14 runbook run and the probe results; runbook Steps 1, 4, 6 and 7 fixed. Real Docker only through `mc-test-as-mcworker`.
+- Owned files: `internal/executor/container/`, `docs/adr/0024-docker-executor.md`, `docs/runbooks/mcworker-rootless-docker.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-MEASURE.md`.
 
 ## Done
 
