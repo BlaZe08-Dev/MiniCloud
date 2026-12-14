@@ -24,10 +24,10 @@ const (
 	CanaryCommand = "/minicloud-canary-does-not-exist"
 )
 
-// SelfCheck runs ADR-0024 Section 8.1 items 1 to 7 against the configured daemon and returns the
+// SelfCheck runs ADR-0024 Section 8.1 items 1 to 8 against the configured daemon and returns the
 // first failure. nodeReporting says whether the worker's node reporting is on (item 1). There is no
-// setting to skip any item, the rootless check included (item 5). Item 8 (the startup reaper sweep)
-// is V3-1c's.
+// setting to skip any item, the rootless check included (item 5). Item 8, the startup reaper sweep,
+// runs before item 7, so a canary left by a worker killed during an earlier self-check is removed.
 func (t *Task) SelfCheck(ctx context.Context, nodeReporting bool) error {
 	// Item 1 (and the Section 6.4 configuration the CLI needs).
 	if err := t.Config.configErr(); err != nil {
@@ -90,6 +90,10 @@ func (t *Task) SelfCheck(ctx context.Context, nodeReporting bool) error {
 	}
 	if image == "" {
 		return errors.New("self-check: no allowlisted image is present")
+	}
+	// Item 8, before item 7.
+	if _, err := t.ReapStartup(ctx); err != nil {
+		return fmt.Errorf("self-check: %w", err)
 	}
 	// Item 7.
 	return t.canary(ctx, image)

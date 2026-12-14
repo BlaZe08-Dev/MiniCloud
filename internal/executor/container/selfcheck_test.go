@@ -44,11 +44,14 @@ func TestSelfCheck_Passes(t *testing.T) {
 	if err := task.SelfCheck(context.Background(), true); err != nil {
 		t.Fatalf("SelfCheck: %v", err)
 	}
-	want := []string{"version", "info", "image inspect", "create", "inspect", "start", "inspect", "rm"}
+	want := []string{"version", "info", "image inspect", "ps", "create", "inspect", "start", "inspect", "rm"}
 	if got := f.keys(); !slices.Equal(got, want) {
 		t.Fatalf("calls %v, want %v", got, want)
 	}
-	create := f.calls()[3].Args
+	if a := f.calls()[3].Args; !slices.Equal(a, []string{"ps", "--all", "--no-trunc", "--quiet", "--filter", "label=io.minicloud.managed=1", "--filter", "label=io.minicloud.worker_id=w_test"}) {
+		t.Fatalf("startup reaper listing %q (Section 8.1 item 8)", a)
+	}
+	create := f.calls()[4].Args
 	if !strings.HasPrefix(create[2], "mc-canary-") || len(create[2]) != len("mc-canary-")+16 {
 		t.Fatalf("canary name %q", create[2])
 	}
@@ -104,6 +107,7 @@ func TestSelfCheck_Failures(t *testing.T) {
 			})}}
 		}, wantErr: "not rootless"},
 		{name: "no allowlisted image present", node: true, mut: func(s map[string][]resp) { s["image inspect"] = []resp{{Exit: 1}} }, wantErr: "no allowlisted image"},
+		{name: "startup reaper fails", node: true, mut: func(s map[string][]resp) { s["ps"] = []resp{{Exit: 1}} }, wantErr: "startup reaper"},
 		{name: "canary verify mismatch", node: true, mut: func(s map[string][]resp) {
 			bad := goodInspect(canaryLim, []string{CanaryCommand})
 			bad["HostConfig"].(map[string]any)["Privileged"] = true

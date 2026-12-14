@@ -343,6 +343,18 @@ func TestDocker_StartupReaper(t *testing.T) {
 	}
 }
 
+// TestDocker_SelfCheck runs Section 8.1 items 1 to 8 on the real daemon, the startup sweep (item 8)
+// and the labelled canary (item 7) included.
+func TestDocker_SelfCheck(t *testing.T) {
+	task := realTask(t)
+	defer assertNoLeftover(t, task)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := task.SelfCheck(ctx, true); err != nil {
+		t.Fatalf("SelfCheck: %v", err)
+	}
+}
+
 // TestDocker_ZZEndCheck lists every container with the test run label, and every managed one.
 func TestDocker_ZZEndCheck(t *testing.T) {
 	task := realTask(t)
