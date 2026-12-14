@@ -35,16 +35,20 @@ func TestConfig_NodeLocalOnly_Table(t *testing.T) {
 }
 
 func TestConfig_NodeLocalOnly_ComputedOnceFromHTTPAddr(t *testing.T) {
-	for addr, want := range map[string]bool{"127.0.0.1:8080": true, "0.0.0.0:8080": false} {
-		clearEnv()
-		t.Setenv("MINICLOUD_HTTP_ADDR", addr)
-		cfg, err := config.LoadCoordinatorConfig()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cfg.NodeLocalOnly != want {
-			t.Errorf("addr %s: NodeLocalOnly = %v, want %v", addr, cfg.NodeLocalOnly, want)
-		}
+	clearEnv()
+	t.Setenv("MINICLOUD_HTTP_ADDR", "127.0.0.1:8080")
+	cfg, err := config.LoadCoordinatorConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.NodeLocalOnly {
+		t.Error("addr 127.0.0.1:8080: NodeLocalOnly = false, want true")
+	}
+	// ADR-0025 OD-40 A (V3-2a, AM-10): a non-loopback address no longer starts with the node routes
+	// off; it is refused at startup in every mode (TestConfig_AuthMode_Address).
+	t.Setenv("MINICLOUD_HTTP_ADDR", "0.0.0.0:8080")
+	if _, err := config.LoadCoordinatorConfig(); err == nil {
+		t.Error("addr 0.0.0.0:8080 started; OD-40 A requires a refusal")
 	}
 }
 
