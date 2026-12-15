@@ -40,6 +40,8 @@ type Server struct {
 	access map[string]routeAccess
 	// issuer signs node certificates (WithNodeIssuer); with auth on, the enroll routes need it.
 	issuer *pki.Issuer
+	// rateLimiter caps per-client POST /v1/jobs submissions (WithRateLimit, ADR-0025 Section 8.1).
+	rateLimiter *RateLimiter
 }
 
 // Option configures NewServer.
@@ -65,6 +67,16 @@ func WithNodeIssuer(iss *pki.Issuer) Option {
 	return func(s *Server) { s.issuer = iss }
 }
 
+// WithRateLimit enables per-client token bucket rate limiting on POST /v1/jobs (ADR-0025 Section 8.1).
+func WithRateLimit(rps, burst int) Option {
+	return func(s *Server) { s.rateLimiter = NewRateLimiter(rps, burst, nil) }
+}
+
+// WithRateLimiter sets a custom RateLimiter (for deterministic clock testing).
+func WithRateLimiter(rl *RateLimiter) Option {
+	return func(s *Server) { s.rateLimiter = rl }
+}
+
 // NewServer configures an HTTP server with route pattern matching, limits, and timeouts.
 func NewServer(addr string, coord *coordinator.Service, opts ...Option) *Server {
 	mux := http.NewServeMux()
@@ -83,6 +95,7 @@ func NewServer(addr string, coord *coordinator.Service, opts ...Option) *Server 
 	h.localOnly = s.localOnly
 	h.auth = s.auth
 	h.issuer = s.issuer
+	h.rateLimiter = s.rateLimiter
 	s.registerRoutes()
 
 	// Apply global middleware: Panic Recovery and Request Size Limit (1 MiB). With auth, the token

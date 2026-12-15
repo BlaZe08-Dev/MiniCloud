@@ -30,7 +30,9 @@ import (
 
 // newMemoryRepository builds the in-memory repository with the configured attempt lease.
 func newMemoryRepository(cfg *config.CoordinatorConfig) *storage.InMemoryRepository {
-	return storage.NewInMemoryRepository(storage.WithLeaseDuration(cfg.LeaseDuration))
+	r := storage.NewInMemoryRepository(storage.WithLeaseDuration(cfg.LeaseDuration))
+	r.SetNodeMaxCount(cfg.NodeMaxCount)
+	return r
 }
 
 // assignmentSettings maps the validated configuration to the coordinator's assignment settings
@@ -75,6 +77,11 @@ func configureService(svc *coordinator.Service, cfg *config.CoordinatorConfig) e
 	}
 	if err := applyPlacementConfig(svc, cfg); err != nil {
 		return fmt.Errorf("placement settings: %w", err)
+	}
+	if cfg.ClientMaxOpenJobs > 0 && cfg.GlobalMaxOpenJobs > 0 {
+		if err := svc.SetOpenJobLimits(cfg.ClientMaxOpenJobs, cfg.GlobalMaxOpenJobs); err != nil {
+			return fmt.Errorf("open job limits: %w", err)
+		}
 	}
 	slog.Info("dispatch policy configured",
 		"policy", svc.DispatchPolicy(),
@@ -139,14 +146,24 @@ func serverTLS(cfg *config.CoordinatorConfig) (*tls.Config, error) {
 // serve runs the API server: today's plain HTTP path when tlsCfg is nil, otherwise a TLS listener on
 // addr, so a plain HTTP request on that port is answered 400 by net/http and never reaches a handler.
 func serve(server *api.Server, addr string, tlsCfg *tls.Config) error {
-	if tlsCfg == nil {
+	return serveWithLimit(server, addr, tlsCfg, 0)
+}
+
+func serveWithLimit(server *api.Server, addr string, tlsCfg *tls.Config, maxConns int) error {
+	if tlsCfg == nil && maxConns <= 0 {
 		return server.Start()
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
-	return server.Serve(tls.NewListener(ln, tlsCfg))
+	if maxConns > 0 {
+		ln = api.LimitListener(ln, maxConns)
+	}
+	if tlsCfg != nil {
+		ln = tls.NewListener(ln, tlsCfg)
+	}
+	return server.Serve(ln)
 }
 
 func main() {
@@ -247,7 +264,7 @@ func main() {
 		}
 
 		slog.Info("connected to postgres storage", "schema_version", currentVer, "max_conns", cfg.DBMaxConns)
-		repo = postgres.NewRepository(pool, postgres.WithLeaseDuration(cfg.LeaseDuration))
+		repo = postgres.NewRepository(pool, postgres.WithLeaseDuration(cfg.LeaseDuration), postgres.WithNodeMaxCount(cfg.NodeMaxCount))
 		svc = coordinator.NewPostgresService(repo, sched, reg, cfg.WorkerTimeout)
 	} else {
 		slog.Info("using in-memory storage driver")
@@ -264,7 +281,8 @@ func main() {
 	slog.Info("node routes local-only decision", "local_only", cfg.NodeLocalOnly)
 	opts := []api.Option{api.WithLocalOnly(cfg.NodeLocalOnly)}
 	if tlsCfg != nil {
-		opts = append(opts, api.WithAuth(repo.(storage.AuthRepository)), api.WithNodeIssuer(issuer))
+		opts = append(opts, api.WithAuth(repo.(storage.AuthRepository)), api.WithNodeIssuer(issuer),
+			api.WithRateLimit(cfg.RateLimitRPS, cfg.RateLimitBurst))
 	}
 	server := api.NewServer(cfg.HTTPAddr, svc, opts...)
 
@@ -275,7 +293,7 @@ func main() {
 	// 4. Start HTTP Server in background goroutine
 	go func() {
 		slog.Info("coordinator listening for requests", "addr", cfg.HTTPAddr)
-		if err := serve(server, cfg.HTTPAddr, tlsCfg); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := serveWithLimit(server, cfg.HTTPAddr, tlsCfg, cfg.MaxConns); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("http server failed", "err", err)
 			os.Exit(1)
 		}

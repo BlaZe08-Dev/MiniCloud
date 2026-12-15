@@ -11,6 +11,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -120,8 +121,13 @@ func decodeJSONBody(r *http.Request, v any, opts ...jsonv2.Options) error {
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
-	if status == http.StatusServiceUnavailable && code == "SERVICE_UNAVAILABLE" {
-		w.Header().Set("Retry-After", "1")
+	if w.Header().Get("Retry-After") == "" {
+		switch {
+		case status == http.StatusServiceUnavailable && (code == "SERVICE_UNAVAILABLE" || code == "QUEUE_FULL"):
+			w.Header().Set("Retry-After", "1")
+		case status == http.StatusTooManyRequests && (code == "RATE_LIMITED" || code == "QUEUE_LIMIT"):
+			w.Header().Set("Retry-After", "1")
+		}
 	}
 	writeJSON(w, status, ErrorResponse{
 		Error: ErrorDetail{
@@ -186,6 +192,11 @@ func mapDomainErrorToHTTP(err error) (status int, code string, msg string) {
 		return http.StatusBadRequest, "UNSUPPORTED_CONTRACT_VERSION", "unsupported contract_version"
 	case errors.Is(err, domain.ErrNodeLimitReached):
 		return http.StatusTooManyRequests, "NODE_LIMIT_REACHED", "node limit reached"
+	// Queue limits (ADR-0025 Section 8, slice V3-2e).
+	case errors.Is(err, coordinator.ErrQueueLimit):
+		return http.StatusTooManyRequests, "QUEUE_LIMIT", err.Error()
+	case errors.Is(err, coordinator.ErrQueueFull):
+		return http.StatusServiceUnavailable, "QUEUE_FULL", err.Error()
 	// Admin codes (ADR-0025 Section 5.4, slice V3-2b).
 	case errors.Is(err, storage.ErrClientNotFound):
 		return http.StatusNotFound, "CLIENT_NOT_FOUND", err.Error()
@@ -221,6 +232,8 @@ type Handler struct {
 	auth storage.AuthRepository
 	// issuer mirrors Server.issuer (node certificates).
 	issuer *pki.Issuer
+	// rateLimiter mirrors Server.rateLimiter (per-client submit rate limit).
+	rateLimiter *RateLimiter
 	// bindMu makes the worker binding check and the registration one step on this coordinator, so two
 	// nodes cannot both bind one new worker ID (ADR-0025 Section 6.3).
 	bindMu sync.Mutex
@@ -266,6 +279,16 @@ func decodeRequirements(raw json.RawMessage) (req *domain.Requirements, malforme
 }
 
 func (h *Handler) HandleSubmitJob(w http.ResponseWriter, r *http.Request) {
+	if h.rateLimiter != nil {
+		if p := principalFrom(r.Context()); p != nil && p.ClientID != "" {
+			if allowed, retryAfter := h.rateLimiter.Allow(p.ClientID); !allowed {
+				w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+				writeError(w, http.StatusTooManyRequests, "RATE_LIMITED", "rate limit exceeded")
+				return
+			}
+		}
+	}
+
 	var req SubmitJobRequest
 	// Invalid UTF-8 anywhere, including inside the raw payload, is rejected here only: payload is stored
 	// and echoed byte for byte, so accepting it made GET /v1/jobs/{id} invalid JSON (OD 2026-12-03, C3b).

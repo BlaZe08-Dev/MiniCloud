@@ -20,6 +20,21 @@ import (
 
 var idCounter int64
 
+// Open-job limit defaults and errors (ADR-0025 Section 8, V3-2e).
+const (
+	DefaultClientMaxOpenJobs = 1000
+	DefaultGlobalMaxOpenJobs = 10000
+)
+
+var (
+	// ErrQueueLimit is returned when an authenticated client reaches its non-terminal job limit
+	// (429 QUEUE_LIMIT with Retry-After: 1).
+	ErrQueueLimit = errors.New("client open-job limit reached")
+	// ErrQueueFull is returned when the cluster reaches the global non-terminal job limit
+	// (503 QUEUE_FULL with Retry-After: 1).
+	ErrQueueFull = errors.New("global open-job limit reached")
+)
+
 // generateID creates a unique, readable identifier with the given prefix.
 func generateID(prefix string) string {
 	seq := atomic.AddInt64(&idCounter, 1)
@@ -127,6 +142,8 @@ type Service struct {
 	placementCooldown  time.Duration
 	unplaceableTimeout time.Duration
 	maxDeclines        int
+	clientMaxOpenJobs  int
+	globalMaxOpenJobs  int
 }
 
 // NewService constructs a new Coordinator Service. Dispatch flows through repo.DispatchNextJob
@@ -156,6 +173,8 @@ func NewService(repo storage.Repository, sched scheduler.Scheduler, reg *executo
 		placementCooldown:     domain.DefaultDeclineCooldown,
 		unplaceableTimeout:    domain.DefaultUnplaceableTimeout,
 		maxDeclines:           domain.DefaultMaxDeclines,
+		clientMaxOpenJobs:     DefaultClientMaxOpenJobs,
+		globalMaxOpenJobs:     DefaultGlobalMaxOpenJobs,
 	}
 	s.pushPlacementLocked()
 	return s
@@ -247,6 +266,22 @@ func isValidTaskName(name string) bool {
 	return true
 }
 
+// SetOpenJobLimits configures the per-client and global non-terminal job caps (ADR-0025 Section 8).
+// Both values must be positive.
+func (s *Service) SetOpenJobLimits(clientMax, globalMax int) error {
+	if clientMax <= 0 {
+		return fmt.Errorf("client max open jobs must be positive, got %d", clientMax)
+	}
+	if globalMax <= 0 {
+		return fmt.Errorf("global max open jobs must be positive, got %d", globalMax)
+	}
+	s.settingsMu.Lock()
+	s.clientMaxOpenJobs = clientMax
+	s.globalMaxOpenJobs = globalMax
+	s.settingsMu.Unlock()
+	return nil
+}
+
 // SubmitJob validates a new job submission, records it in SUBMITTED, and transitions to QUEUED.
 func (s *Service) SubmitJob(ctx context.Context, taskType string, payload []byte, timeoutSec, maxAttempts int) (*domain.Job, error) {
 	return s.SubmitJobWithRequirements(ctx, taskType, payload, timeoutSec, maxAttempts, nil)
@@ -298,6 +333,30 @@ func (s *Service) SubmitJobAs(ctx context.Context, owner *string, taskType strin
 			if !configured {
 				return nil, fmt.Errorf("%w: requirements.memory_mb needs the coordinator memory settings (MINICLOUD_RESOURCE_MEMORY_*), which are not configured", domain.ErrInvalidRequest)
 			}
+		}
+	}
+
+	// Open-job caps (ADR-0025 Section 8): per-client checked when authenticated, global always.
+	s.settingsMu.RLock()
+	clientMax := s.clientMaxOpenJobs
+	globalMax := s.globalMaxOpenJobs
+	s.settingsMu.RUnlock()
+	if owner != nil && clientMax > 0 {
+		n, err := s.repo.CountOpenJobs(ctx, owner)
+		if err != nil {
+			return nil, err
+		}
+		if n >= clientMax {
+			return nil, ErrQueueLimit
+		}
+	}
+	if globalMax > 0 {
+		n, err := s.repo.CountOpenJobs(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		if n >= globalMax {
+			return nil, ErrQueueFull
 		}
 	}
 
@@ -414,6 +473,7 @@ func (s *Service) RegisterWorker(ctx context.Context, worker *domain.Worker) err
 	}
 	worker.SupportedTasks = dedupedTasks
 	worker.Status = domain.WorkerStatusHealthy
+
 	now := s.clock.Now()
 	worker.LastHeartbeatAt = now
 	worker.RegisteredAt = now

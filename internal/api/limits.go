@@ -1,0 +1,136 @@
+package api
+
+import (
+	"math"
+	"net"
+	"sync"
+	"time"
+)
+
+const maxRateLimitBuckets = 10000
+
+// RateLimiter enforces a per-client token bucket rate limit in memory (ADR-0025 Section 8.1).
+type RateLimiter struct {
+	mu      sync.Mutex
+	rate    float64
+	burst   float64
+	now     func() time.Time
+	buckets map[string]*tokenBucket
+}
+
+type tokenBucket struct {
+	tokens float64
+	last   time.Time
+}
+
+// NewRateLimiter creates a token bucket rate limiter allowing rps requests per second with burst
+// capacity. If rps <= 0 or burst <= 0, it returns nil (no limit).
+func NewRateLimiter(rps, burst int, now func() time.Time) *RateLimiter {
+	if rps <= 0 || burst <= 0 {
+		return nil
+	}
+	if now == nil {
+		now = time.Now
+	}
+	return &RateLimiter{
+		rate:    float64(rps),
+		burst:   float64(burst),
+		now:     now,
+		buckets: make(map[string]*tokenBucket),
+	}
+}
+
+// Allow consumes one token for clientID. When denied, it returns (false, retryAfterSeconds) with
+// retryAfterSeconds >= 1 computed from the bucket refill time.
+func (rl *RateLimiter) Allow(clientID string) (bool, int) {
+	if rl == nil {
+		return true, 0
+	}
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	now := rl.now()
+	b, ok := rl.buckets[clientID]
+	if !ok {
+		if len(rl.buckets) >= maxRateLimitBuckets {
+			for k, existing := range rl.buckets {
+				elapsed := now.Sub(existing.last).Seconds()
+				if elapsed > 0 && existing.tokens+elapsed*rl.rate >= rl.burst {
+					delete(rl.buckets, k)
+				}
+			}
+		}
+		b = &tokenBucket{tokens: rl.burst, last: now}
+		rl.buckets[clientID] = b
+	} else {
+		if elapsed := now.Sub(b.last).Seconds(); elapsed > 0 {
+			b.tokens = min(rl.burst, b.tokens+elapsed*rl.rate)
+			b.last = now
+		}
+	}
+
+	if b.tokens >= 1.0 {
+		b.tokens -= 1.0
+		return true, 0
+	}
+
+	needed := (1.0 - b.tokens) / rl.rate
+	sec := int(math.Ceil(needed))
+	if sec < 1 {
+		sec = 1
+	}
+	return false, sec
+}
+
+// LimitListener returns a net.Listener that accepts at most n concurrent connections at a time;
+// additional connections wait in the kernel backlog (ADR-0025 Section 8.3).
+func LimitListener(l net.Listener, n int) net.Listener {
+	if n <= 0 {
+		return l
+	}
+	return &limitListener{
+		Listener: l,
+		sem:      make(chan struct{}, n),
+		done:     make(chan struct{}),
+	}
+}
+
+type limitListener struct {
+	net.Listener
+	sem       chan struct{}
+	closeOnce sync.Once
+	done      chan struct{}
+}
+
+func (l *limitListener) release() { <-l.sem }
+
+func (l *limitListener) Accept() (net.Conn, error) {
+	select {
+	case <-l.done:
+		return nil, net.ErrClosed
+	case l.sem <- struct{}{}:
+	}
+	c, err := l.Listener.Accept()
+	if err != nil {
+		l.release()
+		return nil, err
+	}
+	return &limitListenerConn{Conn: c, release: l.release}, nil
+}
+
+func (l *limitListener) Close() error {
+	l.closeOnce.Do(func() { close(l.done) })
+	return l.Listener.Close()
+}
+
+type limitListenerConn struct {
+	net.Conn
+	releaseOnce sync.Once
+	release     func()
+}
+
+func (c *limitListenerConn) Close() error {
+	err := c.Conn.Close()
+	c.releaseOnce.Do(c.release)
+	return err
+}
