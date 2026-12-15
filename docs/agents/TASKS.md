@@ -50,6 +50,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-2c | Node enrollment, node mTLS identity, approval, revocation, SEC-070 bindings, migration 000014 (ADR-0025 V3-2c) | Claude Code (claude) | Gemini | agent/claude/V3-2c | in progress |
 | V3-2c-audit | Audit V3-2c node enrollment, mTLS identity, approval, revocation, SEC-070, renewal, and migration 000014 | Claude Code (claude) | Gemini | agent/gemini/V3-2c-audit | in progress |
 | V3-2f | Audit events, job_events actor, retention, sampled auth-failure log, migration 000015 (ADR-0025 V3-2f) | Claude Code (claude) | Gemini | agent/claude/V3-2f | in progress |
+| V3-2f-audit | Audit V3-2f audit events, atomicity, leak scan, sampled auth-failure log, retention, job_events actor, and migration 000015 | Claude Code (claude) | Gemini | agent/gemini/V3-2f-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -179,6 +180,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2f`, based on `origin/main` at `35709ca`. Status: in progress.
 - Goal: ADR-0025 Section 13 row V3-2f: migration `000015` (`audit_events`, index on `at`); every Section 9.1 event written in the same transaction as its change (replacing the V3-2c log hook), `container.submitted` hook for V3-2g; `job_events` submit and cancel carry `details.actor_client_id`; authentication failures in the log only, one line per cause per 10 s with a count (OD-43 A); `MINICLOUD_AUDIT_RETENTION` (unset or 0 keeps forever; below 24h, negative or unparsable refused) and the bounded retention step in the lease sweeper (OD-44 C); `GET /v1/admin/audit` and `mc admin audit`; log and audit leak scan across the V3-2 flow. Not in scope: limits (V3-2e), container wiring (V3-2g), ADR and design-document edits (V3-2h).
 - Owned files: `internal/storage` (both repositories, migration `000015`, conformance), `internal/api`, `internal/coordinator`, `internal/config` (retention setting only), `cmd/mc`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (END: this row and entry), `reports/claude/V3-2f.md`.
+
+### V3-2f-audit — Audit V3-2f audit events, atomicity, leak scan, sampled auth-failure log, retention, job_events actor, and migration 000015
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2f-audit`, based on `origin/agent/claude/V3-2f` (`48fe53d`). Status: in progress.
+- Goal: verify audit event coverage and transactional atomicity (both repositories + fault injection), leak-scan coverage (15 planted secrets), sampled auth-failure logging (OD-43 A, F-V3-2f-2), retention (OD-44 C, 100k-row cost), `job_events` actor, `GET /v1/admin/audit` and `mc admin audit`, migration `000015`, F-V3-2f-1 acceptance, and re-run 4 mutation proofs.
+- Owned files: `reports/gemini/V3-2f-audit.md`, `docs/agents/TASKS.md` (END only).
 
 ## Done
 
