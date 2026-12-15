@@ -103,6 +103,11 @@ func ClientOpenJobLockID(clientID string) int64 {
 	return int64(h.Sum64())
 }
 
+// countGlobalOpenJobsSQL counts all non-terminal jobs using idx_jobs_open (migration 000016).
+// The `AND id <> ”` conjunct is always true (jobs.id is a non-empty primary key) and prevents
+// PostgreSQL's planner from matching idx_jobs_open in a BitmapAnd on dispatch queries (V2-3h/V2-3i).
+const countGlobalOpenJobsSQL = `SELECT count(*) FROM jobs WHERE state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND id <> ''`
+
 // CountOpenJobs returns the count of non-terminal jobs (not SUCCEEDED, FAILED, CANCELLED),
 // scoped to ownerClientID when non-nil (served by idx_jobs_owner_open) or across all jobs when nil
 // (served by idx_jobs_open, migration 000016).
@@ -112,7 +117,7 @@ func (r *Repository) CountOpenJobs(ctx context.Context, ownerClientID *string) (
 	if ownerClientID != nil {
 		err = r.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE owner_client_id = $1 AND state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED')`, *ownerClientID).Scan(&n)
 	} else {
-		err = r.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND id <> ''`).Scan(&n)
+		err = r.pool.QueryRow(ctx, countGlobalOpenJobsSQL).Scan(&n)
 	}
 	if err != nil {
 		return 0, mapPgError(err)
@@ -666,7 +671,7 @@ func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
 		// Global open-job count is checked inside the insert transaction without a global lock;
 		// concurrent submits can overshoot by at most the number of submits in flight.
 		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND id <> ''`).Scan(&n); err != nil {
+		if err := tx.QueryRow(ctx, countGlobalOpenJobsSQL).Scan(&n); err != nil {
 			return mapPgError(err)
 		}
 		if n >= globalMax {

@@ -345,15 +345,26 @@ func TestPostgres_Migration000016_OpenJobsIndex(t *testing.T) {
 		t.Fatalf("idx_jobs_open missing: %v", err)
 	}
 
-	tx, err := pool.Begin(ctx)
-	if err != nil {
+	// Populate enough terminal rows so the default planner (normal settings, no enable_seqscan=off)
+	// chooses idx_jobs_open over a sequential scan.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO jobs (id, task_type, payload, state, max_attempts, timeout_seconds)
+		SELECT 'j_term_' || g, 'echo', '{}'::bytea, 'SUCCEEDED', 1, 10
+		FROM generate_series(1, 5000) AS g
+	`); err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO jobs (id, task_type, payload, state, max_attempts, timeout_seconds)
+		VALUES ('j_open_idx_1', 'echo', '{}'::bytea, 'QUEUED', 1, 10)
+	`); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := tx.Query(ctx, `EXPLAIN SELECT count(*) FROM jobs WHERE state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND id <> ''`)
+	if _, err := pool.Exec(ctx, `ANALYZE jobs`); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := pool.Query(ctx, "EXPLAIN "+postgres.CountGlobalOpenJobsSQL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,6 +382,6 @@ func TestPostgres_Migration000016_OpenJobsIndex(t *testing.T) {
 	}
 	joined := strings.Join(plan, "\n")
 	if !strings.Contains(joined, "idx_jobs_open") {
-		t.Fatalf("expected plan to use idx_jobs_open, got:\n%s", joined)
+		t.Fatalf("expected default-planner plan for CountGlobalOpenJobsSQL to use idx_jobs_open, got:\n%s", joined)
 	}
 }
