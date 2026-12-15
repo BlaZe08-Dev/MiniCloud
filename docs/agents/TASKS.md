@@ -56,6 +56,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-2g | Container jobs behind auth: settings, container:submit scope, decline restriction, guard replacement, Docker end to end and real SIGKILL (ADR-0025 Section 7.4) | Claude Code (claude) | Gemini | agent/claude/V3-2g | in progress |
 | V3-2h | V3-2 docs, test plan, findings register, ADR-0025/0014 notes (docs only) | Gemini | orchestrator review | agent/gemini/V3-2h | in progress |
 | V3-2g-audit | Audit V3-2g container jobs behind auth, scope, decline restriction, guard replacement, and e2e Docker/SIGKILL | Claude Code (claude) | Gemini | agent/gemini/V3-2g-audit | in progress |
+| V3-2-DOCS-ADDENDUM | Record V3-2g in ADR-0025, ADR-0024, test-plan, configuration, CHANGELOG, PROJECT_STATE, roadmap, and retire old OD-30 C guard citation (docs only) | Gemini | orchestrator review | agent/gemini/V3-2-DOCS-ADDENDUM | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -214,6 +215,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2g-audit`, based on `origin/agent/claude/V3-2g` (`53f4035`) with `origin/main` (`06a5e69`) merged. Status: in progress.
 - Goal: verify coordinator gate, `container:submit` scope before validation, worker mTLS gate and Docker settings, `ValidateDecline` task-type check, guard replacement, `make test-docker` end-to-end and real `cmd/worker` SIGKILL, settings names, and re-run 4 mutation proofs.
 - Owned files: `reports/gemini/V3-2g-audit.md`, `docs/agents/TASKS.md` (END only, plus the merge).
+
+### V3-2-DOCS-ADDENDUM — Record V3-2g and retire old OD-30 C guard citation (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V3-2-DOCS-ADDENDUM`, based on `origin/main` at `10ac846`. Status: in progress.
+- Goal: update ADR-0025 (replace the old OD-30 C import guard citation with `TestGuard_OD30C_WorkerBuildsContainerTaskOnlyWithMTLSAndSetting`, add V3-2g to Section 18), ADR-0024 (Section 11.1 in-memory e2e note, close Section 13.1 items 6 and 15), `tests/docs/citation_allowlist.txt` (remove the retired guard entry), `docs/security/test-plan.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md` (END row and entry only).
+- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0024-docker-executor.md`, `tests/docs/citation_allowlist.txt`, `docs/security/test-plan.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md` (END row and entry only), `reports/gemini/V3-2-DOCS-ADDENDUM.md`.
 
 ## Done
 
