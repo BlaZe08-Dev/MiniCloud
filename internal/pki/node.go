@@ -187,3 +187,16 @@ func NodeClientTransport(coordinatorURL, caFile string, cert *tls.Certificate) (
 	}
 	return rt, nil
 }
+
+// NodeClientTransportFunc is NodeClientTransport with the certificate read from cert at each TLS
+// handshake, so a renewed certificate is used by every new connection without a restart.
+func NodeClientTransportFunc(coordinatorURL, caFile string, cert func() *tls.Certificate) (http.RoundTripper, error) {
+	rt, err := ClientTransport(coordinatorURL, caFile)
+	if err != nil || rt == nil {
+		return rt, err
+	}
+	rt.(noRedirect).base.(*http.Transport).TLSClientConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		return cert(), nil
+	}
+	return rt, nil
+}

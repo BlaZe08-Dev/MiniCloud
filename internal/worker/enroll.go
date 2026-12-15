@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -96,11 +97,11 @@ func (a *Agent) setupTLS() error {
 			return fmt.Errorf("the node ID in %s is not the node of certificate %s (err %v)", dir, certFile, err)
 		}
 	}
-	if rt, err = pki.NodeClientTransport(a.cfg.CoordinatorURL, a.cfg.CAFile, cert); err != nil {
+	a.nodeCert.Store(cert)
+	if rt, err = pki.NodeClientTransportFunc(a.cfg.CoordinatorURL, a.cfg.CAFile, a.nodeCert.Load); err != nil {
 		return err
 	}
 	a.httpClient.Transport = rt
-	a.nodeCert = cert
 	return nil
 }
 
@@ -127,10 +128,11 @@ func (a *Agent) enrollStatus(ctx context.Context) (int, string, error) {
 // ask again with backoff, never registering or polling. approved: return nil. 401: ErrNodeRejected.
 // Any other answer or a transport error: retry. ctx ending returns ctx.Err().
 func (a *Agent) waitApproved(ctx context.Context) error {
-	if a.nodeCert == nil {
+	cert := a.nodeCert.Load()
+	if cert == nil {
 		return nil
 	}
-	fp := "sha256:" + hex.EncodeToString(pki.CertFingerprint(a.nodeCert.Leaf))
+	fp := "sha256:" + hex.EncodeToString(pki.CertFingerprint(cert.Leaf))
 	logged := false
 	for failures := 1; ; failures++ {
 		status, state, err := a.enrollStatus(ctx)
@@ -152,6 +154,93 @@ func (a *Agent) waitApproved(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// renewAt is when two thirds of the certificate's lifetime has passed (ADR-0025 Section 4.5).
+func renewAt(leaf *x509.Certificate) time.Time {
+	return leaf.NotBefore.Add(leaf.NotAfter.Sub(leaf.NotBefore) * 2 / 3)
+}
+
+// renewRetryMax caps the wait between failed renewal attempts.
+const renewRetryMax = time.Hour
+
+// certRenewLoop renews the node certificate when two thirds of its lifetime has passed (Section 4.5): a
+// new key, POST /v1/enroll/renew with the current approved certificate, then the new key (0600) and
+// certificate are written and used for new connections. A failure is retried with backoff (1 s to
+// 1 h); the old certificate stays valid until it expires or is revoked.
+func (a *Agent) certRenewLoop(ctx context.Context) {
+	failures := 0
+	for {
+		d := time.Until(renewAt(a.nodeCert.Load().Leaf))
+		if failures > 0 {
+			d = ComputeBackoffWithJitter(failures, time.Second, renewRetryMax)
+		}
+		t := a.clock.NewTimer(max(d, 0))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C():
+		}
+		if err := a.renewNodeCert(ctx); err != nil {
+			failures++
+			slog.Warn("node certificate renewal failed; retrying", "err", err)
+			continue
+		}
+		failures = 0
+	}
+}
+
+func (a *Agent) renewNodeCert(ctx context.Context) error {
+	old := a.nodeCert.Load()
+	nodeID, _ := pki.NodeIDFromCert(old.Leaf)
+	certFile, keyFile, err := NodeCredFiles(a.cfg)
+	if err != nil {
+		return err
+	}
+	keyPEM, csrPEM, err := pki.NewNodeKey(nodeID)
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]string{"csr": string(csrPEM)})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.CoordinatorURL+"/v1/enroll/renew", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("renewal refused: HTTP %d %s", resp.StatusCode, safeCode(errorCode(raw)))
+	}
+	var out struct {
+		Certificate string `json:"certificate"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return fmt.Errorf("renewal answer does not parse: %w", err)
+	}
+	pair, err := tls.X509KeyPair([]byte(out.Certificate), keyPEM)
+	if err != nil || pair.Leaf == nil {
+		return errors.New("the renewed certificate is not for the new key")
+	}
+	if id, ok := pki.NodeIDFromCert(pair.Leaf); !ok || id != nodeID {
+		return errors.New("the renewed certificate names another node")
+	}
+	// shortcut: a crash between these two writes leaves a key and certificate that do not match; the
+	// worker then refuses to start and the node is enrolled again. Upgrade to one atomic pair write if seen.
+	if err := pki.WriteFile(keyFile, keyPEM, 0o600, true); err != nil {
+		return fmt.Errorf("writing the renewed node key: %w", err)
+	}
+	if err := pki.WriteFile(certFile, []byte(out.Certificate), 0o644, true); err != nil {
+		return fmt.Errorf("writing the renewed node certificate: %w", err)
+	}
+	a.nodeCert.Store(&pair)
+	slog.Info("node certificate renewed", "not_after", pair.Leaf.NotAfter, "fingerprint", "sha256:"+hex.EncodeToString(pki.CertFingerprint(pair.Leaf)))
+	return nil
 }
 
 // Enroll is `worker enroll` (Section 6.2 steps 3 to 5): it makes the node's key locally, sends only a

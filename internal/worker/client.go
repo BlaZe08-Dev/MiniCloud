@@ -127,8 +127,9 @@ type Agent struct {
 	registry   *executor.Registry
 	httpClient *http.Client
 	clock      Clock
-	// nodeCert is the node's mTLS certificate (enroll.go setupTLS); nil with an http coordinator URL.
-	nodeCert *tls.Certificate
+	// nodeCert is the node's mTLS certificate (enroll.go setupTLS; replaced by renewal); nil with an
+	// http coordinator URL.
+	nodeCert atomic.Pointer[tls.Certificate]
 
 	// running counts the attempts handed to an attempt goroutine that have not finished
 	// (ADR-0019 Section 2.1). It changes only while the attempt holds a slot token, so
@@ -236,6 +237,9 @@ func (a *Agent) Run(ctx context.Context) error {
 			return nil
 		}
 		return err
+	}
+	if a.nodeCert.Load() != nil {
+		go a.certRenewLoop(ctx)
 	}
 
 	// 0. Node reporting (opt-in): startup checks, then one synchronous node registration, before any

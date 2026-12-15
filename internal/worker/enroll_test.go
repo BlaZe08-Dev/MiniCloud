@@ -23,6 +23,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/pki/pkitest"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/platform"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/worker"
@@ -30,7 +31,7 @@ import (
 
 // authCoordinator is the real api.Server with auth on and enrollment on, behind the production
 // listener tls.Config, in memory. It returns the server, its repository and the CA file.
-func authCoordinator(t *testing.T) (*httptest.Server, *storage.InMemoryRepository, string) {
+func authCoordinator(t *testing.T) (*httptest.Server, *storage.InMemoryRepository, string, *pki.Issuer) {
 	t.Helper()
 	now, dir := time.Now(), t.TempDir()
 	ca := pkitest.NewCA(t, now)
@@ -55,7 +56,7 @@ func authCoordinator(t *testing.T) (*httptest.Server, *storage.InMemoryRepositor
 	if err := repo.CreateClient(context.Background(), &storage.APIClient{ID: "cl_admin", Name: "admin", Scopes: []string{storage.ScopeAdmin}}); err != nil {
 		t.Fatal(err)
 	}
-	return srv, repo, caF.Cert
+	return srv, repo, caF.Cert, iss
 }
 
 func newEnrollToken(t *testing.T, repo *storage.InMemoryRepository, node *string) string {
@@ -103,7 +104,7 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 // the certificate's node. A second run of the approved node starts at once (control: no pending line).
 func TestWorker_EnrollPendingThenApproved(t *testing.T) {
 	defer worker.SetPendingStatusBaseForTest(20 * time.Millisecond)()
-	srv, repo, caFile := authCoordinator(t)
+	srv, repo, caFile, _ := authCoordinator(t)
 	dir := filepath.Join(t.TempDir(), "state") // created 0700 by LoadOrCreateNodeID
 	cfg := &config.WorkerConfig{WorkerID: "w1", CoordinatorURL: srv.URL, CAFile: caFile, TotalSlots: 1,
 		HeartbeatInterval: time.Second, NodeStateDir: dir}
@@ -166,7 +167,7 @@ func TestWorker_EnrollPendingThenApproved(t *testing.T) {
 // worker with ErrNodeRejected, which tells the owner to enroll again; it never registered.
 func TestWorker_RejectedStops(t *testing.T) {
 	defer worker.SetPendingStatusBaseForTest(20 * time.Millisecond)()
-	srv, repo, caFile := authCoordinator(t)
+	srv, repo, caFile, _ := authCoordinator(t)
 	cfg := &config.WorkerConfig{WorkerID: "w1", CoordinatorURL: srv.URL, CAFile: caFile, TotalSlots: 1,
 		HeartbeatInterval: time.Second, NodeStateDir: filepath.Join(t.TempDir(), "state")}
 	ctx := context.Background()
@@ -263,5 +264,74 @@ func TestWorker_TLSTransport(t *testing.T) {
 	}
 	if http.DefaultTransport != orig {
 		t.Fatal("the agent changed http.DefaultTransport")
+	}
+}
+
+// TestWorker_RenewsAtTwoThirds (ADR-0025 Section 4.5): an approved node whose certificate has passed
+// two thirds of its lifetime (issued 61 of 90 days ago) renews when the agent starts: a second
+// credential, approved without a second approval, new key and certificate on disk (key 0600), and the
+// agent keeps working with it (registers). Control: a fresh certificate (issued now) is not renewed.
+func TestWorker_RenewsAtTwoThirds(t *testing.T) {
+	for _, tc := range []struct {
+		age   time.Duration
+		renew bool
+	}{{0, false}, {61 * 24 * time.Hour, true}} {
+		srv, repo, caFile, iss := authCoordinator(t)
+		ctx := context.Background()
+		dir := filepath.Join(t.TempDir(), "state")
+		cfg := &config.WorkerConfig{WorkerID: "w1", CoordinatorURL: srv.URL, CAFile: caFile, TotalSlots: 1,
+			HeartbeatInterval: time.Second, NodeStateDir: dir}
+		nodeID, err := platform.LoadOrCreateNodeID(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, csr, _ := pki.NewNodeKey(nodeID)
+		nc, err := iss.IssueNode(csr, nodeID, time.Now().Add(-tc.age))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cred := &storage.NodeCredential{Serial: nc.Serial, NodeID: nodeID, Fingerprint: nc.Fingerprint, NotBefore: nc.NotBefore, NotAfter: nc.NotAfter}
+		_, hash, _ := storage.NewEnrollToken()
+		if err := repo.CreateEnrollToken(ctx, &storage.EnrollmentToken{ID: "et_r", Hash: hash, CreatedBy: "cl_admin"}, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Enroll(ctx, hash, "", cred); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.ApproveNodeCredential(ctx, nodeID, cred.Fingerprint, "cl_admin"); err != nil {
+			t.Fatal(err)
+		}
+		pkitest.Write(t, dir, "node", nc.PEM, key)
+		if err := os.Chmod(filepath.Join(dir, "node.key"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		runCtx, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- worker.NewAgent(cfg, executor.NewRegistry()).Run(runCtx) }()
+		waitUntil(t, "registration", func() bool { _, err := repo.GetWorker(ctx, "w1"); return err == nil })
+		if tc.renew {
+			waitUntil(t, "renewal", func() bool { cs, _ := repo.ListNodeCredentials(ctx); return len(cs) == 2 })
+		} else {
+			time.Sleep(300 * time.Millisecond)
+		}
+		cancel()
+		<-done
+		creds, _ := repo.ListNodeCredentials(ctx)
+		if want := map[bool]int{false: 1, true: 2}[tc.renew]; len(creds) != want {
+			t.Fatalf("age %v: %d credentials, want %d", tc.age, len(creds), want)
+		}
+		for _, c := range creds {
+			if c.State != storage.NodeStateApproved {
+				t.Fatalf("age %v: credential %s is %s", tc.age, c.Serial, c.State)
+			}
+		}
+		disk, err := pki.LoadNodeCert(filepath.Join(dir, "node.crt"), filepath.Join(dir, "node.key"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if renewed := pki.CertSerial(disk.Leaf) != nc.Serial; renewed != tc.renew {
+			t.Fatalf("age %v: certificate on disk renewed=%v, want %v", tc.age, renewed, tc.renew)
+		}
 	}
 }
