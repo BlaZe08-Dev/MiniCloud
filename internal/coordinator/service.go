@@ -344,6 +344,11 @@ func (s *Service) SubmitJobAs(ctx context.Context, owner *string, taskType strin
 			}
 		}
 	}
+	if v, ok := task.(requirementsValidator); ok {
+		if err := v.ValidateRequirements(payload, req); err != nil {
+			return nil, err
+		}
+	}
 
 	now := s.clock.Now()
 	job := &domain.Job{

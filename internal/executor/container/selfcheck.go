@@ -156,8 +156,7 @@ func apiAtLeast(got, min string) bool {
 }
 
 // AdvertisedTasks returns base plus "container" only when the self-check passed (ADR-0024 Section
-// 4.4); otherwise it logs the failed check and returns base unchanged. cmd/worker does not call it
-// before V3-2 (OD-30 C).
+// 4.4); otherwise it logs the failed check and returns base unchanged.
 func AdvertisedTasks(ctx context.Context, t *Task, base []string, nodeReporting bool) []string {
 	if err := t.SelfCheck(ctx, nodeReporting); err != nil {
 		slog.Warn("container self-check failed; not advertising the container task", "err", err)
