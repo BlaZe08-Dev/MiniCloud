@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -44,26 +43,6 @@ func (s *Server) authenticateNode(r *http.Request, leaf *x509.Certificate) (*sto
 		return nil, authFailure("certificate node does not match its credential")
 	}
 	return &storage.Principal{NodeID: nodeID, Serial: cred.Serial, NodeState: cred.State}, nil
-}
-
-// unauthenticated writes the one fixed 401 of Section 5.3 and logs the cause class (never a credential).
-// It closes the connection so unauthenticated callers cannot hold LimitListener slots.
-func unauthenticated(w http.ResponseWriter, r *http.Request, cause, route string) {
-	// shortcut: one log line per failure; V3-2f samples them (ADR-0025 Section 9.1).
-	slog.Warn("authentication failed", "cause", cause, "route", route, "remote", r.RemoteAddr)
-	w.Header().Set("Connection", "close")
-	w.Header().Set("WWW-Authenticate", "Bearer")
-	writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "authentication required")
-}
-
-// auditHook is where slice V3-2f writes an audit_events row in the same transaction as the change
-// (ADR-0025 Section 9.1). Until then it is one log line. Never pass a token, key or CSR.
-func auditHook(ctx context.Context, event string, attrs ...any) {
-	actor := ""
-	if p := principalFrom(ctx); p != nil {
-		actor = p.ClientID + p.NodeID
-	}
-	slog.Info("audit event (V3-2f moves it to audit_events)", append([]any{"event", event, "actor", actor}, attrs...)...)
 }
 
 // nodePrincipal is the authenticated node of the request, nil for a client or with auth off.
@@ -133,7 +112,7 @@ func (h *Handler) HandleEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !storage.WellFormedEnrollToken(req.Token) {
-		unauthenticated(w, r, "enrollment token malformed", "POST /v1/enroll")
+		h.unauthenticated(w, r, "enrollment token malformed", "POST /v1/enroll")
 		return
 	}
 	if domain.ValidateNodeID(req.NodeID) != nil || domain.ValidateDisplayName(req.DisplayName) != nil {
@@ -149,13 +128,12 @@ func (h *Handler) HandleEnroll(w http.ResponseWriter, r *http.Request) {
 	err = h.auth.Enroll(r.Context(), storage.HashAPIToken(req.Token), req.DisplayName, cred)
 	switch {
 	case errors.Is(err, storage.ErrEnrollTokenInvalid):
-		unauthenticated(w, r, err.Error(), "POST /v1/enroll")
+		h.unauthenticated(w, r, err.Error(), "POST /v1/enroll")
 		return
 	case err != nil:
 		h.writeErr(w, err)
 		return
 	}
-	auditHook(r.Context(), "node.enrolled", "node_id", req.NodeID, "fingerprint", cred.Fingerprint.String())
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, enrollResponse{req.NodeID, cred.State, string(nc.PEM), cred.Fingerprint, cred.NotAfter})
 }
@@ -188,13 +166,12 @@ func (h *Handler) HandleEnrollRenew(w http.ResponseWriter, r *http.Request) {
 	err = h.auth.RenewNodeCredential(r.Context(), p.Serial, cred)
 	switch {
 	case errors.Is(err, storage.ErrCredentialNotApproved): // revoked or expired since the middleware read
-		unauthenticated(w, r, err.Error(), "POST /v1/enroll/renew")
+		h.unauthenticated(w, r, err.Error(), "POST /v1/enroll/renew")
 		return
 	case err != nil:
 		h.writeErr(w, err)
 		return
 	}
-	auditHook(r.Context(), "node.renewed", "node_id", p.NodeID, "fingerprint", cred.Fingerprint.String())
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, enrollResponse{p.NodeID, cred.State, string(nc.PEM), cred.Fingerprint, cred.NotAfter})
 }
@@ -244,7 +221,6 @@ func (h *Handler) HandleCreateEnrollToken(w http.ResponseWriter, r *http.Request
 		h.writeErr(w, err)
 		return
 	}
-	auditHook(r.Context(), "enroll_token.created", "token_id", id)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, struct {
 		storage.EnrollmentToken
@@ -263,7 +239,6 @@ func (h *Handler) HandleRevokeEnrollToken(w http.ResponseWriter, r *http.Request
 		h.writeErr(w, err)
 		return
 	}
-	auditHook(r.Context(), "enroll_token.revoked", "token_id", id)
 	writeJSON(w, http.StatusOK, t)
 }
 
@@ -321,7 +296,6 @@ func (h *Handler) HandleApproveNode(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
-	auditHook(r.Context(), "node.approved", "node_id", nodeID, "fingerprint", c.Fingerprint.String())
 	writeJSON(w, http.StatusOK, c)
 }
 
@@ -338,6 +312,5 @@ func (h *Handler) HandleRevokeNode(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, err)
 		return
 	}
-	auditHook(r.Context(), "node.revoked", "node_id", nodeID, "was_pending", wasPending)
 	writeJSON(w, http.StatusOK, map[string]any{"node_id": nodeID, "state": storage.NodeStateRevoked, "was_pending": wasPending})
 }

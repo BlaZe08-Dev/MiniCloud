@@ -91,6 +91,10 @@ type CoordinatorConfig struct {
 	TLSClientCAFile string
 	CAKeyFile       string
 
+	// AuditRetention is MINICLOUD_AUDIT_RETENTION (ADR-0025 Section 9.2, OD-44 C): audit events older
+	// than this are deleted by the lease sweeper. Unset or 0: kept forever (the default). Otherwise at
+	// least MinAuditRetention; a negative or unparsable value refuses startup. Read in both auth modes.
+	AuditRetention time.Duration
 	// Rate, open-job and connection limits (ADR-0025 Section 8, V3-2e).
 	// RateLimitRPS and RateLimitBurst bound per-client POST /v1/jobs under AuthModeOn.
 	// ClientMaxOpenJobs bounds non-terminal jobs per client under AuthModeOn.
@@ -102,6 +106,10 @@ type CoordinatorConfig struct {
 	GlobalMaxOpenJobs int
 	MaxConns          int
 }
+
+// MinAuditRetention is the smallest non-zero MINICLOUD_AUDIT_RETENTION (Section 9.2) [Proposed;
+// placeholder 24h], so a typo such as 24m cannot delete fresh records.
+const MinAuditRetention = 24 * time.Hour
 
 // MINICLOUD_AUTH_MODE values (ADR-0025 Section 3.3).
 const (
@@ -292,6 +300,7 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 		// telemetry interval above 30 s, valid before V2-3a, still starts. An explicit value must meet the rule.
 		cfg.PlacementDeclineCooldown = max(domain.DefaultDeclineCooldown, domain.DeclineCooldownTelemetryFactor*cfg.NodeTelemetryInterval)
 	}
+	cfg.AuditRetention = plainDuration("MINICLOUD_AUDIT_RETENTION", 0)
 	mem, memErr := loadResourceMemory()
 	keep(memErr)
 	cfg.ResourceMemory = mem
@@ -305,6 +314,9 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 	}
 	if err := validateAuthMode(cfg); err != nil {
 		return nil, err
+	}
+	if r := cfg.AuditRetention; r != 0 && r < MinAuditRetention {
+		return nil, fmt.Errorf("MINICLOUD_AUDIT_RETENTION must be 0 (keep forever) or at least %v (got %q)", MinAuditRetention, os.Getenv("MINICLOUD_AUDIT_RETENTION"))
 	}
 	if _, old := os.LookupEnv("MINICLOUD_NODE_HARDWARE_MIN_INTERVAL"); old {
 		return nil, fmt.Errorf("MINICLOUD_NODE_HARDWARE_MIN_INTERVAL is no longer supported: the hardware limit is now " +

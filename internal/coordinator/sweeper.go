@@ -176,7 +176,40 @@ func (w *LeaseSweeper) Tick(ctx context.Context) error {
 		w.svc.kickAssignment() // the swept attempts' slots are free (RR-WAKE)
 	}
 	w.svc.sweepUnplaceable(ctx, now, grace)
+	w.svc.sweepAuditEvents(ctx)
 	return nil
+}
+
+// AuditRetentionBatch is the most audit events one sweeper tick deletes (ADR-0025 Section 9.2)
+// [Proposed; placeholder 1000]: a bounded batch keeps each delete short.
+const AuditRetentionBatch = 1000
+
+// SetAuditRetention sets the audit event retention; 0 (the default) keeps every event. The value is
+// validated by internal/config (0, or at least 24h). Call it before the sweeper starts.
+func (s *Service) SetAuditRetention(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.auditRetention = max(d, 0)
+}
+
+// sweepAuditEvents is the retention step of the lease sweeper: after the lease work of the tick, in
+// its own statement, at most one batch. A failure is logged by class and retried on the next tick; it
+// never fails the tick. It does nothing when retention is 0.
+func (s *Service) sweepAuditEvents(ctx context.Context) {
+	s.mu.Lock()
+	retention := s.auditRetention
+	s.mu.Unlock()
+	if retention <= 0 {
+		return
+	}
+	n, err := s.repo.DeleteExpiredAuditEvents(ctx, retention, AuditRetentionBatch)
+	if err != nil {
+		slog.Warn("audit retention: delete failed; retried next tick", logsafe.Err(err))
+		return
+	}
+	if n > 0 {
+		slog.Info("audit retention: deleted expired audit events", "deleted", n, "retention", retention.String())
+	}
 }
 
 // advance computes the state for a successful tick at database time now: it arms the cooldown once

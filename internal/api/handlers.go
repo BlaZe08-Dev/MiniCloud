@@ -237,6 +237,8 @@ type Handler struct {
 	// bindMu makes the worker binding check and the registration one step on this coordinator, so two
 	// nodes cannot both bind one new worker ID (ADR-0025 Section 6.3).
 	bindMu sync.Mutex
+	// authFails samples the authentication-failure log (ADR-0025 Section 9.1).
+	authFails failureLog
 }
 
 func NewHandler(coord *coordinator.Service) *Handler {

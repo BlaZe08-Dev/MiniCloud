@@ -136,6 +136,11 @@ type Repository interface {
 	// Event operations
 	ListEventsByJob(ctx context.Context, jobID string) ([]*domain.JobEvent, error)
 
+	// DeleteExpiredAuditEvents deletes at most limit audit events older than retention before the
+	// repository clock, oldest first, and returns how many it deleted (ADR-0025 Section 9.2). It
+	// touches only audit_events, in its own statement. A non-positive retention deletes nothing.
+	DeleteExpiredAuditEvents(ctx context.Context, retention time.Duration, limit int) (int, error)
+
 	// Liveness and health checks
 	Ping(ctx context.Context) error
 }

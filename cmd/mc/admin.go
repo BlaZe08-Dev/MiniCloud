@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -23,7 +25,8 @@ const adminUsage = `Usage:
   mc admin enroll-token revoke <token_id>
   mc admin node list
   mc admin node approve <node_id> [--fingerprint sha256:... [--yes]]
-  mc admin node revoke <node_id>`
+  mc admin node revoke <node_id>
+  mc admin audit [--since 24h] [--limit 100]`
 
 // maxTokenExpiry is storage.MaxTokenExpiry (OD-42 A); the coordinator enforces it too.
 const maxTokenExpiry = 8760 * time.Hour
@@ -31,6 +34,13 @@ const maxTokenExpiry = 8760 * time.Hour
 // handleAdmin runs `mc admin ...` against the admin routes (ADR-0025 Section 5.4). Only `token
 // create` ever prints a raw token, once, alone on stdout.
 func handleAdmin(args []string) {
+	if len(args) >= 1 && args[0] == "audit" {
+		if err := adminAudit(args[1:]); err != nil {
+			fmt.Fprintf(stderr, "Error: %v\n", err)
+			exitFunc(1)
+		}
+		return
+	}
 	if len(args) < 2 {
 		fmt.Fprintln(stderr, adminUsage)
 		exitFunc(1)
@@ -209,4 +219,24 @@ func adminList(path, key, header string, row func(map[string]any) []any) error {
 		fmt.Fprintln(w, strings.Join(parts, "\t"))
 	}
 	return w.Flush()
+}
+
+// adminAudit lists audit events newest first (GET /v1/admin/audit, ADR-0025 Section 9).
+func adminAudit(args []string) error {
+	fs := flag.NewFlagSet("admin audit", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	since := fs.Duration("since", 0, "only events newer than this, such as 24h (0: all)")
+	limit := fs.Int("limit", 100, "at most this many events, 1..1000")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		return fmt.Errorf("bad arguments\n%s", adminUsage)
+	}
+	if *since < 0 || *limit < 1 || *limit > 1000 {
+		return fmt.Errorf("--since must be 0 or more and --limit 1..1000")
+	}
+	q := url.Values{"since": {since.String()}, "limit": {strconv.Itoa(*limit)}}
+	return adminList("/v1/admin/audit?"+q.Encode(), "events", "AT\tEVENT\tACTOR\tTARGET\tDETAILS",
+		func(m map[string]any) []any {
+			details, _ := json.Marshal(m["details"])
+			return []any{m["at"], m["event"], fmt.Sprint(m["actor_kind"], ":", m["actor_id"]), m["target"], string(details)}
+		})
 }

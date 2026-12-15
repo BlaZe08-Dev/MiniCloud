@@ -63,7 +63,11 @@ func (r *InMemoryRepository) createTokenLocked(c *APIClient, tok *APIToken, expi
 func (r *InMemoryRepository) CreateClient(ctx context.Context, c *APIClient) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.createClientLocked(c)
+	if err := r.createClientLocked(c); err != nil {
+		return err
+	}
+	r.auditLocked(NewAuditEvent(ctx, AuditClientCreated, c.ID, map[string]any{"name": c.Name, "scopes": strings.Join(c.Scopes, " ")}))
+	return nil
 }
 
 func (r *InMemoryRepository) ListClients(ctx context.Context) ([]*APIClient, error) {
@@ -87,6 +91,7 @@ func (r *InMemoryRepository) DisableClient(ctx context.Context, id string) (*API
 	if c.DisabledAt == nil {
 		now := r.clock.Now()
 		c.DisabledAt = &now
+		r.auditLocked(NewAuditEvent(ctx, AuditClientDisabled, c.ID, nil))
 	}
 	return cloneClient(c), nil
 }
@@ -101,7 +106,11 @@ func (r *InMemoryRepository) CreateToken(ctx context.Context, clientName string,
 	if c.DisabledAt != nil {
 		return ErrClientDisabled
 	}
-	return r.createTokenLocked(c, tok, expiry)
+	if err := r.createTokenLocked(c, tok, expiry); err != nil {
+		return err
+	}
+	r.auditLocked(NewAuditEvent(ctx, AuditTokenCreated, tok.ID, map[string]any{"client_id": c.ID}))
+	return nil
 }
 
 func (r *InMemoryRepository) ListTokens(ctx context.Context) ([]*APIToken, error) {
@@ -130,6 +139,7 @@ func (r *InMemoryRepository) RevokeToken(ctx context.Context, id string) (*APITo
 	if t.RevokedAt == nil {
 		now := r.clock.Now()
 		t.RevokedAt = &now
+		r.auditLocked(NewAuditEvent(ctx, AuditTokenRevoked, t.ID, map[string]any{"client_id": t.ClientID}))
 	}
 	return cloneToken(t), nil
 }
@@ -170,5 +180,9 @@ func (r *InMemoryRepository) BootstrapAdmin(ctx context.Context, c *APIClient, t
 	if err := r.createClientLocked(c); err != nil {
 		return err
 	}
-	return r.createTokenLocked(c, tok, expiry)
+	if err := r.createTokenLocked(c, tok, expiry); err != nil {
+		return err
+	}
+	r.auditLocked(BootstrapAudit(c, tok))
+	return nil
 }

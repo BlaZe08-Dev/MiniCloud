@@ -48,7 +48,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 		switch {
 		case cause == nil:
 		case errors.As(cause, new(authFailure)):
-			unauthenticated(w, r, cause.Error(), pattern)
+			s.handler.unauthenticated(w, r, cause.Error(), pattern)
 			return
 		default:
 			status, code, msg := mapDomainErrorToHTTP(cause)
@@ -63,7 +63,12 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			writeError(w, http.StatusForbidden, "FORBIDDEN", "the credential may not call this route")
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+		actor := storage.Actor{Kind: storage.ActorClient, ID: p.ClientID}
+		if p.NodeID != "" {
+			actor = storage.Actor{Kind: storage.ActorNode, ID: p.NodeID}
+		}
+		ctx := storage.WithActor(context.WithValue(r.Context(), principalKey{}, p), actor) // audit and job_events actor
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
@@ -42,6 +43,9 @@ type Server struct {
 	issuer *pki.Issuer
 	// rateLimiter caps per-client POST /v1/jobs submissions (WithRateLimit, ADR-0025 Section 8.1).
 	rateLimiter *RateLimiter
+	// stopFlush ends the periodic auth-failure flush started by Start or Serve (closed by Shutdown).
+	stopFlush chan struct{}
+	stopOnce  sync.Once
 }
 
 // Option configures NewServer.
@@ -83,8 +87,9 @@ func NewServer(addr string, coord *coordinator.Service, opts ...Option) *Server 
 	h := NewHandler(coord)
 
 	s := &Server{
-		mux:     mux,
-		handler: h,
+		mux:       mux,
+		handler:   h,
+		stopFlush: make(chan struct{}),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -193,6 +198,7 @@ func (s *Server) registerRoutes() {
 		s.handle("GET /v1/admin/nodes/credentials", adminRoute, s.handler.HandleListNodeCredentials)
 		s.handle("POST /v1/admin/nodes/{node_id}/approve", adminRoute, s.handler.HandleApproveNode)
 		s.handle("POST /v1/admin/nodes/{node_id}/revoke", adminRoute, s.handler.HandleRevokeNode)
+		s.handle("GET /v1/admin/audit", adminRoute, s.handler.HandleListAudit)
 		s.handle("GET /v1/enroll/status", statusRoute, s.handler.HandleEnrollStatus)
 		if s.issuer != nil {
 			s.handle("POST /v1/enroll", openRoute, s.handler.HandleEnroll)
@@ -208,15 +214,36 @@ func (s *Server) Handler() http.Handler {
 
 // Start listens and serves on the configured address.
 func (s *Server) Start() error {
+	go s.flushAuthFailures()
 	return s.httpServer.ListenAndServe()
 }
 
 // Serve accepts incoming connections on the listener ln.
 func (s *Server) Serve(ln net.Listener) error {
+	go s.flushAuthFailures()
 	return s.httpServer.Serve(ln)
 }
 
-// Shutdown gracefully stops the HTTP server without interrupting in-flight requests.
+// Shutdown gracefully stops the HTTP server without interrupting in-flight requests, then logs the
+// authentication failures still counted but not yet logged (F-V3-2f-2).
 func (s *Server) Shutdown(ctx context.Context) error {
-	return s.httpServer.Shutdown(ctx)
+	err := s.httpServer.Shutdown(ctx)
+	s.stopOnce.Do(func() { close(s.stopFlush) })
+	s.handler.authFails.flush()
+	return err
+}
+
+// flushAuthFailures logs the pending authentication-failure counts every AuthFailureLogInterval
+// until Shutdown.
+func (s *Server) flushAuthFailures() {
+	t := time.NewTicker(AuthFailureLogInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+			s.handler.authFails.flush()
+		case <-s.stopFlush:
+			return
+		}
+	}
 }

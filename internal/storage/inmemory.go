@@ -60,6 +60,10 @@ type InMemoryRepository struct {
 	// Open-job caps enforced inside SubmitJob under mu (ADR-0025 Section 8.1); 0 means unlimited.
 	clientMaxOpenJobs int
 	globalMaxOpenJobs int
+
+	// Audit events (ADR-0025 Section 9, migration 000017), oldest first. Guarded by mu.
+	auditEvents []*AuditEvent
+	auditSeq    int64
 }
 
 // SetOpenJobLimits configures the per-client and global non-terminal job caps enforced by SubmitJob.
@@ -491,11 +495,14 @@ func (r *InMemoryRepository) SubmitJob(ctx context.Context, job *domain.Job) err
 		JobID:     job.ID,
 		EventType: domain.JobEventSubmitted,
 		CreatedAt: job.CreatedAt,
-		Details: map[string]any{
+		Details: ActorClientDetails(ctx, map[string]any{
 			"task_type": job.TaskType,
 			"state":     string(job.State),
-		},
+		}),
 	})
+	if job.TaskType == ContainerTaskType {
+		r.auditLocked(ContainerAudit(ctx, job))
+	}
 
 	if job.State == domain.StateQueued {
 		r.recordEventLocked(&domain.JobEvent{
@@ -987,6 +994,7 @@ func (r *InMemoryRepository) CancelJob(ctx context.Context, jobID string) (*doma
 		EventType: eventType,
 		FromState: &fromState,
 		ToState:   &targetState,
+		Details:   ActorClientDetails(ctx, nil),
 		CreatedAt: now,
 	})
 

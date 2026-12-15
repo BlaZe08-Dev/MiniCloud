@@ -78,6 +78,8 @@ func configureService(svc *coordinator.Service, cfg *config.CoordinatorConfig) e
 	if err := applyPlacementConfig(svc, cfg); err != nil {
 		return fmt.Errorf("placement settings: %w", err)
 	}
+	svc.SetAuditRetention(cfg.AuditRetention)
+	slog.Info("audit event retention", "retention", cfg.AuditRetention.String(), "keep_forever", cfg.AuditRetention == 0)
 	if cfg.ClientMaxOpenJobs > 0 && cfg.GlobalMaxOpenJobs > 0 {
 		if err := svc.SetOpenJobLimits(cfg.ClientMaxOpenJobs, cfg.GlobalMaxOpenJobs); err != nil {
 			return fmt.Errorf("open job limits: %w", err)

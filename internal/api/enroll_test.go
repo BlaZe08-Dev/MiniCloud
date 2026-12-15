@@ -617,9 +617,16 @@ func TestEnroll_TokenNeverLogged(t *testing.T) {
 	mu.Lock()
 	logged := buf.String()
 	mu.Unlock()
-	if !strings.Contains(logged, "authentication failed") || !strings.Contains(logged, "node.enrolled") {
-		t.Fatalf("no failure or audit line was logged; the scan would prove nothing:\n%s", logged)
+	// V3-2f: audit events are rows (scanned too), no longer log lines.
+	evs, err := e.repo.ListAuditEvents(context.Background(), 0, storage.MaxAuditListLimit)
+	if err != nil {
+		t.Fatal(err)
 	}
+	rows, _ := json.Marshal(evs)
+	if !strings.Contains(logged, "authentication failed") || !strings.Contains(string(rows), "node.enrolled") {
+		t.Fatalf("no failure line or audit row; the scan would prove nothing:\n%s\n%s", logged, rows)
+	}
+	logged += string(rows)
 	scan := func(log string, raws ...string) []string {
 		hits := scanForTokens(log, append(raws, "PRIVATE KEY", "CERTIFICATE REQUEST", storage.EnrollTokenPrefix)...)
 		return hits
