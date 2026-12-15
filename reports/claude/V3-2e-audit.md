@@ -460,3 +460,10 @@ with the default planner settings, on a table with enough terminal rows (as the 
 `CANCELLED`. No production code stores `REJECTED` today (it appears only in `internal/domain`), so nothing is
 miscounted. If `REJECTED` jobs are ever stored, all of these, plus `countOpenJobsLocked` in memory, must
 change together. One shared predicate constant would make that a single edit.
+
+### Finish commands (re-check, real output)
+
+- `make test-docs`: `ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.839s`
+- `make gate`: exit 0, `PASS 1003 SKIP 254 FAIL 0`, `DB COVERAGE OK: 790 database skips, each in exactly one target`, `GATE PASSED (254 skipped; a skip is not a pass, AGENTS.md section 5)`
+
+Re-check tip: the commit that adds this section, on top of `8df761c`.
