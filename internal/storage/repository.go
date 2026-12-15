@@ -2,10 +2,32 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
+
+// Open-job limit defaults and errors (ADR-0025 Section 8.1, V3-2e).
+const (
+	DefaultClientMaxOpenJobs = 1000
+	DefaultGlobalMaxOpenJobs = 10000
+)
+
+var (
+	// ErrQueueLimit is returned when an authenticated client reaches its non-terminal job limit
+	// (429 QUEUE_LIMIT with Retry-After: 1).
+	ErrQueueLimit = errors.New("client open-job limit reached")
+	// ErrQueueFull is returned when the cluster reaches the global non-terminal job limit
+	// (503 QUEUE_FULL with Retry-After: 1).
+	ErrQueueFull = errors.New("global open-job limit reached")
+)
+
+// OpenJobLimitConfigurable is implemented by repositories that enforce per-client and global
+// open-job caps inside SubmitJob's insert transaction (ADR-0025 Section 8.1).
+type OpenJobLimitConfigurable interface {
+	SetOpenJobLimits(clientMax, globalMax int)
+}
 
 // Repository defines the interface for persisting jobs, attempts, and workers.
 // In Milestone 1-2, this is implemented in-memory. PostgreSQL implementation arrives in Phase 3.

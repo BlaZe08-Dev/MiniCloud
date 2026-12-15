@@ -56,6 +56,18 @@ type InMemoryRepository struct {
 	enrollTokens map[string]*EnrollmentToken
 	nodeCreds    map[string]*NodeCredential // by serial
 	nodeMaxCount int                        // 0 means no enrollment cap; set via WithInMemoryNodeMaxCount / SetNodeMaxCount
+
+	// Open-job caps enforced inside SubmitJob under mu (ADR-0025 Section 8.1); 0 means unlimited.
+	clientMaxOpenJobs int
+	globalMaxOpenJobs int
+}
+
+// SetOpenJobLimits configures the per-client and global non-terminal job caps enforced by SubmitJob.
+func (r *InMemoryRepository) SetOpenJobLimits(clientMax, globalMax int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.clientMaxOpenJobs = clientMax
+	r.globalMaxOpenJobs = globalMax
 }
 
 // InMemoryOption allows configuring an InMemoryRepository.
@@ -94,6 +106,10 @@ func (r *InMemoryRepository) SetNodeMaxCount(n int) {
 func (r *InMemoryRepository) CountOpenJobs(ctx context.Context, ownerClientID *string) (int, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	return r.countOpenJobsLocked(ownerClientID), nil
+}
+
+func (r *InMemoryRepository) countOpenJobsLocked(ownerClientID *string) int {
 	n := 0
 	for _, j := range r.jobs {
 		if j.State == domain.StateSucceeded || j.State == domain.StateFailed || j.State == domain.StateCancelled {
@@ -104,7 +120,7 @@ func (r *InMemoryRepository) CountOpenJobs(ctx context.Context, ownerClientID *s
 		}
 		n++
 	}
-	return n, nil
+	return n
 }
 
 // NewInMemoryRepository constructs an initialized InMemoryRepository.
@@ -439,6 +455,16 @@ func (r *InMemoryRepository) SubmitJob(ctx context.Context, job *domain.Job) err
 	}
 	if job.OwnerClientID != nil && r.clients[*job.OwnerClientID] == nil {
 		return domain.ErrInvalidRequest // the twin of the jobs.owner_client_id foreign key
+	}
+	if job.OwnerClientID != nil && r.clientMaxOpenJobs > 0 {
+		if r.countOpenJobsLocked(job.OwnerClientID) >= r.clientMaxOpenJobs {
+			return ErrQueueLimit
+		}
+	}
+	if r.globalMaxOpenJobs > 0 {
+		if r.countOpenJobsLocked(nil) >= r.globalMaxOpenJobs {
+			return ErrQueueFull
+		}
 	}
 
 	copied := *job

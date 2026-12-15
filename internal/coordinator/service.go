@@ -22,17 +22,17 @@ var idCounter int64
 
 // Open-job limit defaults and errors (ADR-0025 Section 8, V3-2e).
 const (
-	DefaultClientMaxOpenJobs = 1000
-	DefaultGlobalMaxOpenJobs = 10000
+	DefaultClientMaxOpenJobs = storage.DefaultClientMaxOpenJobs
+	DefaultGlobalMaxOpenJobs = storage.DefaultGlobalMaxOpenJobs
 )
 
 var (
 	// ErrQueueLimit is returned when an authenticated client reaches its non-terminal job limit
 	// (429 QUEUE_LIMIT with Retry-After: 1).
-	ErrQueueLimit = errors.New("client open-job limit reached")
+	ErrQueueLimit = storage.ErrQueueLimit
 	// ErrQueueFull is returned when the cluster reaches the global non-terminal job limit
 	// (503 QUEUE_FULL with Retry-After: 1).
-	ErrQueueFull = errors.New("global open-job limit reached")
+	ErrQueueFull = storage.ErrQueueFull
 )
 
 // generateID creates a unique, readable identifier with the given prefix.
@@ -177,6 +177,9 @@ func NewService(repo storage.Repository, sched scheduler.Scheduler, reg *executo
 		globalMaxOpenJobs:     DefaultGlobalMaxOpenJobs,
 	}
 	s.pushPlacementLocked()
+	if lc, ok := repo.(storage.OpenJobLimitConfigurable); ok {
+		lc.SetOpenJobLimits(s.clientMaxOpenJobs, s.globalMaxOpenJobs)
+	}
 	return s
 }
 
@@ -279,6 +282,9 @@ func (s *Service) SetOpenJobLimits(clientMax, globalMax int) error {
 	s.clientMaxOpenJobs = clientMax
 	s.globalMaxOpenJobs = globalMax
 	s.settingsMu.Unlock()
+	if lc, ok := s.repo.(storage.OpenJobLimitConfigurable); ok {
+		lc.SetOpenJobLimits(clientMax, globalMax)
+	}
 	return nil
 }
 
@@ -333,30 +339,6 @@ func (s *Service) SubmitJobAs(ctx context.Context, owner *string, taskType strin
 			if !configured {
 				return nil, fmt.Errorf("%w: requirements.memory_mb needs the coordinator memory settings (MINICLOUD_RESOURCE_MEMORY_*), which are not configured", domain.ErrInvalidRequest)
 			}
-		}
-	}
-
-	// Open-job caps (ADR-0025 Section 8): per-client checked when authenticated, global always.
-	s.settingsMu.RLock()
-	clientMax := s.clientMaxOpenJobs
-	globalMax := s.globalMaxOpenJobs
-	s.settingsMu.RUnlock()
-	if owner != nil && clientMax > 0 {
-		n, err := s.repo.CountOpenJobs(ctx, owner)
-		if err != nil {
-			return nil, err
-		}
-		if n >= clientMax {
-			return nil, ErrQueueLimit
-		}
-	}
-	if globalMax > 0 {
-		n, err := s.repo.CountOpenJobs(ctx, nil)
-		if err != nil {
-			return nil, err
-		}
-		if n >= globalMax {
-			return nil, ErrQueueFull
 		}
 	}
 
