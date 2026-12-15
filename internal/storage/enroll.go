@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
 // Enrollment tokens and node credentials (ADR-0025 Sections 6.1 to 6.5 and 10, migration 000014).
@@ -128,6 +130,8 @@ type NodeAuthRepository interface {
 	// reports that the node had a live pending and no live approved credential. A node without any
 	// credential: domain.ErrNodeNotFound.
 	RevokeNode(ctx context.Context, nodeID string) (wasPending bool, err error)
+	// GetWorker is Repository.GetWorker: the API reads a worker's node binding with it (Section 6.5).
+	GetWorker(ctx context.Context, id string) (*domain.Worker, error)
 }
 
 // NewEnrollToken returns a raw enrollment token (mce_ plus 43 base64url characters of 32 random

@@ -15,9 +15,6 @@ import (
 // the nodes row FOR UPDATE, so a revoke can never miss a credential inserted by a concurrent enroll or
 // renewal; they never lock jobs, workers or attempts. AuthenticateNodeCert takes no lock.
 
-const credCols = `c.serial, c.node_id, n.display_name, c.fingerprint_sha256, c.state, c.approved_at, c.approved_by,
-	c.not_before, c.not_after, c.issued_at, c.revoked_at`
-
 func scanCred(row pgx.Row) (*storage.NodeCredential, error) {
 	var (
 		c  storage.NodeCredential
@@ -156,7 +153,8 @@ func (r *Repository) RenewNodeCredential(ctx context.Context, oldSerial string, 
 }
 
 func (r *Repository) AuthenticateNodeCert(ctx context.Context, serial string, fingerprint []byte) (*storage.NodeCredential, error) {
-	c, err := scanCred(r.pool.QueryRow(ctx, `SELECT `+credCols+` FROM node_credentials c JOIN nodes n ON n.id = c.node_id
+	c, err := scanCred(r.pool.QueryRow(ctx, `SELECT c.serial, c.node_id, n.display_name, c.fingerprint_sha256, c.state, c.approved_at, c.approved_by,
+	c.not_before, c.not_after, c.issued_at, c.revoked_at FROM node_credentials c JOIN nodes n ON n.id = c.node_id
 		WHERE c.serial = $1 AND c.fingerprint_sha256 = $2`, serial, fingerprint))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -170,7 +168,8 @@ func (r *Repository) AuthenticateNodeCert(ctx context.Context, serial string, fi
 }
 
 func (r *Repository) ListNodeCredentials(ctx context.Context) ([]*storage.NodeCredential, error) {
-	rows, err := r.pool.Query(ctx, `SELECT `+credCols+` FROM node_credentials c JOIN nodes n ON n.id = c.node_id
+	rows, err := r.pool.Query(ctx, `SELECT c.serial, c.node_id, n.display_name, c.fingerprint_sha256, c.state, c.approved_at, c.approved_by,
+	c.not_before, c.not_after, c.issued_at, c.revoked_at FROM node_credentials c JOIN nodes n ON n.id = c.node_id
 		ORDER BY c.node_id, c.issued_at, c.serial`)
 	if err != nil {
 		return nil, mapAuthErr(err)
@@ -185,7 +184,8 @@ func (r *Repository) ListNodeCredentials(ctx context.Context) ([]*storage.NodeCr
 func (r *Repository) ApproveNodeCredential(ctx context.Context, nodeID string, fingerprint []byte, approvedBy string) (*storage.NodeCredential, error) {
 	c, err := scanCred(r.pool.QueryRow(ctx, `WITH u AS (UPDATE node_credentials SET state = 'approved', approved_at = now(), approved_by = $3
 		WHERE node_id = $1 AND fingerprint_sha256 = $2 AND state = 'pending' AND revoked_at IS NULL AND not_after > now()
-		RETURNING *) SELECT `+credCols+` FROM u c JOIN nodes n ON n.id = c.node_id`, nodeID, fingerprint, approvedBy))
+		RETURNING *) SELECT c.serial, c.node_id, n.display_name, c.fingerprint_sha256, c.state, c.approved_at, c.approved_by,
+	c.not_before, c.not_after, c.issued_at, c.revoked_at FROM u c JOIN nodes n ON n.id = c.node_id`, nodeID, fingerprint, approvedBy))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, storage.ErrNodeNotPending
 	}
@@ -207,7 +207,8 @@ func (r *Repository) RevokeNode(ctx context.Context, nodeID string) (bool, error
 		}
 		return false, err
 	}
-	rows, err := tx.Query(ctx, `SELECT `+credCols+` FROM node_credentials c JOIN nodes n ON n.id = c.node_id WHERE c.node_id = $1`, nodeID)
+	rows, err := tx.Query(ctx, `SELECT c.serial, c.node_id, n.display_name, c.fingerprint_sha256, c.state, c.approved_at, c.approved_by,
+	c.not_before, c.not_after, c.issued_at, c.revoked_at FROM node_credentials c JOIN nodes n ON n.id = c.node_id WHERE c.node_id = $1`, nodeID)
 	if err != nil {
 		return false, mapAuthErr(err)
 	}
