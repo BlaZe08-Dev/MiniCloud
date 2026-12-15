@@ -257,7 +257,11 @@ func (a *Agent) Run(ctx context.Context) (err error) {
 		return err
 	}
 	if a.nodeCert.Load() != nil {
-		go a.certRenewLoop(ctx)
+		// Run waits for an in-flight renewal (F-FLAKY-6-1): it never writes the node key or certificate
+		// after Run returned. cancel first, as an early return leaves ctx live and the loop waiting.
+		var renewWG sync.WaitGroup
+		defer func() { cancel(); renewWG.Wait() }()
+		renewWG.Go(func() { a.certRenewLoop(ctx) })
 	}
 
 	// 0. Node reporting (opt-in): startup checks, then one synchronous node registration, before any

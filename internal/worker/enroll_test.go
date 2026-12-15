@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"log/slog"
 	"net/http"
@@ -340,6 +341,66 @@ func TestWorker_RenewsAtTwoThirds(t *testing.T) {
 		if renewed := pki.CertSerial(disk.Leaf) != nc.Serial; renewed != tc.renew {
 			t.Fatalf("age %v: certificate on disk renewed=%v, want %v", tc.age, renewed, tc.renew)
 		}
+	}
+}
+
+// TestWorker_RunWaitsForRenewal (F-FLAKY-6-1): Run does not return while a certificate renewal is
+// writing the node key and certificate; once it returns, the renewed pair is fully installed and no
+// renewal step runs any more. The renewal is held after its first write while ctx is cancelled.
+func TestWorker_RunWaitsForRenewal(t *testing.T) {
+	srv, repo, caFile, iss := authCoordinator(t)
+	cfg, nc := approvedNodeOnDisk(t, srv.URL, caFile, repo, iss, 61*24*time.Hour)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	var returned, lateSteps atomic.Bool
+	defer worker.SetRenewStepForTest(func(s string) error {
+		if returned.Load() {
+			lateSteps.Store(true)
+		}
+		if s == "key-written" {
+			once.Do(func() { close(entered); <-release })
+		}
+		return nil
+	})()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- worker.NewAgent(cfg, executor.NewRegistry()).Run(ctx) }()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("renewal never started writing")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		returned.Store(true)
+		close(release)
+		t.Fatalf("Run returned (%v) while the renewal was writing the node key and certificate", err)
+	case <-time.After(300 * time.Millisecond): // Run must still be waiting; it cannot return before release
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	returned.Store(true)
+
+	dir := cfg.NodeStateDir
+	disk, err := pki.LoadNodeCert(filepath.Join(dir, "node.crt"), filepath.Join(dir, "node.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pki.CertSerial(disk.Leaf) == nc.Serial {
+		t.Fatal("certificate on disk not renewed when Run returned")
+	}
+	for _, p := range []string{"node.crt.new", "node.key.new"} {
+		if _, err := os.Stat(filepath.Join(dir, p)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s left after Run returned: %v", p, err)
+		}
+	}
+	time.Sleep(100 * time.Millisecond) // negative check: nothing renews after Run returned
+	if lateSteps.Load() {
+		t.Fatal("a renewal step ran after Run returned")
 	}
 }
 
