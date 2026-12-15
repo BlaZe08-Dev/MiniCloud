@@ -41,8 +41,14 @@ func TestMC_AdminNodeFlow(t *testing.T) {
 	if code != 0 || !strings.Contains(out, nodeID) || !strings.Contains(out, fp) || !strings.Contains(out, "pending") || strings.Contains(out, "mce_") {
 		t.Fatalf("node list: %d %q", code, out)
 	}
-	if _, errs, code := run(t, handleAdmin, "node", "approve", nodeID, "--fingerprint", "sha256:00"); code == 0 || !strings.Contains(errs, "not approved") {
+	// The owner would answer y: only the fingerprint compare can refuse here.
+	stdin = strings.NewReader("y\n")
+	if _, errs, code := run(t, handleAdmin, "node", "approve", nodeID, "--fingerprint", "sha256:00"); code == 0 || !strings.Contains(errs, "not sha256:00") {
 		t.Fatalf("wrong fingerprint: %d %q", code, errs)
+	}
+	stdin = strings.NewReader("y\n")
+	if _, errs, code := run(t, handleAdmin, "node", "approve", nodeID, "--fingerprint", "sha256:00", "--yes"); code == 0 || !strings.Contains(errs, "not sha256:00") {
+		t.Fatalf("wrong fingerprint with --yes: %d %q", code, errs)
 	}
 	stdin = strings.NewReader("n\n")
 	if _, errs, code := run(t, handleAdmin, "node", "approve", nodeID); code == 0 || !strings.Contains(errs, fp) || !strings.Contains(errs, "desk") {
