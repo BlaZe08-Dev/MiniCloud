@@ -51,6 +51,10 @@ type InMemoryRepository struct {
 	// API clients and tokens (ADR-0025, migration 000013). Guarded by mu.
 	clients map[string]*APIClient
 	tokens  map[string]*APIToken
+
+	// Enrollment tokens and node credentials (ADR-0025, migration 000014). Guarded by mu.
+	enrollTokens map[string]*EnrollmentToken
+	nodeCreds    map[string]*NodeCredential // by serial
 }
 
 // InMemoryOption allows configuring an InMemoryRepository.
@@ -84,9 +88,12 @@ func NewInMemoryRepository(opts ...InMemoryOption) *InMemoryRepository {
 		nodes:    make(map[string]*inMemoryNode),
 		clients:  make(map[string]*APIClient),
 		tokens:   make(map[string]*APIToken),
-		events:   make([]*domain.JobEvent, 0),
-		jobOrder: make([]string, 0),
-		clock:    realClock{},
+
+		enrollTokens: make(map[string]*EnrollmentToken),
+		nodeCreds:    make(map[string]*NodeCredential),
+		events:       make([]*domain.JobEvent, 0),
+		jobOrder:     make([]string, 0),
+		clock:        realClock{},
 
 		leaseDuration: domain.DefaultLeaseDuration,
 		cursors:       scheduler.NewCursorSet(),
