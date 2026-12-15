@@ -346,7 +346,8 @@ func TestWorker_RenewsAtTwoThirds(t *testing.T) {
 
 // TestWorker_RunWaitsForRenewal (F-FLAKY-6-1): Run does not return while a certificate renewal is
 // writing the node key and certificate; once it returns, the renewed pair is fully installed and no
-// renewal step runs any more. The renewal is held after its first write while ctx is cancelled.
+// renewal step runs any more. The renewal is held after its first write while ctx is cancelled, which
+// reaches Run either in registration (early return) or in the poll loop.
 func TestWorker_RunWaitsForRenewal(t *testing.T) {
 	srv, repo, caFile, iss := authCoordinator(t)
 	cfg, nc := approvedNodeOnDisk(t, srv.URL, caFile, repo, iss, 61*24*time.Hour)

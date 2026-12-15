@@ -280,6 +280,9 @@ func (a *Agent) Run(ctx context.Context) (err error) {
 
 	// 1. Register with coordinator
 	if err := a.register(ctx); err != nil {
+		if ctx.Err() != nil { // stopped during registration: a clean shutdown, as in waitApproved (FLAKY-6)
+			return nil
+		}
 		return fmt.Errorf("failed to register worker: %w", err)
 	}
 
