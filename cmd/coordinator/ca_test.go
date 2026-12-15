@@ -224,7 +224,7 @@ func TestServe_TLSListener(t *testing.T) {
 	addr := os.Getenv("MINICLOUD_HTTP_ADDR")
 	server := api.NewServer(addr, svc, api.WithLocalOnly(true))
 	done := make(chan error, 1)
-	go func() { done <- serve(server, addr, tlsCfg) }()
+	go func() { done <- serveWithLimit(server, addr, tlsCfg, 0) }()
 	t.Cleanup(func() {
 		server.Shutdown(t.Context())
 		if err := <-done; !errors.Is(err, http.ErrServerClosed) {

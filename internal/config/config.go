@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 )
 
 // ErrInvalidGraceConfiguration is returned when a grace setting is shorter than the attempt lease
@@ -113,10 +114,10 @@ const DefaultNodeMaxCount = 10000
 
 // Limit defaults (ADR-0025 Section 8, V3-2e), derived from mcbench s2 measurements on this host.
 const (
-	DefaultRateLimitRPS      = 50
-	DefaultRateLimitBurst    = 100
-	DefaultClientMaxOpenJobs = 1000
-	DefaultGlobalMaxOpenJobs = 10000
+	DefaultRateLimitRPS      = 200
+	DefaultRateLimitBurst    = 400
+	DefaultClientMaxOpenJobs = storage.DefaultClientMaxOpenJobs
+	DefaultGlobalMaxOpenJobs = storage.DefaultGlobalMaxOpenJobs
 	DefaultMaxConns          = 256
 )
 

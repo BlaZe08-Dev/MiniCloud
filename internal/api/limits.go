@@ -52,6 +52,9 @@ func (rl *RateLimiter) Allow(clientID string) (bool, int) {
 	now := rl.now()
 	b, ok := rl.buckets[clientID]
 	if !ok {
+		// Evict full buckets when at capacity. Non-full buckets stay so active limits cannot be
+		// reset; map growth past maxRateLimitBuckets is bounded by the number of admin-created
+		// clients because the limiter only runs after authentication.
 		if len(rl.buckets) >= maxRateLimitBuckets {
 			for k, existing := range rl.buckets {
 				elapsed := now.Sub(existing.last).Seconds()

@@ -401,3 +401,58 @@ func TestLimits_WriteError_RetryAfter(t *testing.T) {
 		})
 	}
 }
+
+func TestLimits_Unauthenticated_ConnectionClose_NoLockout(t *testing.T) {
+	repo := storage.NewInMemoryRepository()
+	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
+	s := api.NewServer("127.0.0.1:0", svc, api.WithAuth(repo))
+
+	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln := api.LimitListener(rawLn, 2)
+	httpSrv := &http.Server{
+		Handler:           s.Handler(),
+		ReadHeaderTimeout: api.DefaultReadHeaderTimeout,
+		IdleTimeout:       60 * time.Second,
+	}
+	done := make(chan error, 1)
+	go func() { done <- httpSrv.Serve(ln) }()
+	t.Cleanup(func() {
+		_ = httpSrv.Close()
+		<-done
+	})
+
+	baseURL := "http://" + rawLn.Addr().String()
+	c1 := &http.Client{Timeout: 2 * time.Second}
+	c2 := &http.Client{Timeout: 2 * time.Second}
+	c3 := &http.Client{Timeout: 2 * time.Second}
+
+	// Both c1 and c2 make requests without credentials (/healthz, /readyz, and 401);
+	// Connection: close must ensure neither holds a LimitListener slot between requests.
+	for _, path := range []string{"/healthz", "/readyz", "/v1/jobs/missing"} {
+		for idx, c := range []*http.Client{c1, c2} {
+			resp, err := c.Get(baseURL + path)
+			if err != nil {
+				t.Fatalf("client %d GET %s: %v", idx+1, path, err)
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			if !resp.Close {
+				t.Fatalf("client %d GET %s: expected Connection: close (resp.Close=true)", idx+1, path)
+			}
+		}
+	}
+
+	// While c1 and c2 remain alive, c3 must not be locked out at cap=2.
+	resp, err := c3.Get(baseURL + "/healthz")
+	if err != nil {
+		t.Fatalf("c3 GET /healthz locked out: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !resp.Close {
+		t.Fatalf("c3 GET /healthz: status=%d Close=%v, want 200 true", resp.StatusCode, resp.Close)
+	}
+}

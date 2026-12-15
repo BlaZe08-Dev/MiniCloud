@@ -143,12 +143,8 @@ func serverTLS(cfg *config.CoordinatorConfig) (*tls.Config, error) {
 	return pki.ServerTLSConfig(cfg.TLSCertFile, cfg.TLSKeyFile, cfg.TLSClientCAFile, cfg.CAKeyFile, time.Now())
 }
 
-// serve runs the API server: today's plain HTTP path when tlsCfg is nil, otherwise a TLS listener on
-// addr, so a plain HTTP request on that port is answered 400 by net/http and never reaches a handler.
-func serve(server *api.Server, addr string, tlsCfg *tls.Config) error {
-	return serveWithLimit(server, addr, tlsCfg, 0)
-}
-
+// serveWithLimit runs the API server with an optional connection limit and TLS listener
+// (ADR-0025 Section 8.3).
 func serveWithLimit(server *api.Server, addr string, tlsCfg *tls.Config, maxConns int) error {
 	if tlsCfg == nil && maxConns <= 0 {
 		return server.Start()

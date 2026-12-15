@@ -790,10 +790,14 @@ func (h *Handler) HandleDecline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) HandleHealthz(w http.ResponseWriter, r *http.Request) {
+	// Close unauthenticated probe connections so keep-alive probes cannot hold LimitListener slots.
+	w.Header().Set("Connection", "close")
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (h *Handler) HandleReadyz(w http.ResponseWriter, r *http.Request) {
+	// Close unauthenticated probe connections so keep-alive probes cannot hold LimitListener slots.
+	w.Header().Set("Connection", "close")
 	if err := h.coord.Ping(r.Context()); err != nil {
 		slog.Error("readiness probe failed", logsafe.Err(err))
 		writeError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "service temporarily unavailable")
