@@ -313,7 +313,12 @@ func TestWorker_RenewsAtTwoThirds(t *testing.T) {
 		go func() { done <- worker.NewAgent(cfg, executor.NewRegistry()).Run(runCtx) }()
 		waitUntil(t, "registration", func() bool { _, err := repo.GetWorker(ctx, "w1"); return err == nil })
 		if tc.renew {
-			waitUntil(t, "renewal", func() bool { cs, _ := repo.ListNodeCredentials(ctx); return len(cs) == 2 })
+			// FLAKY-6: wait for the worker's side (renewed pair installed on disk), not only the coordinator's
+			// second credential; cancelling in between aborts or outruns the write (Run does not wait for it).
+			waitUntil(t, "renewal on disk", func() bool {
+				p, err := pki.LoadNodeCert(filepath.Join(dir, "node.crt"), filepath.Join(dir, "node.key"))
+				return err == nil && pki.CertSerial(p.Leaf) != nc.Serial
+			})
 		} else {
 			time.Sleep(300 * time.Millisecond)
 		}
