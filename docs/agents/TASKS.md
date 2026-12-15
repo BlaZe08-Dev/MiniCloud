@@ -53,6 +53,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-2e-audit | Audit V3-2e rate, open-job, connection and enrollment node limits and measured defaults | Gemini | Claude Code (claude) | agent/claude/V3-2e-audit | in progress |
 | V3-2f | Audit events, job_events actor, retention, sampled auth-failure log, migration 000017 (ADR-0025 V3-2f) | Claude Code (claude) | Gemini | agent/claude/V3-2f | in progress |
 | V3-2f-audit | Audit V3-2f audit events, atomicity, leak scan, sampled auth-failure log, retention, job_events actor, and migration 000015 | Claude Code (claude) | Gemini | agent/gemini/V3-2f-audit | in progress |
+| V3-2g | Container jobs behind auth: settings, container:submit scope, decline restriction, guard replacement, Docker end to end and real SIGKILL (ADR-0025 Section 7.4) | Claude Code (claude) | Gemini | agent/claude/V3-2g | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -196,6 +197,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2f-audit`, based on `origin/agent/claude/V3-2f` (`48fe53d`). Status: in progress.
 - Goal: verify audit event coverage and transactional atomicity (both repositories + fault injection), leak-scan coverage (15 planted secrets), sampled auth-failure logging (OD-43 A, F-V3-2f-2), retention (OD-44 C, 100k-row cost), `job_events` actor, `GET /v1/admin/audit` and `mc admin audit`, migration `000015`, F-V3-2f-1 acceptance, and re-run 4 mutation proofs.
 - Owned files: `reports/gemini/V3-2f-audit.md`, `docs/agents/TASKS.md` (END only).
+
+### V3-2g — Container jobs behind auth (ADR-0025 Section 7.4)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2g`, based on `origin/main` at `6d61d90`. Status: in progress.
+- Goal: ADR-0025 Section 7.4 and Section 13 row V3-2g: the coordinator registers `container` only with `MINICLOUD_AUTH_MODE=on` and `MINICLOUD_CONTAINER_JOBS_ENABLED=true` (refused with `off`); submit needs `container:submit` (OD-41 B), checked after authentication and before validation, with the `container.submitted` audit row; the worker builds the task only with mTLS and `MINICLOUD_WORKER_CONTAINER_ENABLED=true`, its Docker settings validated at startup, the self-check deciding advertisement; `ValidateDecline` takes the task type (`container_unavailable` on a non-container attempt is 409 `DECLINE_NOT_ALLOWED`); the OD-30 C import guard replaced; Docker end-to-end and real `cmd/worker` SIGKILL tests under `make test-docker` (ADR-0024 Section 13.1 item 15). Not in scope: ADR and design-document edits (V3-2h).
+- Owned files: `internal/config`, `cmd/coordinator`, `cmd/worker`, `internal/api` (scope check, decline), `internal/domain` (decline validation), `internal/coordinator` (registry wiring), `internal/worker` (task build), `internal/executor/container` (settings plumbing only), `tests/review/container_disabled_guard_test.go`, docker-tag tests, `Makefile` (`DOCKER_TEST_PACKAGES` only), `docs/agents/TASKS.md` (END: this row and entry), `reports/claude/V3-2g.md`.
 
 ## Done
 
