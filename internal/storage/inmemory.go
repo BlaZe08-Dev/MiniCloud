@@ -55,6 +55,19 @@ type InMemoryRepository struct {
 	// Enrollment tokens and node credentials (ADR-0025, migration 000014). Guarded by mu.
 	enrollTokens map[string]*EnrollmentToken
 	nodeCreds    map[string]*NodeCredential // by serial
+	nodeMaxCount int                        // 0 means no enrollment cap; set via WithInMemoryNodeMaxCount / SetNodeMaxCount
+
+	// Open-job caps enforced inside SubmitJob under mu (ADR-0025 Section 8.1); 0 means unlimited.
+	clientMaxOpenJobs int
+	globalMaxOpenJobs int
+}
+
+// SetOpenJobLimits configures the per-client and global non-terminal job caps enforced by SubmitJob.
+func (r *InMemoryRepository) SetOpenJobLimits(clientMax, globalMax int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.clientMaxOpenJobs = clientMax
+	r.globalMaxOpenJobs = globalMax
 }
 
 // InMemoryOption allows configuring an InMemoryRepository.
@@ -77,6 +90,37 @@ func WithLeaseDuration(d time.Duration) InMemoryOption {
 			r.leaseDuration = d
 		}
 	}
+}
+
+// SetNodeMaxCount sets the node ceiling enforced for new nodes created by Enroll (0 = no cap).
+func (r *InMemoryRepository) SetNodeMaxCount(n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if n >= 0 {
+		r.nodeMaxCount = n
+	}
+}
+
+// CountOpenJobs returns the count of non-terminal jobs (not SUCCEEDED, FAILED, CANCELLED),
+// scoped to ownerClientID when non-nil or across all jobs when nil.
+func (r *InMemoryRepository) CountOpenJobs(ctx context.Context, ownerClientID *string) (int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.countOpenJobsLocked(ownerClientID), nil
+}
+
+func (r *InMemoryRepository) countOpenJobsLocked(ownerClientID *string) int {
+	n := 0
+	for _, j := range r.jobs {
+		if j.State == domain.StateSucceeded || j.State == domain.StateFailed || j.State == domain.StateCancelled {
+			continue
+		}
+		if ownerClientID != nil && (j.OwnerClientID == nil || *j.OwnerClientID != *ownerClientID) {
+			continue
+		}
+		n++
+	}
+	return n
 }
 
 // NewInMemoryRepository constructs an initialized InMemoryRepository.
@@ -411,6 +455,16 @@ func (r *InMemoryRepository) SubmitJob(ctx context.Context, job *domain.Job) err
 	}
 	if job.OwnerClientID != nil && r.clients[*job.OwnerClientID] == nil {
 		return domain.ErrInvalidRequest // the twin of the jobs.owner_client_id foreign key
+	}
+	if job.OwnerClientID != nil && r.clientMaxOpenJobs > 0 {
+		if r.countOpenJobsLocked(job.OwnerClientID) >= r.clientMaxOpenJobs {
+			return ErrQueueLimit
+		}
+	}
+	if r.globalMaxOpenJobs > 0 {
+		if r.countOpenJobsLocked(nil) >= r.globalMaxOpenJobs {
+			return ErrQueueFull
+		}
 	}
 
 	copied := *job

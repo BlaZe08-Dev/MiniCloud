@@ -86,11 +86,14 @@ func (r *InMemoryRepository) Enroll(ctx context.Context, tokenHash []byte, displ
 	if _, dup := r.nodeCreds[cred.Serial]; dup {
 		return errTokenCollision // 128-bit random serial; never expected (PRIMARY KEY in PostgreSQL)
 	}
-	tok.UsedAt, tok.UsedByNode = &now, &cred.NodeID
 	if r.nodes[cred.NodeID] == nil {
+		if r.nodeMaxCount > 0 && len(r.nodes) >= r.nodeMaxCount {
+			return domain.ErrNodeLimitReached
+		}
 		r.nodes[cred.NodeID] = &inMemoryNode{id: cred.NodeID, displayName: displayName, createdAt: now, lastSeenAt: now,
 			interval: domain.DefaultTelemetryInterval}
 	}
+	tok.UsedAt, tok.UsedByNode = &now, &cred.NodeID
 	cred.State, cred.IssuedAt, cred.ApprovedAt, cred.ApprovedBy, cred.RevokedAt = NodeStatePending, now, nil, nil, nil
 	r.nodeCreds[cred.Serial] = r.cloneCredLocked(cred)
 	cred.DisplayName = r.nodes[cred.NodeID].displayName

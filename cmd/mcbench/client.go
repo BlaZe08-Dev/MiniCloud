@@ -14,22 +14,44 @@ import (
 // API is a thin client for the MiniCloud HTTP API. now and sleep are injected so tests never
 // use the real clock.
 type API struct {
-	Base  string
-	HTTP  *http.Client
-	Now   func() time.Time
-	Sleep func(time.Duration)
+	Base     string
+	HTTP     *http.Client
+	NodeHTTP *http.Client
+	Now      func() time.Time
+	Sleep    func(time.Duration)
 }
 
 // apiTransport is the coordinator transport from pki.ClientTransport, set once in run; nil keeps
-// today's plain HTTP client.
-var apiTransport http.RoundTripper
+// today's plain HTTP client. nodeTransport is the mTLS transport for worker/node routes when
+// MINICLOUD_NODE_CERT_FILE and MINICLOUD_NODE_KEY_FILE are set.
+var (
+	apiTransport  http.RoundTripper
+	nodeTransport http.RoundTripper
+)
 
 // NewAPI returns a client bound to the real clock.
 func NewAPI(base string) *API {
-	return &API{Base: base, HTTP: &http.Client{Timeout: 30 * time.Second, Transport: apiTransport}, Now: time.Now, Sleep: time.Sleep}
+	hc := &http.Client{Timeout: 30 * time.Second, Transport: apiTransport}
+	nc := hc
+	if nodeTransport != nil {
+		nc = &http.Client{Timeout: 30 * time.Second, Transport: nodeTransport}
+	}
+	return &API{Base: base, HTTP: hc, NodeHTTP: nc, Now: time.Now, Sleep: time.Sleep}
 }
 
 func (a *API) do(method, path string, body any) (int, []byte, time.Duration, error) {
+	return a.doWith(a.HTTP, method, path, body)
+}
+
+func (a *API) doNode(method, path string, body any) (int, []byte, time.Duration, error) {
+	c := a.NodeHTTP
+	if c == nil {
+		c = a.HTTP
+	}
+	return a.doWith(c, method, path, body)
+}
+
+func (a *API) doWith(client *http.Client, method, path string, body any) (int, []byte, time.Duration, error) {
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -43,7 +65,7 @@ func (a *API) do(method, path string, body any) (int, []byte, time.Duration, err
 		req.Header.Set("Content-Type", "application/json")
 	}
 	t0 := a.Now()
-	resp, err := a.HTTP.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, 0, err
 	}
@@ -117,7 +139,7 @@ func (a *API) Attempts(id string) ([]AttemptInfo, []byte, error) {
 
 // Register registers a probe worker.
 func (a *API) Register(id string, slots int) error {
-	code, _, _, err := a.do("POST", "/v1/workers/register", map[string]any{
+	code, _, _, err := a.doNode("POST", "/v1/workers/register", map[string]any{
 		"id": id, "version": "mcbench", "total_slots": slots, "available_slots": slots,
 		"supported_tasks": []string{"echo", "sleep", "sha256_loop"}, "executes_concurrently": true,
 	})
@@ -139,7 +161,7 @@ type Assignment struct {
 
 // Poll calls PollWork once. It returns the assignment (nil on 204), the HTTP status and the latency.
 func (a *API) Poll(workerID string) (*Assignment, int, time.Duration, error) {
-	code, data, d, err := a.do("POST", "/v1/workers/"+workerID+"/poll", nil)
+	code, data, d, err := a.doNode("POST", "/v1/workers/"+workerID+"/poll", nil)
 	if err != nil {
 		return nil, 0, d, err
 	}
@@ -160,7 +182,7 @@ func (a *API) Poll(workerID string) (*Assignment, int, time.Duration, error) {
 
 // Heartbeat keeps a probe worker healthy.
 func (a *API) Heartbeat(workerID string) error {
-	code, _, _, err := a.do("POST", "/v1/workers/"+workerID+"/heartbeat", map[string]any{"available_slots": 8})
+	code, _, _, err := a.doNode("POST", "/v1/workers/"+workerID+"/heartbeat", map[string]any{"available_slots": 8})
 	if err != nil {
 		return err
 	}
@@ -172,7 +194,7 @@ func (a *API) Heartbeat(workerID string) error {
 
 // Report finishes a claimed attempt successfully.
 func (a *API) Report(workerID string, as *Assignment) error {
-	code, _, _, err := a.do("POST", "/v1/jobs/"+as.JobID+"/attempts/"+as.AttemptID+"/result",
+	code, _, _, err := a.doNode("POST", "/v1/jobs/"+as.JobID+"/attempts/"+as.AttemptID+"/result",
 		map[string]any{"lease_token": as.LeaseToken, "worker_id": workerID, "exit_code": 0, "output": "", "error": ""})
 	if err != nil {
 		return err

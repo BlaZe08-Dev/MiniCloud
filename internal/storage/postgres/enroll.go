@@ -79,6 +79,10 @@ func insertCred(ctx context.Context, tx pgx.Tx, c *storage.NodeCredential, appro
 		Scan(&c.State, &c.IssuedAt, &c.ApprovedAt))
 }
 
+// enrollNodeCapLockID is a fixed advisory lock key in its own key space used to serialize new
+// node count checks during Enroll when nodeMaxCount > 0 (ADR-0025 Section 8).
+const enrollNodeCapLockID int64 = 0x4d43456e726f6c6c
+
 func (r *Repository) Enroll(ctx context.Context, tokenHash []byte, displayName string, cred *storage.NodeCredential) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -96,6 +100,24 @@ func (r *Repository) Enroll(ctx context.Context, tokenHash []byte, displayName s
 	}
 	if err != nil {
 		return mapAuthErr(err)
+	}
+	if r.nodeMaxCount > 0 {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, enrollNodeCapLockID); err != nil {
+			return mapAuthErr(err)
+		}
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM nodes WHERE id = $1)`, cred.NodeID).Scan(&exists); err != nil {
+			return mapAuthErr(err)
+		}
+		if !exists {
+			var count int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM nodes`).Scan(&count); err != nil {
+				return mapAuthErr(err)
+			}
+			if count >= r.nodeMaxCount {
+				return domain.ErrNodeLimitReached
+			}
+		}
 	}
 	if _, err := lockNode(ctx, tx, cred.NodeID, &displayName); err != nil {
 		return err

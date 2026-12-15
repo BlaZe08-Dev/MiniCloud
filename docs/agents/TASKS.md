@@ -49,6 +49,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-2b-audit | Audit V3-2b clients, tokens, scopes, middleware, ownership, migration 000013, and bootstrap | Claude Code (claude) | Gemini | agent/gemini/V3-2b-audit | in progress |
 | V3-2c | Node enrollment, node mTLS identity, approval, revocation, SEC-070 bindings, migration 000014 (ADR-0025 V3-2c) | Claude Code (claude) | Gemini | agent/claude/V3-2c | in progress |
 | V3-2c-audit | Audit V3-2c node enrollment, mTLS identity, approval, revocation, SEC-070, renewal, and migration 000014 | Claude Code (claude) | Gemini | agent/gemini/V3-2c-audit | in progress |
+| V3-2e | Rate, open-job and connection limits with measured defaults (ADR-0025 Section 8, V3-2e) | Gemini | Claude Code (claude) | agent/gemini/V3-2e | in progress |
+| V3-2e-audit | Audit V3-2e rate, open-job, connection and enrollment node limits and measured defaults | Gemini | Claude Code (claude) | agent/claude/V3-2e-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -173,6 +175,16 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2c-audit`, based on `origin/agent/claude/V3-2c` (`5a5f6bd`). Status: in progress.
 - Goal: verify enrollment tokens (single-use PG race, SHA-256 at rest, 24h cap, expiry, never logged), CSR checks and coordinator-only subject/SANs, pending/approval/rejection gate (OD-39 D), SEC-070 cross-node bindings and immediate revocation, 2/3-lifetime renewal and crash-between-writes failure mode, `on` on any address / `off` loopback / memory refusal / bootstrap name validation, worker TLS transport isolation, migration `000014`, E2E test with real binaries, and re-run 5 mutation proofs.
 - Owned files: `reports/gemini/V3-2c-audit.md`, `docs/agents/TASKS.md` (END only, plus the merge).
+
+### V3-2e — Rate, open-job and connection limits with measured defaults (ADR-0025 Section 8, V3-2e)
+- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-2e`, based on `origin/main` (`35709ca`). Status: in progress.
+- Goal: ADR-0025 Section 8 (per-client submit rate limit 429 `RATE_LIMITED` with `Retry-After`, per-client open-job limit 429 `QUEUE_LIMIT` and global open-job limit 503 `QUEUE_FULL` with `Retry-After`, `LimitListener` connection limit, `writeError` `Retry-After` extension, enrollment node cap against `MINICLOUD_NODE_MAX_COUNT`, validated settings with measured defaults from `mcbench` `s2` `on` vs `off` against PostgreSQL).
+- Owned files: `internal/api`, `internal/config`, `internal/coordinator`, `internal/storage`, `cmd/coordinator`, `cmd/mcbench`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-2e.md`.
+
+### V3-2e-audit — Audit V3-2e rate, open-job, connection and enrollment node limits and measured defaults
+- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-2e-audit`, based on `origin/agent/gemini/V3-2e` (`c2cc0aa`) with `origin/main` merged (already up to date). Status: in progress.
+- Goal: verify open-job limit atomicity (ADR-0025 Section 8.1, concurrent test on PostgreSQL and in memory), token bucket, `Retry-After`, per-client isolation, map growth, route scope, connection limit order and handshake timeout, enrollment node cap and its PostgreSQL race, defaults against measurements with one `mcbench s2` pair re-run, and re-run 3 mutation proofs.
+- Owned files: `reports/claude/V3-2e-audit.md`, `docs/agents/TASKS.md` (END only, plus the merge).
 
 ## Done
 

@@ -47,9 +47,11 @@ func (s *Server) authenticateNode(r *http.Request, leaf *x509.Certificate) (*sto
 }
 
 // unauthenticated writes the one fixed 401 of Section 5.3 and logs the cause class (never a credential).
+// It closes the connection so unauthenticated callers cannot hold LimitListener slots.
 func unauthenticated(w http.ResponseWriter, r *http.Request, cause, route string) {
 	// shortcut: one log line per failure; V3-2f samples them (ADR-0025 Section 9.1).
 	slog.Warn("authentication failed", "cause", cause, "route", route, "remote", r.RemoteAddr)
+	w.Header().Set("Connection", "close")
 	w.Header().Set("WWW-Authenticate", "Bearer")
 	writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "authentication required")
 }
