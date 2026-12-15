@@ -55,6 +55,7 @@ type InMemoryRepository struct {
 	// Enrollment tokens and node credentials (ADR-0025, migration 000014). Guarded by mu.
 	enrollTokens map[string]*EnrollmentToken
 	nodeCreds    map[string]*NodeCredential // by serial
+	nodeMaxCount int                        // 0 means no enrollment cap; set via WithInMemoryNodeMaxCount / SetNodeMaxCount
 }
 
 // InMemoryOption allows configuring an InMemoryRepository.
@@ -77,6 +78,33 @@ func WithLeaseDuration(d time.Duration) InMemoryOption {
 			r.leaseDuration = d
 		}
 	}
+}
+
+// SetNodeMaxCount sets the node ceiling enforced for new nodes created by Enroll (0 = no cap).
+func (r *InMemoryRepository) SetNodeMaxCount(n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if n >= 0 {
+		r.nodeMaxCount = n
+	}
+}
+
+// CountOpenJobs returns the count of non-terminal jobs (not SUCCEEDED, FAILED, CANCELLED),
+// scoped to ownerClientID when non-nil or across all jobs when nil.
+func (r *InMemoryRepository) CountOpenJobs(ctx context.Context, ownerClientID *string) (int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	n := 0
+	for _, j := range r.jobs {
+		if j.State == domain.StateSucceeded || j.State == domain.StateFailed || j.State == domain.StateCancelled {
+			continue
+		}
+		if ownerClientID != nil && (j.OwnerClientID == nil || *j.OwnerClientID != *ownerClientID) {
+			continue
+		}
+		n++
+	}
+	return n, nil
 }
 
 // NewInMemoryRepository constructs an initialized InMemoryRepository.

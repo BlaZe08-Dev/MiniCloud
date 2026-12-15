@@ -97,6 +97,21 @@ func (r *Repository) Enroll(ctx context.Context, tokenHash []byte, displayName s
 	if err != nil {
 		return mapAuthErr(err)
 	}
+	if r.nodeMaxCount > 0 {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM nodes WHERE id = $1)`, cred.NodeID).Scan(&exists); err != nil {
+			return mapAuthErr(err)
+		}
+		if !exists {
+			var count int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM nodes`).Scan(&count); err != nil {
+				return mapAuthErr(err)
+			}
+			if count >= r.nodeMaxCount {
+				return domain.ErrNodeLimitReached
+			}
+		}
+	}
 	if _, err := lockNode(ctx, tx, cred.NodeID, &displayName); err != nil {
 		return err
 	}

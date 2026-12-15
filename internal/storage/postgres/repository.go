@@ -40,8 +40,9 @@ type Repository struct {
 	// placement holds the inputs of SubmitJob and DispatchNextJob (SetPlacementSettings, ADR-0023 V2-3c D5).
 	placement storage.PlacementSettings
 	// placementMu guards placement: SetPlacementSettings may run while requests read it (F-V2-3c-audit-2).
-	// leaseDuration and sweepLockTimeout have no setter (constructor options only), so they cannot race.
-	placementMu sync.RWMutex
+	// leaseDuration, sweepLockTimeout and nodeMaxCount have no setter (constructor options only), so they cannot race.
+	placementMu  sync.RWMutex
+	nodeMaxCount int
 }
 
 // DefaultSweepLockTimeout bounds how long the sweeper waits for a workers or attempts row lock
@@ -59,6 +60,31 @@ func WithLeaseDuration(d time.Duration) Option {
 			r.leaseDuration = d
 		}
 	}
+}
+
+// WithNodeMaxCount sets the node ceiling enforced for new nodes created by Enroll (0 = no cap).
+func WithNodeMaxCount(n int) Option {
+	return func(r *Repository) {
+		if n > 0 {
+			r.nodeMaxCount = n
+		}
+	}
+}
+
+// CountOpenJobs returns the count of non-terminal jobs (not SUCCEEDED, FAILED, CANCELLED),
+// scoped to ownerClientID when non-nil (served by idx_jobs_owner_open) or across all jobs when nil.
+func (r *Repository) CountOpenJobs(ctx context.Context, ownerClientID *string) (int, error) {
+	var n int
+	var err error
+	if ownerClientID != nil {
+		err = r.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE owner_client_id = $1 AND state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED')`, *ownerClientID).Scan(&n)
+	} else {
+		err = r.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED')`).Scan(&n)
+	}
+	if err != nil {
+		return 0, mapPgError(err)
+	}
+	return n, nil
 }
 
 // WithSweepLockTimeout sets the lock_timeout the sweeper applies while waiting for the workers
