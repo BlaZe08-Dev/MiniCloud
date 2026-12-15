@@ -96,6 +96,26 @@ func run(args []string) error {
 		rt = pki.WithBearer(rt, tok)
 	}
 	apiTransport = rt
+	nodeCertFile := os.Getenv("MINICLOUD_NODE_CERT_FILE")
+	nodeKeyFile := os.Getenv("MINICLOUD_NODE_KEY_FILE")
+	if (nodeCertFile != "") != (nodeKeyFile != "") {
+		return fmt.Errorf("MINICLOUD_NODE_CERT_FILE and MINICLOUD_NODE_KEY_FILE must be set together")
+	}
+	nodeTransport = nil
+	if nodeCertFile != "" {
+		if rt == nil {
+			return fmt.Errorf("MINICLOUD_NODE_CERT_FILE requires an https coordinator URL")
+		}
+		cert, err := pki.LoadNodeCert(nodeCertFile, nodeKeyFile)
+		if err != nil {
+			return err
+		}
+		nrt, err := pki.NodeClientTransport(*coordURL, os.Getenv("MINICLOUD_CA_FILE"), cert)
+		if err != nil {
+			return err
+		}
+		nodeTransport = nrt
+	}
 	if *policy != "round_robin" && *policy != "fifo_pull" {
 		return fmt.Errorf("--policy must be round_robin or fifo_pull")
 	}
