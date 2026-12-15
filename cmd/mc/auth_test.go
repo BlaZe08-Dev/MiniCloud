@@ -35,7 +35,11 @@ func authCoordinator(t *testing.T) (url, caFile, adminFile string) {
 	}
 	repo := storage.NewInMemoryRepository()
 	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
-	srv := httptest.NewUnstartedServer(api.NewServer("127.0.0.1:0", svc, api.WithAuth(repo)).Handler())
+	iss, err := pki.LoadIssuer(caF.Cert, caF.Key, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(api.NewServer("127.0.0.1:0", svc, api.WithAuth(repo), api.WithNodeIssuer(iss)).Handler())
 	srv.TLS = cfg
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	srv.StartTLS()
