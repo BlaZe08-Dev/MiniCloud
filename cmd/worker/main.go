@@ -2,33 +2,79 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/worker"
 )
 
-// useCoordinatorTransport applies ADR-0025 Section 4.4: an https coordinator URL gets TLS 1.3 against
-// MINICLOUD_CA_FILE only, with redirects refused; an http URL without a CA file keeps today's client.
-// The agent's http.Client has no Transport of its own, so it uses http.DefaultTransport.
-// shortcut: process-wide transport swap because internal/worker is not this slice's file; V3-2c
-// (worker mTLS) moves it into worker.NewAgent.
-func useCoordinatorTransport(cfg *config.WorkerConfig) error {
-	rt, err := pki.ClientTransport(cfg.CoordinatorURL, cfg.CAFile)
-	if rt != nil {
-		http.DefaultTransport = rt
+const enrollUsage = `usage:
+  worker enroll --token-file <file> [--display-name <name>] [--force]
+      enrolls this node (ADR-0025 Section 6.2): makes the node key here (0600, it never leaves this machine),
+      sends a CSR and the one-time enrollment token from <file> (0600) to MINICLOUD_COORDINATOR_URL (https,
+      checked against MINICLOUD_CA_FILE), writes the certificate, and prints the certificate fingerprint.
+      The node stays pending until the owner runs: mc admin node approve <node_id>
+      --force replaces an existing node key and certificate (re-key with a token bound to this node).`
+
+// runEnroll runs `worker enroll` and returns the exit code. The token is never printed.
+func runEnroll(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("worker enroll", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	tokenFile := fs.String("token-file", "", "file holding the enrollment token (mode 0600)")
+	host, _ := os.Hostname()
+	if domain.ValidateDisplayName(host) != nil {
+		host = ""
 	}
-	return err
+	name := fs.String("display-name", host, "name the owner sees when approving (at most 64 bytes)")
+	force := fs.Bool("force", false, "replace an existing node key and certificate")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *tokenFile == "" || fs.NArg() != 0 {
+		fmt.Fprintln(stderr, enrollUsage)
+		return 2
+	}
+	if err := domain.ValidateDisplayName(*name); err != nil {
+		fmt.Fprintln(stderr, "worker enroll: --display-name:", err)
+		return 2
+	}
+	cfg, err := config.LoadWorkerConfig()
+	if err != nil {
+		fmt.Fprintln(stderr, "worker enroll:", err)
+		return 1
+	}
+	raw, err := pki.ReadKeyFile(*tokenFile)
+	if err != nil {
+		fmt.Fprintln(stderr, "worker enroll: token file:", err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	id, fp, err := worker.Enroll(ctx, cfg, strings.TrimSpace(string(raw)), *name, *force)
+	if err != nil {
+		fmt.Fprintln(stderr, "worker enroll:", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "enrolled node %s (pending until approved: mc admin node approve %s)\ncertificate fingerprint %s\n", id, id, fp)
+	return 0
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "enroll" {
+		os.Exit(runEnroll(os.Args[2:], os.Stdout, os.Stderr))
+	}
+
 	// 1. Structured logging setup
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
@@ -39,11 +85,6 @@ func main() {
 	cfg, err := config.LoadWorkerConfig()
 	if err != nil {
 		slog.Error("worker configuration validation failed", "err", err)
-		os.Exit(1)
-	}
-
-	if err := useCoordinatorTransport(cfg); err != nil {
-		slog.Error("worker TLS configuration refused", "err", err)
 		os.Exit(1)
 	}
 

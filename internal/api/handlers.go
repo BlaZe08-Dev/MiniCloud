@@ -12,11 +12,13 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/logsafe"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -53,6 +55,10 @@ func isConnectionOrTimeoutError(err error) bool {
 }
 
 const maxIdentifierLength = 128
+
+// ValidIdentifier is the identifier rule of the API ([A-Za-z0-9_-], 1 to 128 bytes), for callers
+// outside the package that create names the API must accept later (coordinator admin bootstrap).
+func ValidIdentifier(id string) bool { return isValidIdentifier(id) }
 
 func isValidIdentifier(id string) bool {
 	if len(id) == 0 || len(id) > maxIdentifierLength {
@@ -189,6 +195,13 @@ func mapDomainErrorToHTTP(err error) (status int, code string, msg string) {
 		return http.StatusConflict, "CLIENT_DISABLED", err.Error()
 	case errors.Is(err, storage.ErrTokenNotFound):
 		return http.StatusNotFound, "TOKEN_NOT_FOUND", err.Error()
+	// Enrollment and node codes (ADR-0025 Sections 6.2 and 6.3, slice V3-2c).
+	case errors.Is(err, storage.ErrEnrollTokenNotFound):
+		return http.StatusNotFound, "ENROLL_TOKEN_NOT_FOUND", err.Error()
+	case errors.Is(err, storage.ErrNodeAlreadyEnrolled):
+		return http.StatusConflict, "NODE_ALREADY_ENROLLED", err.Error()
+	case errors.Is(err, storage.ErrNodeNotPending):
+		return http.StatusConflict, "NODE_NOT_PENDING", err.Error()
 	default:
 		var invErr *domain.InvalidStateTransitionError
 		if errors.As(err, &invErr) {
@@ -206,6 +219,11 @@ type Handler struct {
 	localOnly bool
 	// auth mirrors Server.auth: the admin routes' store; nil with MINICLOUD_AUTH_MODE=off.
 	auth storage.AuthRepository
+	// issuer mirrors Server.issuer (node certificates).
+	issuer *pki.Issuer
+	// bindMu makes the worker binding check and the registration one step on this coordinator, so two
+	// nodes cannot both bind one new worker ID (ADR-0025 Section 6.3).
+	bindMu sync.Mutex
 }
 
 func NewHandler(coord *coordinator.Service) *Handler {
@@ -483,6 +501,24 @@ func (h *Handler) HandleRegisterWorker(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// With a node certificate (ADR-0025 Section 6.5): a body node_id must be the certificate's node, the
+	// stored node is always the certificate's, and a worker ID bound to another node is refused.
+	if p := nodePrincipal(r.Context()); p != nil {
+		if worker.NodeID != nil && !callerIsNode(w, r, *worker.NodeID) {
+			return
+		}
+		worker.NodeID = &p.NodeID
+		h.bindMu.Lock()
+		defer h.bindMu.Unlock()
+		if existing, err := h.auth.GetWorker(r.Context(), worker.ID); err == nil && (existing.NodeID != nil && *existing.NodeID != p.NodeID) {
+			writeError(w, http.StatusForbidden, "WORKER_MISMATCH", "the worker is bound to another node")
+			return
+		} else if err != nil && !errors.Is(err, domain.ErrWorkerNotFound) {
+			h.writeErr(w, err)
+			return
+		}
+	}
+
 	if err := h.coord.RegisterWorker(r.Context(), &worker); err != nil {
 		if worker.NodeID != nil && errors.Is(err, domain.ErrNodeNotFound) {
 			// An unregistered node is a client error on this endpoint, never a 500 or a 404.
@@ -510,6 +546,9 @@ func (h *Handler) HandleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid worker id")
 		return
 	}
+	if !h.workerBound(w, r, workerID) {
+		return
+	}
 
 	var req HeartbeatRequest
 	if err := decodeJSONBody(r, &req); err != nil {
@@ -530,6 +569,9 @@ func (h *Handler) HandlePollWork(w http.ResponseWriter, r *http.Request) {
 	workerID := r.PathValue("id")
 	if !isValidIdentifier(workerID) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid worker id")
+		return
+	}
+	if !h.workerBound(w, r, workerID) {
 		return
 	}
 
@@ -580,6 +622,9 @@ func (h *Handler) HandleReportResult(w http.ResponseWriter, r *http.Request) {
 
 	if !isValidIdentifier(req.WorkerID) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid worker id")
+		return
+	}
+	if !h.workerBound(w, r, req.WorkerID) { // before the repository is called (ADR-0025 Section 6.5)
 		return
 	}
 	if strings.ContainsRune(req.Output, 0) || strings.ContainsRune(req.Error, 0) || strings.ContainsRune(req.ErrorClassification, 0) {
@@ -647,6 +692,9 @@ func (h *Handler) HandleRenewLease(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid worker id")
 		return
 	}
+	if !h.workerBound(w, r, req.WorkerID) { // before the repository is called (ADR-0025 Section 6.5)
+		return
+	}
 
 	renewal, err := h.coord.RenewLease(r.Context(), jobID, attemptID, req.LeaseToken, req.WorkerID)
 	if err != nil {
@@ -694,6 +742,9 @@ func (h *Handler) HandleDecline(w http.ResponseWriter, r *http.Request) {
 	}
 	if !isValidIdentifier(req.WorkerID) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid worker id")
+		return
+	}
+	if !h.workerBound(w, r, req.WorkerID) { // before the repository is called (ADR-0025 Section 6.5)
 		return
 	}
 	if strings.ContainsRune(req.Reason, 0) || strings.ContainsRune(req.LeaseToken, 0) {

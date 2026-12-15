@@ -3,6 +3,7 @@ package worker
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -126,6 +127,13 @@ type Agent struct {
 	registry   *executor.Registry
 	httpClient *http.Client
 	clock      Clock
+	// nodeCert is the node's mTLS certificate (enroll.go setupTLS; replaced by renewal); nil with an
+	// http coordinator URL.
+	nodeCert atomic.Pointer[tls.Certificate]
+	// rejected is set when the coordinator answers 401 to the node certificate; stopRun then ends Run,
+	// which returns ErrNodeRejected (enroll.go rejectWatch). stopRun is set by Run before any request.
+	rejected atomic.Bool
+	stopRun  context.CancelFunc
 
 	// running counts the attempts handed to an attempt goroutine that have not finished
 	// (ADR-0019 Section 2.1). It changes only while the attempt holds a slot token, so
@@ -216,12 +224,39 @@ func NewAgent(cfg *config.WorkerConfig, registry *executor.Registry) *Agent {
 }
 
 // Run executes the worker lifecycle: register, start heartbeats, and poll for work.
-func (a *Agent) Run(ctx context.Context) error {
+// Run runs the agent until ctx ends. With mTLS, a 401 to the node certificate on any call (the
+// credential was rejected, revoked or expired) stops it and Run returns ErrNodeRejected.
+func (a *Agent) Run(ctx context.Context) (err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	a.stopRun = cancel
+	defer func() { // runs last, after the heartbeat and attempt goroutines have been waited for
+		if a.rejected.Load() {
+			slog.Error("worker stopping: " + ErrNodeRejected.Error())
+			err = ErrNodeRejected
+		}
+	}()
+
 	slog.Info("starting worker agent",
 		"worker_id", a.cfg.WorkerID,
 		"coordinator_url", a.cfg.CoordinatorURL,
 		"slots", a.cfg.TotalSlots,
 	)
+
+	// TLS and node identity (ADR-0025 V3-2c): with an https URL the node certificate is the
+	// credential, and nothing is registered or polled until the coordinator has approved it.
+	if err := a.setupTLS(); err != nil {
+		return err
+	}
+	if err := a.waitApproved(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
+	if a.nodeCert.Load() != nil {
+		go a.certRenewLoop(ctx)
+	}
 
 	// 0. Node reporting (opt-in): startup checks, then one synchronous node registration, before any
 	// worker registration (D2, D9, D10). nil when reporting is off.

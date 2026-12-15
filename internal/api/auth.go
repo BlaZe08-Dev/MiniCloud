@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -22,10 +21,13 @@ func principalFrom(ctx context.Context) *storage.Principal {
 	return p
 }
 
-// authMiddleware is the token part of ADR-0025 Section 5.3. An open route passes untouched. Any
-// other request, including one for an unknown route, needs a valid bearer token: every failure is
-// the same 401 (the cause goes to the log, never to the caller), then a missing scope is 403. The
-// token read has its own deadline: a timeout or outage answers 503, never lets the request through.
+// authMiddleware is ADR-0025 Section 5.3. An open route passes untouched. Any other request,
+// including one for an unknown route, needs a credential: a verified client certificate (a node,
+// V3-2c) or else a bearer token (a client). Every failure is the same 401 (the cause goes to the log,
+// never to the caller). A pending node may call only the routes marked pendingOK; anything else is
+// 403 NODE_PENDING_APPROVAL. Then a node needs a node route and a client a scope of the route: 403
+// FORBIDDEN otherwise. The credential read has its own deadline: a timeout or outage answers 503,
+// never lets the request through.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, pattern := s.mux.Handler(r)
@@ -34,22 +36,31 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		p, cause := s.authenticate(r)
+		var (
+			p     *storage.Principal
+			cause error
+		)
+		if leaf := clientCert(r); leaf != nil {
+			p, cause = s.authenticateNode(r, leaf)
+		} else {
+			p, cause = s.authenticate(r)
+		}
 		switch {
 		case cause == nil:
 		case errors.As(cause, new(authFailure)):
-			// shortcut: one log line per failure; V3-2f samples them (ADR-0025 Section 9.1).
-			slog.Warn("authentication failed", "cause", cause.Error(), "route", pattern, "remote", r.RemoteAddr)
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "authentication required")
+			unauthenticated(w, r, cause.Error(), pattern)
 			return
 		default:
 			status, code, msg := mapDomainErrorToHTTP(cause)
 			writeError(w, status, code, msg)
 			return
 		}
-		if known && !slices.ContainsFunc(a.anyOf, p.Has) {
-			writeError(w, http.StatusForbidden, "FORBIDDEN", "the token's client lacks the scope for this route")
+		if p.NodeID != "" && p.NodeState != storage.NodeStateApproved && !(known && a.pendingOK) {
+			writeError(w, http.StatusForbidden, "NODE_PENDING_APPROVAL", "the node is waiting for owner approval")
+			return
+		}
+		if known && !(p.NodeID != "" && a.node) && !slices.ContainsFunc(a.anyOf, p.Has) {
+			writeError(w, http.StatusForbidden, "FORBIDDEN", "the credential may not call this route")
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))

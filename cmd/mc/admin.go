@@ -18,7 +18,12 @@ const adminUsage = `Usage:
   mc admin client revoke <client_id>
   mc admin token create --client <name> [--expires 2160h]
   mc admin token list
-  mc admin token revoke <token_id>`
+  mc admin token revoke <token_id>
+  mc admin enroll-token create [--node <node_id>] [--expires 1h]
+  mc admin enroll-token revoke <token_id>
+  mc admin node list
+  mc admin node approve <node_id> [--fingerprint sha256:... [--yes]]
+  mc admin node revoke <node_id>`
 
 // maxTokenExpiry is storage.MaxTokenExpiry (OD-42 A); the coordinator enforces it too.
 const maxTokenExpiry = 8760 * time.Hour
@@ -51,6 +56,20 @@ func handleAdmin(args []string) {
 			})
 	case "token revoke":
 		err = adminPost(args[2:], "/v1/admin/tokens/%s/revoke", "token revoked")
+	case "enroll-token create":
+		err = adminEnrollTokenCreate(args[2:])
+	case "enroll-token revoke":
+		err = adminPost(args[2:], "/v1/admin/enroll-tokens/%s/revoke", "enrollment token revoked")
+	case "node list":
+		if len(args) != 2 {
+			err = fmt.Errorf("bad arguments\n%s", adminUsage)
+		} else {
+			err = adminNodeList()
+		}
+	case "node approve":
+		err = adminNodeApprove(args[2:])
+	case "node revoke":
+		err = adminPost(args[2:], "/v1/admin/nodes/%s/revoke", "node revoked")
 	default:
 		fmt.Fprintln(stderr, adminUsage)
 		exitFunc(1)

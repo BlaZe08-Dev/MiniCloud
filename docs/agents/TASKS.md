@@ -47,6 +47,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-2a-audit | Audit V3-2a auth mode switch, TLS 1.3, MiniCloud CA, key checks, and OD-40 A | Claude Code (claude) | Gemini | agent/gemini/V3-2a-audit | in progress |
 | V3-2b | Clients, tokens, scopes, token middleware, admin routes, job ownership, migration 000013 (ADR-0025 V3-2b) | Claude Code (claude) | Gemini | agent/claude/V3-2b | in progress |
 | V3-2b-audit | Audit V3-2b clients, tokens, scopes, middleware, ownership, migration 000013, and bootstrap | Claude Code (claude) | Gemini | agent/gemini/V3-2b-audit | in progress |
+| V3-2c | Node enrollment, node mTLS identity, approval, revocation, SEC-070 bindings, migration 000014 (ADR-0025 V3-2c) | Claude Code (claude) | Gemini | agent/claude/V3-2c | in progress |
+| V3-2c-audit | Audit V3-2c node enrollment, mTLS identity, approval, revocation, SEC-070, renewal, and migration 000014 | Claude Code (claude) | Gemini | agent/gemini/V3-2c-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -161,6 +163,16 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2b-audit`, based on `origin/agent/claude/V3-2b` at `2196ed2`. Status: in progress.
 - Goal: audit `V3-2b` against ADR-0004, ADR-0025 (clients, tokens, scopes, Section 7.2, Section 10, Section 11 V3-2b rows), and `reports/claude/V3-2b.md`: verify `off` unchanged, token generation/hashing/expiry/redaction/file-mode/https-only/source-order, route-to-scope table and middleware 401/403/503, cross-owner 404 body/headers/timing-class, migration `000013` locks/FK/planner proof, bootstrap/recovery/`on`-with-memory refusal, and re-run 4 mutation proofs.
 - Owned files: `reports/gemini/V3-2b-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-2c — Node enrollment, node mTLS identity, approval, revocation, SEC-070 bindings, migration 000014 (ADR-0025 V3-2c)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2c`, based on `origin/main` at `3d900a4`. Status: in progress.
+- Goal: ADR-0025 Section 13 row V3-2c: migration `000014` (`enrollment_tokens`, `node_credentials`); single-use hashed enrollment tokens with expiry, `POST /v1/enroll`, `POST /v1/enroll/renew`; pending state, `GET /v1/enroll/status`, `POST /v1/admin/nodes/{node_id}/approve` with the shown fingerprint; `mc admin enroll-token` and `mc admin node list|approve|revoke`; worker status loop while pending (OD-39 D); per-request node credential check; `worker enroll` and the worker mTLS client (moved from the `http.DefaultTransport` swap into the agent); Section 6.5 bindings (SEC-070); with `on` every route checks a credential, so the V3-2a loopback-only rule is removed. Also F-V3-2b-audit-1 (`on` with the memory driver refused in config, tested) and F-V3-2b-audit-2 (`coordinator admin bootstrap --name` validated like the API). Not in scope: limits (V3-2e), audit table (V3-2f), container wiring (V3-2g), ADR edits (V3-2h).
+- Owned files: `internal/pki`, `internal/storage/` (both repositories, migration `000014`, conformance), `internal/api`, `internal/worker`, `internal/config`, `cmd/coordinator`, `cmd/worker`, `cmd/mc`, `tests/integration/enroll_e2e_pg_test.go`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2c.md`.
+
+### V3-2c-audit — Audit V3-2c node enrollment, mTLS identity, approval, revocation, SEC-070, renewal, and migration 000014
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2c-audit`, based on `origin/agent/claude/V3-2c` (`5a5f6bd`). Status: in progress.
+- Goal: verify enrollment tokens (single-use PG race, SHA-256 at rest, 24h cap, expiry, never logged), CSR checks and coordinator-only subject/SANs, pending/approval/rejection gate (OD-39 D), SEC-070 cross-node bindings and immediate revocation, 2/3-lifetime renewal and crash-between-writes failure mode, `on` on any address / `off` loopback / memory refusal / bootstrap name validation, worker TLS transport isolation, migration `000014`, E2E test with real binaries, and re-run 5 mutation proofs.
+- Owned files: `reports/gemini/V3-2c-audit.md`, `docs/agents/TASKS.md` (END only, plus the merge).
 
 ## Done
 

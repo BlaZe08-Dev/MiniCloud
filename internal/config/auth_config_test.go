@@ -25,6 +25,10 @@ func setAuth(t *testing.T, mode string, files bool) {
 			t.Setenv(k, "/x/"+k)
 		}
 	}
+	if mode == "on" {
+		t.Setenv("MINICLOUD_STORAGE_DRIVER", "postgres")
+		t.Setenv("MINICLOUD_DATABASE_URL", "postgres://u@127.0.0.1/db")
+	}
 }
 
 func TestConfig_AuthMode_Values(t *testing.T) {
@@ -59,8 +63,9 @@ func TestConfig_AuthMode_Values(t *testing.T) {
 }
 
 // TestConfig_AuthMode_Address: OD-40 A. off refuses every address that is not a literal loopback IP
-// (host names are not resolved, so localhost is refused too, as ADR-0022 Section 4.4 decides);
-// on refuses them as well until credentials exist (V3-2a interim rule). Loopback starts in both.
+// (host names are not resolved, so localhost is refused too, as ADR-0022 Section 4.4 decides). on
+// accepts every address since V3-2c (every route checks a credential; the V3-2a interim loopback rule
+// is gone). Loopback starts in both.
 func TestConfig_AuthMode_Address(t *testing.T) {
 	for _, mode := range []string{"off", "on"} {
 		for _, tc := range []struct {
@@ -81,15 +86,41 @@ func TestConfig_AuthMode_Address(t *testing.T) {
 		} {
 			setAuth(t, mode, true)
 			t.Setenv("MINICLOUD_HTTP_ADDR", tc.addr)
-			_, err := config.LoadCoordinatorConfig()
-			if tc.ok != (err == nil) {
-				t.Errorf("mode %s addr %q: err = %v, want ok=%v", mode, tc.addr, err, tc.ok)
+			cfg, err := config.LoadCoordinatorConfig()
+			want := tc.ok || mode == "on"
+			if want != (err == nil) {
+				t.Errorf("mode %s addr %q: err = %v, want ok=%v", mode, tc.addr, err, want)
 				continue
 			}
 			if err != nil && !strings.Contains(err.Error(), "MINICLOUD_HTTP_ADDR") {
 				t.Errorf("mode %s addr %q: message does not name MINICLOUD_HTTP_ADDR: %v", mode, tc.addr, err)
 			}
+			if err == nil && cfg.NodeLocalOnly != tc.ok {
+				t.Errorf("mode %s addr %q: NodeLocalOnly %v", mode, tc.addr, cfg.NodeLocalOnly)
+			}
 		}
+	}
+}
+
+// TestConfig_AuthMode_OnNeedsPostgres (F-V3-2b-audit-1): on with the memory driver (explicit or the
+// default) is refused with a message naming MINICLOUD_STORAGE_DRIVER; postgres starts (control); off
+// with memory starts.
+func TestConfig_AuthMode_OnNeedsPostgres(t *testing.T) {
+	setAuth(t, "on", true)
+	if _, err := config.LoadCoordinatorConfig(); err != nil {
+		t.Fatalf("control: %v", err)
+	}
+	for _, driver := range []string{"memory", ""} {
+		setAuth(t, "on", true)
+		t.Setenv("MINICLOUD_STORAGE_DRIVER", driver)
+		if _, err := config.LoadCoordinatorConfig(); err == nil || !strings.Contains(err.Error(), "MINICLOUD_STORAGE_DRIVER=postgres") {
+			t.Errorf("driver %q: err = %v, want the postgres refusal", driver, err)
+		}
+	}
+	setAuth(t, "off", false)
+	t.Setenv("MINICLOUD_STORAGE_DRIVER", "memory")
+	if _, err := config.LoadCoordinatorConfig(); err != nil {
+		t.Fatalf("off with memory: %v", err)
 	}
 }
 

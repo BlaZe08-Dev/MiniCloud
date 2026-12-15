@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/BlaZe08-Dev/MiniCloud/internal/api"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -68,6 +69,9 @@ func runAdmin(args []string, stdout, stderr io.Writer) int {
 // bootstrapAdmin creates the admin client and token in store and writes only the raw token line to
 // stdout; the token is not kept anywhere else.
 func bootstrapAdmin(ctx context.Context, store storage.AuthRepository, name string, expiry time.Duration, stdout io.Writer) error {
+	if !api.ValidIdentifier(name) { // F-V3-2b-audit-2: the name must be one mc admin token create can name
+		return errors.New("--name must be 1 to 128 characters of A-Z, a-z, 0-9, _ and -")
+	}
 	if err := storage.CheckTokenExpiry(expiry); err != nil {
 		return err
 	}

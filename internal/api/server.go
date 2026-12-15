@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 )
 
@@ -37,6 +38,8 @@ type Server struct {
 	auth storage.AuthRepository
 	// access maps every registered route pattern to the scopes that may call it (routeAccess).
 	access map[string]routeAccess
+	// issuer signs node certificates (WithNodeIssuer); with auth on, the enroll routes need it.
+	issuer *pki.Issuer
 }
 
 // Option configures NewServer.
@@ -48,10 +51,18 @@ func WithLocalOnly(localOnly bool) Option {
 	return func(s *Server) { s.localOnly = localOnly }
 }
 
-// WithAuth turns on API client authentication (ADR-0025 slice V3-2b) with store as the token and
-// client store. The caller passes it only with MINICLOUD_AUTH_MODE=on.
+// WithAuth turns on authentication (ADR-0025 slices V3-2b, V3-2c) with store as the token, client
+// and node credential store: bearer tokens for client routes, node certificates for worker and node
+// routes, and the node routes served whatever the address (AM-3). The caller passes it only with
+// MINICLOUD_AUTH_MODE=on.
 func WithAuth(store storage.AuthRepository) Option {
 	return func(s *Server) { s.auth = store }
+}
+
+// WithNodeIssuer gives the server the MiniCloud CA that signs node certificates; with WithAuth it
+// registers POST /v1/enroll and POST /v1/enroll/renew.
+func WithNodeIssuer(iss *pki.Issuer) Option {
+	return func(s *Server) { s.issuer = iss }
 }
 
 // NewServer configures an HTTP server with route pattern matching, limits, and timeouts.
@@ -66,8 +77,12 @@ func NewServer(addr string, coord *coordinator.Service, opts ...Option) *Server 
 	for _, opt := range opts {
 		opt(s)
 	}
+	if s.auth != nil {
+		s.localOnly = true // with auth on the node routes are served regardless of address (ADR-0025 AM-3)
+	}
 	h.localOnly = s.localOnly
 	h.auth = s.auth
+	h.issuer = s.issuer
 	s.registerRoutes()
 
 	// Apply global middleware: Panic Recovery and Request Size Limit (1 MiB). With auth, the token
@@ -92,17 +107,21 @@ func NewServer(addr string, coord *coordinator.Service, opts ...Option) *Server 
 	return s
 }
 
-// routeAccess lists the scopes that may call a route under MINICLOUD_AUTH_MODE=on (ADR-0025 Section
-// 7.1); any one of them is enough. open routes need no credential: health, and until V3-2c the worker
-// and node write routes, which have no credential system yet (the loopback rule still applies).
+// routeAccess says who may call a route under MINICLOUD_AUTH_MODE=on (ADR-0025 Sections 3.1 and
+// 7): open routes need no credential in the middleware (health; POST /v1/enroll, whose enrollment
+// token is checked by its handler); node routes need an approved node certificate (pendingOK: a
+// pending one too); otherwise a client token with any one of anyOf.
 type routeAccess struct {
-	open  bool
-	anyOf []string
+	open      bool
+	node      bool
+	pendingOK bool
+	anyOf     []string
 }
 
 var (
 	openRoute   = routeAccess{open: true}
-	nodeRoute   = routeAccess{open: true} // V3-2c: node certificate
+	nodeRoute   = routeAccess{node: true}
+	statusRoute = routeAccess{node: true, pendingOK: true}
 	submitRoute = routeAccess{anyOf: []string{storage.ScopeJobsSubmit}}
 	readRoute   = routeAccess{anyOf: []string{storage.ScopeJobsRead, storage.ScopeJobsReadAll}}
 	cancelRoute = routeAccess{anyOf: []string{storage.ScopeJobsCancel, storage.ScopeJobsCancelAll}}
@@ -139,8 +158,8 @@ func (s *Server) registerRoutes() {
 	s.handle("POST /v1/jobs/{id}/attempts/{attempt_id}/renew", nodeRoute, s.handler.HandleRenewLease)
 	s.handle("POST /v1/jobs/{id}/attempts/{attempt_id}/decline", nodeRoute, s.handler.HandleDecline)
 
-	// Node routes (ADR-0022 Section 4.4): registered only when local-only; otherwise the router's
-	// normal 404 for an unknown route applies.
+	// Node routes (ADR-0022 Section 4.4): registered only when local-only (always with auth on, AM-3);
+	// otherwise the router's normal 404 for an unknown route applies.
 	if s.localOnly {
 		s.handle("POST /v1/nodes/register", nodeRoute, s.handler.HandleRegisterNode)
 		s.handle("POST /v1/nodes/{node_id}/telemetry", nodeRoute, s.handler.HandleNodeTelemetry)
@@ -156,6 +175,16 @@ func (s *Server) registerRoutes() {
 		s.handle("POST /v1/admin/tokens", adminRoute, s.handler.HandleCreateToken)
 		s.handle("GET /v1/admin/tokens", adminRoute, s.handler.HandleListTokens)
 		s.handle("POST /v1/admin/tokens/{id}/revoke", adminRoute, s.handler.HandleRevokeToken)
+		s.handle("POST /v1/admin/enroll-tokens", adminRoute, s.handler.HandleCreateEnrollToken)
+		s.handle("POST /v1/admin/enroll-tokens/{id}/revoke", adminRoute, s.handler.HandleRevokeEnrollToken)
+		s.handle("GET /v1/admin/nodes/credentials", adminRoute, s.handler.HandleListNodeCredentials)
+		s.handle("POST /v1/admin/nodes/{node_id}/approve", adminRoute, s.handler.HandleApproveNode)
+		s.handle("POST /v1/admin/nodes/{node_id}/revoke", adminRoute, s.handler.HandleRevokeNode)
+		s.handle("GET /v1/enroll/status", statusRoute, s.handler.HandleEnrollStatus)
+		if s.issuer != nil {
+			s.handle("POST /v1/enroll", openRoute, s.handler.HandleEnroll)
+			s.handle("POST /v1/enroll/renew", nodeRoute, s.handler.HandleEnrollRenew)
+		}
 	}
 }
 

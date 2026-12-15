@@ -1,0 +1,429 @@
+package worker
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/platform"
+)
+
+// Node identity on the worker side (ADR-0025 Sections 4.4, 6.1 and 6.2, slice V3-2c).
+
+// PendingStatusMaxBackoff caps the wait between GET /v1/enroll/status calls while the node is
+// pending approval (Section 6.2 step 9) [Proposed; placeholder].
+const PendingStatusMaxBackoff = 30 * time.Second
+
+// pendingStatusBase is the first wait of that loop; a test seam.
+var pendingStatusBase = 2 * time.Second
+
+// ErrNodeRejected stops the worker: the coordinator answered 401 to its certificate.
+var ErrNodeRejected = errors.New("the coordinator refused this node's certificate (rejected, revoked or expired); " +
+	"enroll the node again: worker enroll --token-file <file>")
+
+// NodeCredFiles returns the node certificate and key paths: MINICLOUD_NODE_CERT_FILE and
+// MINICLOUD_NODE_KEY_FILE, else node.crt and node.key in the node state directory.
+func NodeCredFiles(cfg *config.WorkerConfig) (certFile, keyFile string, err error) {
+	certFile, keyFile = cfg.NodeCertFile, cfg.NodeKeyFile
+	if certFile != "" && keyFile != "" {
+		return certFile, keyFile, nil
+	}
+	dir, err := nodeStateDir(cfg)
+	if err != nil {
+		return "", "", err
+	}
+	if certFile == "" {
+		certFile = filepath.Join(dir, "node.crt")
+	}
+	if keyFile == "" {
+		keyFile = filepath.Join(dir, "node.key")
+	}
+	return certFile, keyFile, nil
+}
+
+func nodeStateDir(cfg *config.WorkerConfig) (string, error) {
+	if cfg.NodeStateDir != "" {
+		return cfg.NodeStateDir, nil
+	}
+	d, err := platform.DefaultStateDir()
+	if err != nil {
+		return "", fmt.Errorf("no node state directory can be resolved (set MINICLOUD_NODE_STATE_DIR): %w", err)
+	}
+	return d, nil
+}
+
+// setupTLS builds the agent's transport (ADR-0025 Section 4.4): with an https coordinator URL, TLS 1.3
+// against MINICLOUD_CA_FILE only, redirects refused, and the node certificate as the client
+// certificate; with an http URL and no CA file nothing changes. It replaces the V3-2a process-wide
+// http.DefaultTransport swap. The node's identity is the certificate's; with node reporting on, the
+// stored node ID must be the same node.
+func (a *Agent) setupTLS() error {
+	rt, err := pki.ClientTransport(a.cfg.CoordinatorURL, a.cfg.CAFile)
+	if err != nil || rt == nil {
+		return err
+	}
+	certFile, keyFile, err := NodeCredFiles(a.cfg)
+	if err != nil {
+		return err
+	}
+	cert, err := loadNodePair(certFile, keyFile)
+	if err != nil {
+		return fmt.Errorf("node certificate: %w (enroll this node first: worker enroll --token-file <file>)", err)
+	}
+	id, ok := pki.NodeIDFromCert(cert.Leaf)
+	if !ok {
+		return fmt.Errorf("node certificate %s names no node", certFile)
+	}
+	if a.cfg.NodeReportingEnabled {
+		dir, err := nodeStateDir(a.cfg)
+		if err != nil {
+			return err
+		}
+		if stored, err := platform.LoadOrCreateNodeID(dir); err != nil || stored != id {
+			return fmt.Errorf("the node ID in %s is not the node of certificate %s (err %v)", dir, certFile, err)
+		}
+	}
+	a.nodeCert.Store(cert)
+	if rt, err = pki.NodeClientTransportFunc(a.cfg.CoordinatorURL, a.cfg.CAFile, a.nodeCert.Load); err != nil {
+		return err
+	}
+	a.httpClient.Transport = rejectWatch{rt, a}
+	return nil
+}
+
+// rejectWatch ends the agent's run on the first 401: with mTLS a 401 means the coordinator no longer
+// accepts this node's certificate, so retrying cannot succeed (orchestrator decision, V3-2c fix round 1).
+type rejectWatch struct {
+	base http.RoundTripper
+	a    *Agent
+}
+
+func (w rejectWatch) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := w.base.RoundTrip(r)
+	if err == nil && resp.StatusCode == http.StatusUnauthorized && w.a.stopRun != nil {
+		w.a.rejected.Store(true)
+		w.a.stopRun()
+	}
+	return resp, err
+}
+
+// enrollStatus calls GET /v1/enroll/status and returns the HTTP status and the state.
+func (a *Agent) enrollStatus(ctx context.Context) (int, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.CoordinatorURL+"/v1/enroll/status", nil)
+	if err != nil {
+		return 0, "", err
+	}
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		State string `json:"state"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out)
+	return resp.StatusCode, out.State, nil
+}
+
+// waitApproved is Section 6.2 step 9: with mTLS, ask GET /v1/enroll/status before anything else. While
+// pending, log the certificate fingerprint once (the owner compares it with mc admin node approve) and
+// ask again with backoff, never registering or polling. approved: return nil. 401: ErrNodeRejected.
+// Any other answer or a transport error: retry. ctx ending returns ctx.Err().
+func (a *Agent) waitApproved(ctx context.Context) error {
+	cert := a.nodeCert.Load()
+	if cert == nil {
+		return nil
+	}
+	fp := "sha256:" + hex.EncodeToString(pki.CertFingerprint(cert.Leaf))
+	logged := false
+	for failures := 1; ; failures++ {
+		status, state, err := a.enrollStatus(ctx)
+		switch {
+		case err == nil && status == http.StatusOK && state == "approved":
+			return nil
+		case err == nil && status == http.StatusUnauthorized:
+			return ErrNodeRejected
+		case err == nil && status == http.StatusOK && state == "pending":
+			if !logged {
+				slog.Warn("node pending approval; certificate fingerprint " + fp)
+				logged = true
+			}
+		default:
+			slog.Warn("enrollment status check failed; retrying", "status", status, "err", err)
+		}
+		a.pollSleep(ctx, ComputeBackoffWithJitter(failures, pendingStatusBase, PendingStatusMaxBackoff))
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+}
+
+// renewAt is when two thirds of the certificate's lifetime has passed (ADR-0025 Section 4.5).
+func renewAt(leaf *x509.Certificate) time.Time {
+	return leaf.NotBefore.Add(leaf.NotAfter.Sub(leaf.NotBefore) * 2 / 3)
+}
+
+// renewRetryMax caps the wait between failed renewal attempts.
+const renewRetryMax = time.Hour
+
+// certRenewLoop renews the node certificate when two thirds of its lifetime has passed (Section 4.5): a
+// new key, POST /v1/enroll/renew with the current approved certificate, then the new key (0600) and
+// certificate are written and used for new connections. A failure is retried with backoff (1 s to
+// 1 h); the old certificate stays valid until it expires or is revoked.
+func (a *Agent) certRenewLoop(ctx context.Context) {
+	failures := 0
+	for {
+		d := time.Until(renewAt(a.nodeCert.Load().Leaf))
+		if failures > 0 {
+			d = ComputeBackoffWithJitter(failures, time.Second, renewRetryMax)
+		}
+		t := a.clock.NewTimer(max(d, 0))
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C():
+		}
+		if err := a.renewNodeCert(ctx); err != nil {
+			failures++
+			slog.Warn("node certificate renewal failed; retrying", "err", err)
+			continue
+		}
+		failures = 0
+	}
+}
+
+func (a *Agent) renewNodeCert(ctx context.Context) error {
+	old := a.nodeCert.Load()
+	nodeID, _ := pki.NodeIDFromCert(old.Leaf)
+	certFile, keyFile, err := NodeCredFiles(a.cfg)
+	if err != nil {
+		return err
+	}
+	keyPEM, csrPEM, err := pki.NewNodeKey(nodeID)
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]string{"csr": string(csrPEM)})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.CoordinatorURL+"/v1/enroll/renew", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("renewal refused: HTTP %d %s", resp.StatusCode, safeCode(errorCode(raw)))
+	}
+	var out struct {
+		Certificate string `json:"certificate"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return fmt.Errorf("renewal answer does not parse: %w", err)
+	}
+	pair, err := tls.X509KeyPair([]byte(out.Certificate), keyPEM)
+	if err != nil || pair.Leaf == nil {
+		return errors.New("the renewed certificate is not for the new key")
+	}
+	if id, ok := pki.NodeIDFromCert(pair.Leaf); !ok || id != nodeID {
+		return errors.New("the renewed certificate names another node")
+	}
+	if err := writeNodePair(certFile, keyFile, []byte(out.Certificate), keyPEM); err != nil {
+		return err
+	}
+	a.nodeCert.Store(&pair)
+	slog.Info("node certificate renewed", "not_after", pair.Leaf.NotAfter, "fingerprint", "sha256:"+hex.EncodeToString(pki.CertFingerprint(pair.Leaf)))
+	return nil
+}
+
+// renewStep is a test seam called after each step of writeNodePair; an error stops it there, as a
+// crash would.
+var renewStep = func(step string) error { return nil }
+
+// pendingSuffix names the files of a pair that is written but not yet installed.
+const pendingSuffix = ".new"
+
+// writeNodePair replaces the node key and certificate without ever leaving only a mismatched pair
+// (F-V3-2c-audit-1): the new pair is written to <file>.new, checked to be a matching pair, then
+// installed by renaming the key and then the certificate. At every point some complete matching pair
+// exists on disk, and loadNodePair finds it.
+func writeNodePair(certFile, keyFile string, certPEM, keyPEM []byte) error {
+	certNew, keyNew := certFile+pendingSuffix, keyFile+pendingSuffix
+	if err := pki.WriteFile(keyNew, keyPEM, 0o600, true); err != nil {
+		return fmt.Errorf("writing the new node key: %w", err)
+	}
+	if err := renewStep("key-written"); err != nil {
+		return err
+	}
+	if err := pki.WriteFile(certNew, certPEM, 0o644, true); err != nil {
+		return fmt.Errorf("writing the new node certificate: %w", err)
+	}
+	if err := renewStep("cert-written"); err != nil {
+		return err
+	}
+	if _, err := pki.LoadNodeCert(certNew, keyNew); err != nil {
+		return fmt.Errorf("the new node key and certificate do not load as a pair: %w", err)
+	}
+	return installPair(certFile, keyFile, certNew, keyNew)
+}
+
+// installPair moves a matching pair to certFile and keyFile, key first, and removes leftover pending
+// files. A crash between the two renames leaves the new key installed and the new certificate still
+// pending, which loadNodePair pairs again.
+func installPair(certFile, keyFile, certSrc, keySrc string) error {
+	if keySrc != keyFile {
+		if err := os.Rename(keySrc, keyFile); err != nil {
+			return fmt.Errorf("installing the node key: %w", err)
+		}
+	}
+	if err := renewStep("key-installed"); err != nil {
+		return err
+	}
+	if certSrc != certFile {
+		if err := os.Rename(certSrc, certFile); err != nil {
+			return fmt.Errorf("installing the node certificate: %w", err)
+		}
+	}
+	if err := renewStep("cert-installed"); err != nil {
+		return err
+	}
+	for _, p := range []string{certFile + pendingSuffix, keyFile + pendingSuffix} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// loadNodePair loads the node certificate and key, recovering from a renewal that stopped part way:
+// of the complete matching pairs on disk it takes the newest (both pending files, then a pending file
+// with an installed one, then the installed pair), installs it, and removes stale pending files.
+func loadNodePair(certFile, keyFile string) (*tls.Certificate, error) {
+	certNew, keyNew := certFile+pendingSuffix, keyFile+pendingSuffix
+	_, errC := os.Lstat(certNew)
+	_, errK := os.Lstat(keyNew)
+	if errors.Is(errC, fs.ErrNotExist) && errors.Is(errK, fs.ErrNotExist) {
+		return pki.LoadNodeCert(certFile, keyFile) // the normal case
+	}
+	for _, c := range [][2]string{{certNew, keyNew}, {certFile, keyNew}, {certNew, keyFile}} {
+		if _, err := pki.LoadNodeCert(c[0], c[1]); err == nil {
+			slog.Warn("node key and certificate: finishing a renewal that stopped part way")
+			if err := installPair(certFile, keyFile, c[0], c[1]); err != nil {
+				return nil, err
+			}
+			return pki.LoadNodeCert(certFile, keyFile)
+		}
+	}
+	cert, err := pki.LoadNodeCert(certFile, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	slog.Warn("node key and certificate: discarding an unfinished renewal")
+	if err := installPair(certFile, keyFile, certFile, keyFile); err != nil {
+		return nil, err
+	}
+	return cert, nil
+}
+
+// Enroll is `worker enroll` (Section 6.2 steps 3 to 5): it makes the node's key locally, sends only a
+// CSR with the node ID and the enrollment token over server-authenticated TLS (an https URL and
+// MINICLOUD_CA_FILE are required), and on success writes the key (0600) and the certificate (0644).
+// Nothing is written when enrollment fails. Without force an existing key or certificate is never
+// replaced. It returns the node ID and the certificate fingerprint; the token is never logged or
+// returned in an error.
+func Enroll(ctx context.Context, cfg *config.WorkerConfig, token, displayName string, force bool) (nodeID, fingerprint string, err error) {
+	rt, err := pki.NodeClientTransport(cfg.CoordinatorURL, cfg.CAFile, nil)
+	if err != nil {
+		return "", "", err
+	}
+	if rt == nil {
+		return "", "", errors.New("enrollment needs an https coordinator URL and MINICLOUD_CA_FILE")
+	}
+	dir, err := nodeStateDir(cfg)
+	if err != nil {
+		return "", "", err
+	}
+	if nodeID, err = platform.LoadOrCreateNodeID(dir); err != nil {
+		return "", "", fmt.Errorf("node identity: %w", err)
+	}
+	certFile, keyFile, err := NodeCredFiles(cfg)
+	if err != nil {
+		return "", "", err
+	}
+	if !force {
+		if err := refuseExisting(certFile, keyFile); err != nil {
+			return "", "", err
+		}
+	}
+	keyPEM, csrPEM, err := pki.NewNodeKey(nodeID)
+	if err != nil {
+		return "", "", err
+	}
+	body, _ := json.Marshal(map[string]string{"token": token, "node_id": nodeID, "display_name": displayName, "csr": string(csrPEM)})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.CoordinatorURL+"/v1/enroll", bytes.NewReader(body))
+	if err != nil {
+		return "", "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Transport: rt, Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	switch resp.StatusCode {
+	case http.StatusCreated:
+	case http.StatusUnauthorized:
+		return "", "", errors.New("enrollment token refused (unknown, used, revoked, expired or bound to another node)")
+	default:
+		return "", "", fmt.Errorf("enrollment refused: HTTP %d %s", resp.StatusCode, safeCode(errorCode(raw)))
+	}
+	var out struct {
+		Certificate string `json:"certificate"`
+		Fingerprint string `json:"fingerprint_sha256"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", "", fmt.Errorf("enrollment answer does not parse: %w", err)
+	}
+	pair, err := tls.X509KeyPair([]byte(out.Certificate), keyPEM)
+	if err != nil {
+		return "", "", errors.New("the coordinator's certificate is not for this node's key")
+	}
+	if pair.Leaf == nil {
+		return "", "", errors.New("the coordinator's certificate does not parse")
+	}
+	if id, ok := pki.NodeIDFromCert(pair.Leaf); !ok || id != nodeID {
+		return "", "", errors.New("the coordinator's certificate names another node")
+	}
+	if err := writeNodePair(certFile, keyFile, []byte(out.Certificate), keyPEM); err != nil {
+		return "", "", err
+	}
+	return nodeID, pki.Fingerprint([]byte(out.Certificate)), nil
+}
+
+func refuseExisting(paths ...string) error {
+	for _, p := range paths {
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%s exists or cannot be checked; enrolling again replaces the node key (use --force with a token bound to this node)", p)
+		}
+	}
+	return nil
+}

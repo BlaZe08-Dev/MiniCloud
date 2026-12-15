@@ -77,11 +77,16 @@ type APIToken struct {
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 }
 
-// Principal is an authenticated API client: the token used and its client's scopes.
+// Principal is an authenticated caller: an API client (TokenID, ClientID, Scopes) or, with
+// NodeID set, a node presenting its certificate (Serial, NodeState; no scopes, so Has is false).
 type Principal struct {
 	TokenID  string
 	ClientID string
 	Scopes   []string
+
+	NodeID    string
+	Serial    string
+	NodeState string // NodeStatePending or NodeStateApproved
 }
 
 // Has reports whether p holds scope; admin holds every scope.
@@ -92,6 +97,7 @@ func (p *Principal) Has(scope string) bool {
 // AuthRepository stores API clients and tokens (ADR-0025 Sections 5.2 and 10, migration 000013).
 // Time is the repository clock: database time in PostgreSQL, the injected Clock in memory.
 type AuthRepository interface {
+	NodeAuthRepository
 	// CreateClient inserts c (ID, Name, Scopes set by the caller) and fills CreatedAt. A taken name
 	// returns ErrClientExists.
 	CreateClient(ctx context.Context, c *APIClient) error

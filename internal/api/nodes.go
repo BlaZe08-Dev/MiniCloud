@@ -34,6 +34,9 @@ func (h *Handler) HandleRegisterNode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid node_id")
 		return
 	}
+	if !callerIsNode(w, r, reg.NodeID) { // SEC-070
+		return
+	}
 	res, err := h.coord.RegisterNode(r.Context(), reg)
 	if err != nil {
 		writeNodeError(w, err)
@@ -52,6 +55,9 @@ func (h *Handler) HandleNodeTelemetry(w http.ResponseWriter, r *http.Request) {
 	nodeID := r.PathValue("node_id")
 	if err := domain.ValidateNodeID(nodeID); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid node id")
+		return
+	}
+	if !callerIsNode(w, r, nodeID) { // SEC-070
 		return
 	}
 	var report domain.NodeTelemetryReport
