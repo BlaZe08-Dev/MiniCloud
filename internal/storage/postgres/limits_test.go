@@ -192,6 +192,36 @@ func TestPostgres_OpenJobLimitRace_DifferentClientsDoNotBlock(t *testing.T) {
 	}
 }
 
+func TestPostgres_OpenJobLimit_GlobalSequential(t *testing.T) {
+	pool, _ := setupTestPool(t)
+	repo := postgres.NewRepository(pool)
+	ctx := context.Background()
+
+	const globalCap = 5
+	const total = 10
+	svc := coordinator.NewPostgresService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
+	if err := svc.SetOpenJobLimits(10000, globalCap); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < total; i++ {
+		id := fmt.Sprintf("cl_seq_%d", i)
+		if err := repo.CreateClient(ctx, &storage.APIClient{ID: id, Name: id, Scopes: []string{storage.ScopeJobsSubmit}}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := svc.SubmitJobAs(ctx, &id, "echo", []byte(`{"message":"x"}`), 10, 1, nil)
+		if i < globalCap && err != nil {
+			t.Fatalf("sequential submit %d: err=%v, want nil", i, err)
+		}
+		if i >= globalCap && !errors.Is(err, coordinator.ErrQueueFull) {
+			t.Fatalf("sequential submit %d: err=%v, want ErrQueueFull", i, err)
+		}
+	}
+	if n, err := repo.CountOpenJobs(ctx, nil); err != nil || n != globalCap {
+		t.Fatalf("CountOpenJobs(nil) = %d (err=%v), want %d", n, err, globalCap)
+	}
+}
+
 func TestPostgres_OpenJobLimit_GlobalBounded(t *testing.T) {
 	pool, _ := setupTestPool(t)
 	repo := postgres.NewRepository(pool)
@@ -199,6 +229,7 @@ func TestPostgres_OpenJobLimit_GlobalBounded(t *testing.T) {
 
 	const globalCap = 5
 	const submitters = 20
+	const perSubmitter = 2 // 40 total submits > globalCap + submitters (25)
 	for i := 0; i < submitters; i++ {
 		id := fmt.Sprintf("cl_g_%d", i)
 		if err := repo.CreateClient(ctx, &storage.APIClient{ID: id, Name: id, Scopes: []string{storage.ScopeJobsSubmit}}); err != nil {
@@ -219,14 +250,16 @@ func TestPostgres_OpenJobLimit_GlobalBounded(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, err := svc.SubmitJobAs(ctx, &owner, "echo", []byte(`{"message":"x"}`), 10, 1, nil)
-			switch {
-			case err == nil:
-				accepted.Add(1)
-			case errors.Is(err, coordinator.ErrQueueFull):
-				limited.Add(1)
-			default:
-				t.Errorf("unexpected error: %v", err)
+			for j := 0; j < perSubmitter; j++ {
+				_, err := svc.SubmitJobAs(ctx, &owner, "echo", []byte(`{"message":"x"}`), 10, 1, nil)
+				switch {
+				case err == nil:
+					accepted.Add(1)
+				case errors.Is(err, coordinator.ErrQueueFull):
+					limited.Add(1)
+				default:
+					t.Errorf("unexpected error: %v", err)
+				}
 			}
 		}()
 	}
@@ -234,8 +267,10 @@ func TestPostgres_OpenJobLimit_GlobalBounded(t *testing.T) {
 	wg.Wait()
 
 	got := int(accepted.Load())
-	if got < globalCap || got > globalCap+submitters {
-		t.Fatalf("accepted = %d, want in [%d, %d] (limited=%d)", got, globalCap, globalCap+submitters, limited.Load())
+	overshoot := got - globalCap
+	if got < globalCap || overshoot > submitters {
+		t.Fatalf("accepted = %d (overshoot=%d), want in [%d, %d] (limited=%d)",
+			got, overshoot, globalCap, globalCap+submitters, limited.Load())
 	}
 	if n, err := repo.CountOpenJobs(ctx, nil); err != nil || n != got {
 		t.Fatalf("CountOpenJobs(nil) = %d (err=%v), want %d", n, err, got)

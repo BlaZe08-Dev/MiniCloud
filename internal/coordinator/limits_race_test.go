@@ -3,6 +3,7 @@ package coordinator_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -71,4 +72,79 @@ func TestCoordinator_OpenJobLimitRace_InMemory(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCoordinator_OpenJobLimit_GlobalSequentialAndBounded(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("sequential_10_clients_cap_5", func(t *testing.T) {
+		repo := storage.NewInMemoryRepository()
+		svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
+		if err := svc.SetOpenJobLimits(10000, 5); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 10; i++ {
+			id := fmt.Sprintf("cl_seq_%d", i)
+			if err := repo.CreateClient(ctx, &storage.APIClient{ID: id, Name: id, Scopes: []string{storage.ScopeJobsSubmit}}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := svc.SubmitJobAs(ctx, &id, "echo", []byte(`{"message":"x"}`), 10, 1, nil)
+			if i < 5 && err != nil {
+				t.Fatalf("submit %d: err=%v, want nil", i, err)
+			}
+			if i >= 5 && !errors.Is(err, coordinator.ErrQueueFull) {
+				t.Fatalf("submit %d: err=%v, want ErrQueueFull", i, err)
+			}
+		}
+	})
+
+	t.Run("concurrent_bounded_overshoot", func(t *testing.T) {
+		const globalCap = 5
+		const submitters = 20
+		const perSubmitter = 2 // 40 total > globalCap + submitters (25)
+
+		repo := storage.NewInMemoryRepository()
+		for i := 0; i < submitters; i++ {
+			id := fmt.Sprintf("cl_gb_%d", i)
+			if err := repo.CreateClient(ctx, &storage.APIClient{ID: id, Name: id, Scopes: []string{storage.ScopeJobsSubmit}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
+		if err := svc.SetOpenJobLimits(10000, globalCap); err != nil {
+			t.Fatal(err)
+		}
+
+		var accepted, limited atomic.Int32
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := 0; i < submitters; i++ {
+			owner := fmt.Sprintf("cl_gb_%d", i)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				for j := 0; j < perSubmitter; j++ {
+					_, err := svc.SubmitJobAs(ctx, &owner, "echo", []byte(`{"message":"x"}`), 10, 1, nil)
+					switch {
+					case err == nil:
+						accepted.Add(1)
+					case errors.Is(err, coordinator.ErrQueueFull):
+						limited.Add(1)
+					default:
+						t.Errorf("unexpected error: %v", err)
+					}
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		got := int(accepted.Load())
+		overshoot := got - globalCap
+		if got < globalCap || overshoot > submitters {
+			t.Fatalf("accepted = %d (overshoot=%d), want in [%d, %d] (limited=%d)",
+				got, overshoot, globalCap, globalCap+submitters, limited.Load())
+		}
+	})
 }

@@ -456,3 +456,42 @@ func TestLimits_Unauthenticated_ConnectionClose_NoLockout(t *testing.T) {
 		t.Fatalf("c3 GET /healthz: status=%d Close=%v, want 200 true", resp.StatusCode, resp.Close)
 	}
 }
+
+func TestLimits_OpenJobLimit_GlobalSequential_10Clients(t *testing.T) {
+	repo := storage.NewInMemoryRepository()
+	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
+	if err := svc.SetOpenJobLimits(10000, 5); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.NewServer("127.0.0.1:0", svc, api.WithAuth(repo)).Handler())
+	defer srv.Close()
+	env := &authEnv{t: t, repo: repo, clock: &authClock{t: time.Now().UTC()}, srv: srv}
+
+	for i := 0; i < 10; i++ {
+		cid := "cl_seq_" + strconv.Itoa(i)
+		tok := env.client(cid, storage.ScopeJobsSubmit)
+		req, err := http.NewRequest("POST", srv.URL+"/v1/jobs", bytes.NewBufferString(`{"task_type":"echo","payload":{"message":"x"}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+
+		if i < 5 {
+			if resp.StatusCode != http.StatusCreated {
+				t.Fatalf("submit %d: status=%d body=%s, want 201", i, resp.StatusCode, string(b))
+			}
+		} else {
+			if resp.StatusCode != http.StatusServiceUnavailable || codeOf(t, string(b)) != "QUEUE_FULL" || resp.Header.Get("Retry-After") != "1" {
+				t.Fatalf("submit %d: status=%d code=%s Retry-After=%q, want 503 QUEUE_FULL Retry-After=1",
+					i, resp.StatusCode, codeOf(t, string(b)), resp.Header.Get("Retry-After"))
+			}
+		}
+	}
+}
