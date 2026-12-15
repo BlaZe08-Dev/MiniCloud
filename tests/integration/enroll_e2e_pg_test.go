@@ -34,7 +34,8 @@ func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(
 // enroll-token create; worker enroll prints the fingerprint; the started worker stays pending (logs
 // the fingerprint, registers nothing); mc admin node list shows it pending; mc admin node approve with
 // that fingerprint; the worker registers, bound to its node, and runs an echo job that mc submits and
-// reads back; mc admin node revoke; the node's next call is 401 and the worker keeps no live credential.
+// reads back; mc admin node revoke; the node's next call is 401, the running worker stops, and no
+// live credential is left.
 func TestEnrollE2E_RealBinariesPostgres(t *testing.T) {
 	schemaURL, pool, _ := setupPostgresTestSchema(t)
 	ctx := context.Background()
@@ -197,6 +198,8 @@ func TestEnrollE2E_RealBinariesPostgres(t *testing.T) {
 	if s := status(); s != http.StatusUnauthorized {
 		t.Fatalf("revoked node status %d, want 401", s)
 	}
+	// The running worker stops on its next call instead of retrying (V3-2c fix round 1).
+	waitTrue(t, "revoked worker stops", func() bool { return strings.Contains(workerLog.String(), "worker stopping") })
 	var live int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM node_credentials WHERE node_id = $1 AND revoked_at IS NULL`, nodeID).Scan(&live); err != nil || live != 0 {
 		t.Fatalf("live credentials after revoke: %d %v", live, err)

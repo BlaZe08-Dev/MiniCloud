@@ -3,6 +3,8 @@ package worker_test
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log"
@@ -434,4 +436,59 @@ func TestWorker_RenewalCrashAtEachStep(t *testing.T) {
 			t.Fatalf("step %q: loaded credential %+v %v, want approved", tc.step, c, err)
 		}
 	}
+}
+
+// TestWorker_RevokedStops (orchestrator decision, V3-2c fix round 1): an approved, registered worker
+// whose node is revoked stops on its next call (heartbeat or poll, now 401) and Run returns
+// ErrNodeRejected, whose message tells the owner to enroll again; it does not retry. Control: the
+// same worker, not revoked, is still running after the same wait and returns nil when cancelled.
+func TestWorker_RevokedStops(t *testing.T) {
+	for _, revoke := range []bool{false, true} {
+		srv, repo, caFile, iss := authCoordinator(t)
+		ctx := context.Background()
+		cfg, nc := approvedNodeOnDisk(t, srv.URL, caFile, repo, iss, 0)
+		logs := logCapture(t)
+		runCtx, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- worker.NewAgent(cfg, executor.NewRegistry()).Run(runCtx) }()
+		waitUntil(t, "registration", func() bool { _, err := repo.GetWorker(ctx, "w1"); return err == nil })
+		if revoke {
+			nodeID, _ := pki.NodeIDFromCert(mustParse(t, nc.PEM))
+			if _, err := repo.RevokeNode(ctx, nodeID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		select {
+		case err := <-done:
+			if !revoke {
+				t.Fatalf("control: the worker stopped on its own: %v", err)
+			}
+			if !errors.Is(err, worker.ErrNodeRejected) || !strings.Contains(err.Error(), "worker enroll") {
+				t.Fatalf("Run = %v, want ErrNodeRejected", err)
+			}
+			if !strings.Contains(logs(), "worker stopping") {
+				t.Fatalf("no stop message in the log:\n%s", logs())
+			}
+		case <-time.After(5 * time.Second):
+			if revoke {
+				t.Fatal("the revoked worker did not stop")
+			}
+		}
+		cancel()
+		if !revoke {
+			if err := <-done; err != nil {
+				t.Fatalf("control: Run after cancel = %v", err)
+			}
+		}
+	}
+}
+
+func mustParse(t *testing.T, certPEM []byte) *x509.Certificate {
+	t.Helper()
+	b, _ := pem.Decode(certPEM)
+	c, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }

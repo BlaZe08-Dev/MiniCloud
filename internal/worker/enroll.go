@@ -101,8 +101,24 @@ func (a *Agent) setupTLS() error {
 	if rt, err = pki.NodeClientTransportFunc(a.cfg.CoordinatorURL, a.cfg.CAFile, a.nodeCert.Load); err != nil {
 		return err
 	}
-	a.httpClient.Transport = rt
+	a.httpClient.Transport = rejectWatch{rt, a}
 	return nil
+}
+
+// rejectWatch ends the agent's run on the first 401: with mTLS a 401 means the coordinator no longer
+// accepts this node's certificate, so retrying cannot succeed (orchestrator decision, V3-2c fix round 1).
+type rejectWatch struct {
+	base http.RoundTripper
+	a    *Agent
+}
+
+func (w rejectWatch) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := w.base.RoundTrip(r)
+	if err == nil && resp.StatusCode == http.StatusUnauthorized && w.a.stopRun != nil {
+		w.a.rejected.Store(true)
+		w.a.stopRun()
+	}
+	return resp, err
 }
 
 // enrollStatus calls GET /v1/enroll/status and returns the HTTP status and the state.
