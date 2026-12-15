@@ -52,7 +52,7 @@ func (r *InMemoryRepository) DeclineAttempt(ctx context.Context, jobID, attemptI
 	if att.WorkerID != workerID {
 		return nil, &domain.WorkerMismatchError{AssignedWorker: att.WorkerID, ReportingWorker: workerID}
 	}
-	if err := domain.ValidateDecline(reason, job.Requirements, att.NodeID); err != nil {
+	if err := domain.ValidateDecline(reason, job.TaskType, job.Requirements, att.NodeID); err != nil {
 		return nil, err
 	}
 

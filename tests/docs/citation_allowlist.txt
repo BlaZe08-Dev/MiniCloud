@@ -34,3 +34,6 @@ test|TestNewUnguardedOutage|Scratch probe test named in P4-T1 review record
 test|TestNewUnguardedURLConsumer|Scratch probe test named in P4-T1 review record
 test|TestNonExistentTest|Missing test pattern named in P4-T1 review record
 test|TestPostgresWiring|Broad test pattern named in P4-T1 review record
+
+# Retired by V3-2g (ADR-0025 Section 7.4, AM-4); ADR-0025 lines 52 and 386 still name it until V3-2h edits them
+test|TestGuard_OD30C_BinariesDoNotImportContainerPackage|Replaced in V3-2g by TestGuard_OD30C_WorkerBuildsContainerTaskOnlyWithMTLSAndSetting (cmd/worker must import the container package); remove when V3-2h updates ADR-0025

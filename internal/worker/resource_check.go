@@ -37,8 +37,7 @@ type checkRecord struct {
 }
 
 // hostOverhead is a task whose runs use host memory outside requirements.memory_mb, which the final
-// check adds to the demand (container.Task, V3-1f; an interface because cmd/worker must not import
-// the container package, OD-30 C).
+// check adds to the demand (container.Task, V3-1f).
 type hostOverhead interface{ HostOverheadMB() int64 }
 
 // checkOutcome is the result of the final check and the numbers the decline log carries.

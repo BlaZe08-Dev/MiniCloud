@@ -89,6 +89,12 @@ func main() {
 	}
 
 	if cfg.WorkerID == "" {
+		if cfg.ContainerEnabled {
+			// The container task labels and reaps by a stable worker ID (ADR-0024 Sections 7.6 and 8.1
+			// item 1); the generated hostname_pid fallback changes at every start.
+			slog.Warn("container task disabled: MINICLOUD_WORKER_ID is not set (ADR-0024 Section 8.1 item 1)")
+			cfg.ContainerEnabled = false
+		}
 		hostname, _ := os.Hostname()
 		cfg.WorkerID = fmt.Sprintf("worker_%s_%d", hostname, os.Getpid())
 	}

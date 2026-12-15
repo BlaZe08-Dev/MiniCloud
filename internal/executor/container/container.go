@@ -2,8 +2,9 @@
 // resource-limit resolution for the "container" task type (ADR-0024).
 //
 // From V3-1b the task also runs a container through the docker CLI (runner.go) and has the
-// startup self-check (selfcheck.go). Nothing registers the task in a production registry and no
-// binary imports this package before V3-2 (OD-30 C); only tests configure and call it.
+// startup self-check (selfcheck.go). From V3-2g the coordinator registers it only with
+// MINICLOUD_AUTH_MODE=on and MINICLOUD_CONTAINER_JOBS_ENABLED=true, and the worker builds it only
+// with mTLS and MINICLOUD_WORKER_CONTAINER_ENABLED=true (ADR-0025 Section 7.4).
 //
 // Two intentional rules are slightly stricter than ADR-0024 Section 4.2:
 //  1. image must have at least one byte before "@sha256:" (a bare digest is rejected).
@@ -99,8 +100,10 @@ const (
 	ContainerOverheadMB = 48
 )
 
-// Config holds code-provided configuration for the container task (ADR-0024 Sections 5, 6.4, 7.1).
-// No environment variables or CLI flags are read: before V3-2 only tests set it (OD-30 C).
+// Config holds the configuration of the container task (ADR-0024 Sections 5, 6.4, 7.1). This package
+// reads no environment variable or flag: from V3-2g the coordinator sets AllowedImages from
+// MINICLOUD_CONTAINER_IMAGES and the worker sets the Docker fields from its settings (ADR-0025
+// Section 7.4, internal/config); tests set it in code.
 type Config struct {
 	// AllowedImages is the exact-match allowlist of permitted container image references.
 	// An empty allowlist fails closed and rejects every image.
@@ -175,9 +178,26 @@ func (t *Task) Name() string {
 	return TaskName
 }
 
-// HostOverheadMB is ContainerOverheadMB. The worker reads it through an interface because cmd/worker
-// must not import this package (OD-30 C).
+// HostOverheadMB is ContainerOverheadMB; the worker reads it through an interface.
 func (t *Task) HostOverheadMB() int64 { return ContainerOverheadMB }
+
+// ValidateRequirements is the joined check of ADR-0024 Section 4.2 (payload limits with
+// requirements.memory_mb) at submission: from V3-2 the coordinator calls it for container jobs, so a
+// job Docker would refuse is never stored. Errors wrap domain.ErrInvalidRequest.
+func (t *Task) ValidateRequirements(payload []byte, req *domain.Requirements) error {
+	p, err := DecodeAndValidate(payload, t.Config)
+	if err != nil {
+		return fmt.Errorf("%w: %v", domain.ErrInvalidRequest, err)
+	}
+	_, err = ResolveLimits(p, req)
+	return err
+}
+
+// ValidateImageRef checks one allowlist entry with the payload image rules of ADR-0024 Section 4.2
+// (a digest reference, at most 255 printable bytes), for the allowlist settings (V3-2g).
+func ValidateImageRef(image string) error {
+	return validateImage(image, []string{image})
+}
 
 // Validate decodes and validates a container task payload against t.Config (ADR-0024 Section 4.2).
 func (t *Task) Validate(payload []byte) error {

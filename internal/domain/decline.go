@@ -81,13 +81,18 @@ func DeclineCancelledDetails() map[string]any {
 	return map[string]any{"resolved_by": "worker_declined"}
 }
 
+// ContainerTaskType is the task_type of container jobs (ADR-0024 Section 4.1).
+const ContainerTaskType = "container"
+
 // ValidateDecline checks a decline against its job and attempt before anything is written
-// (ADR-0023 Section 7.1): a known reason, a job with memory demand, and a node for a memory decline.
-func ValidateDecline(reason DeclineReason, req *Requirements, nodeID *string) error {
+// (ADR-0023 Section 7.1): a known reason, a job with memory demand, a node for a memory decline, and
+// container_unavailable only for a container job (ADR-0025 Section 7.4, ADR-0024 AM-4).
+func ValidateDecline(reason DeclineReason, taskType string, req *Requirements, nodeID *string) error {
 	if !reason.Valid() {
 		return ErrInvalidRequest
 	}
-	if req == nil || req.MemoryMB == nil || (reason == DeclineMemory && nodeID == nil) {
+	if req == nil || req.MemoryMB == nil || (reason == DeclineMemory && nodeID == nil) ||
+		(reason == DeclineContainerUnavailable && taskType != ContainerTaskType) {
 		return ErrDeclineNotAllowed
 	}
 	return nil

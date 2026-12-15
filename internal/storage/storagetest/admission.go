@@ -67,7 +67,7 @@ func admWorker(t *testing.T, h PlacementHarness, id string, node *string, checks
 	t.Helper()
 	err := h.Repo.UpsertWorker(context.Background(), &domain.Worker{
 		ID: id, Version: "v1.0.0", TotalSlots: slots, ExecutesConcurrently: slots > 1, Status: domain.WorkerStatusHealthy,
-		SupportedTasks: []string{placeTask}, LastHeartbeatAt: h.Now(t), NodeID: node, ChecksResources: checks,
+		SupportedTasks: []string{placeTask, domain.ContainerTaskType}, LastHeartbeatAt: h.Now(t), NodeID: node, ChecksResources: checks,
 	})
 	if err != nil {
 		t.Fatalf("UpsertWorker(%s): %v", id, err)
