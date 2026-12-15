@@ -1,0 +1,90 @@
+package api
+
+import (
+	"log/slog"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
+)
+
+// Audit (ADR-0025 Section 9, slice V3-2f): the audit_events rows are written by the repository in the
+// transaction of each change; this file has the read route and the sampled authentication-failure log.
+
+// AuthFailureLogInterval is the sampling interval of the authentication-failure log (Section 9.1,
+// OD-43 A: log only, never the table): at most one line per cause per interval, with a count.
+// [Proposed; placeholder 10 s]
+const AuthFailureLogInterval = 10 * time.Second
+
+// failureLog samples authentication-failure log lines per cause. Causes are fixed strings from this
+// package and from storage errors (never request data), so the maps stay small.
+type failureLog struct {
+	mu    sync.Mutex
+	now   func() time.Time // nil: time.Now
+	last  map[string]time.Time
+	count map[string]int
+}
+
+// record counts one failure of cause. It returns true when a line is due: the first failure of the
+// cause, or the first one AuthFailureLogInterval or more after the last line; n is then the number of
+// failures of the cause since the last line, this one included.
+func (f *failureLog) record(cause string) (n int, due bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := time.Now()
+	if f.now != nil {
+		now = f.now()
+	}
+	if f.last == nil {
+		f.last, f.count = map[string]time.Time{}, map[string]int{}
+	}
+	f.count[cause]++
+	if last, ok := f.last[cause]; ok && now.Sub(last) < AuthFailureLogInterval {
+		return 0, false
+	}
+	n = f.count[cause]
+	f.last[cause], f.count[cause] = now, 0
+	return n, true
+}
+
+// unauthenticated writes the one fixed 401 of Section 5.3 and logs the cause class, sampled. The line
+// carries the cause, the route pattern and the remote address, never a credential or the raw path.
+func (h *Handler) unauthenticated(w http.ResponseWriter, r *http.Request, cause, route string) {
+	if n, due := h.authFails.record(cause); due {
+		slog.Warn("authentication failed", "cause", cause, "count", n, "route", route, "remote", r.RemoteAddr)
+	}
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "authentication required")
+}
+
+// HandleListAudit serves GET /v1/admin/audit?since=<Go duration>&limit=<1..1000>: audit events newest
+// first (admin only, Section 5.4). since 0 or absent: no age bound.
+func (h *Handler) HandleListAudit(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var since time.Duration
+	if v := q.Get("since"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 0 {
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "since must be a Go duration of 0 or more, such as 24h")
+			return
+		}
+		since = d
+	}
+	limit := storage.DefaultAuditListLimit
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > storage.MaxAuditListLimit {
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "limit must be 1.."+strconv.Itoa(storage.MaxAuditListLimit))
+			return
+		}
+		limit = n
+	}
+	evs, err := h.auth.ListAuditEvents(r.Context(), since, limit)
+	if err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": evs})
+}

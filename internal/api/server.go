@@ -180,6 +180,7 @@ func (s *Server) registerRoutes() {
 		s.handle("GET /v1/admin/nodes/credentials", adminRoute, s.handler.HandleListNodeCredentials)
 		s.handle("POST /v1/admin/nodes/{node_id}/approve", adminRoute, s.handler.HandleApproveNode)
 		s.handle("POST /v1/admin/nodes/{node_id}/revoke", adminRoute, s.handler.HandleRevokeNode)
+		s.handle("GET /v1/admin/audit", adminRoute, s.handler.HandleListAudit)
 		s.handle("GET /v1/enroll/status", statusRoute, s.handler.HandleEnrollStatus)
 		if s.issuer != nil {
 			s.handle("POST /v1/enroll", openRoute, s.handler.HandleEnroll)
