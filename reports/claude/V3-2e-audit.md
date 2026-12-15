@@ -289,3 +289,174 @@ for i := 0; i < 50; i++ {
 close(start)
 wg.Wait() // want accepted == 5
 ```
+
+## Fix round 1 re-check
+
+Re-check of `origin/agent/gemini/V3-2e` at `4cc84f5`: fix commits `1350f84`, `c7ab658` and `2ce5648`, plus the
+report `4cc84f5`. Branch `agent/claude/V3-2e-recheck` from that tip. My F1, F3 and F5 probes were re-run
+unchanged, plus 2 new probes. Mutations were run in a throwaway detached worktree at `4cc84f5`. Every database
+run used my own database under `flock ~/.minicloud-heavy.lock`. The probes are not committed.
+
+Verdict: **CHANGES REQUIRED (small).** F3, F4 and F5 are fixed. The F1 per-client limit is fixed. Two items
+remain:
+
+- R1: the PostgreSQL global limit still overshoots, and no test can catch its removal.
+- R2: the production global-count SQL is not checked to use the new index.
+
+F2 is addressed in the report (200/s, burst 400, `s2` `on` re-run with the shipped defaults). I did not
+re-run the benchmark this round.
+
+### Probe re-runs
+
+F1, one client, 50 parallel submits, limit 5 (`go test -count=3`, first run shown; the other two are identical):
+
+```text
+AUDIT postgres client limit=5 submits=50 accepted=5 limited=45 open_jobs_in_db=5
+AUDIT inmemory client limit=5 submits=50 accepted=5 limited=45 open_jobs=5
+AUDIT postgres global limit=5 submits=50 accepted=5 limited=45 open_jobs_in_db=5
+AUDIT inmemory global limit=5 submits=50 accepted=5 limited=45 open_jobs=5
+```
+
+The "postgres global" line holds only because all 50 submits come from one client, so the per-client advisory
+lock serializes them. With 50 distinct clients (new probe `TestAudit_GlobalLimitDistinctClients`, limit 5,
+3 runs):
+
+```text
+AUDIT postgres global limit=5, 50 distinct clients: accepted=20 limited=30
+AUDIT postgres global limit=5, 50 distinct clients: accepted=13 limited=37
+AUDIT postgres global limit=5, 50 distinct clients: accepted=18 limited=32
+```
+
+F3, cap 2, 20 parallel enrollments (3 runs, all identical):
+
+```text
+AUDIT postgres enroll cap=2 parallel=20 enrolled=2 refused=18 nodes_in_db=2
+```
+
+F4, 200,000 terminal rows plus 1 open job: `CountOpenJobs(nil)` best of 20 = `58.731µs`, `59.422µs`, `71.636µs`.
+It was `12.650701ms` before the fix.
+
+F5, cap 2, two keep-alive clients repeating one unauthenticated request every second, then a third client
+(the probe is now a table over request kinds):
+
+```text
+AUDIT cap=2, 2 silent TCP conns: 3rd client healthz=200 err=<nil> after 2s
+... "KeepAliveHolds/healthz" clients: 3rd client healthz=200 err=<nil> after 0s
+... "KeepAliveHolds/readyz" clients: 3rd client healthz=200 err=<nil> after 0s
+... "KeepAliveHolds/401_jobs" clients: 3rd client healthz=200 err=<nil> after 0s
+... "KeepAliveHolds/unknown_path" clients: 3rd client healthz=200 err=<nil> after 0s
+... "KeepAliveHolds/bad_method" clients: 3rd client healthz=200 err=<nil> after 0s
+... "KeepAliveHolds/enroll_badtok" clients: 3rd client healthz=200 err=<nil> after 0s
+... "KeepAliveHolds/enroll_status" clients: 3rd client healthz=200 err=<nil> after 0s
+```
+
+Before the fix, the `healthz` case gave `3rd client handshake err=context deadline exceeded`. An
+authenticated client can still hold slots with keep-alive. That is by design: it holds a credential.
+
+| Finding | Status |
+|---|---|
+| F1 per-client (PG and memory) | fixed: exactly 5 of 50 |
+| F1 global, memory | fixed: exactly 5 of 50 |
+| F1 global, PostgreSQL | **not fixed** (R1): 13 to 20 of 5 with distinct clients |
+| F2 | addressed by the builder (defaults 200/400, `s2` `on` re-run with defaults); not re-run by me |
+| F3 | fixed: exactly 2 of 20 |
+| F4 | fixed: about 60 µs |
+| F5 | fixed for every unauthenticated request kind I tried |
+| N1, N-a, N-b, N-c | done |
+
+### R1 (major): PostgreSQL global open-job limit is still soft, and its only test cannot fail
+
+`postgres.Repository.SubmitJob` counts global open jobs inside the insert transaction but takes no lock. Its
+comment says so: "concurrent submits can overshoot by at most the number of submits in flight". F1 covered
+both limits, so half of F1 remains, and the probe above shows it.
+
+Worse, the global check is untested on PostgreSQL. `TestPostgres_OpenJobLimit_GlobalBounded` asserts
+`accepted` in `[5, 25]` with only 20 submitters. `accepted` can never exceed 20, so the upper bound can never
+fail. The global-limit tests in `internal/coordinator` and `internal/api` use the in-memory store only.
+
+Mutant G, `if n >= globalMax {` → `if false && n >= globalMax {` in `internal/storage/postgres/repository.go`,
+survives (`-run OpenJobLimit`, database set):
+
+```text
+ok  	github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres	1.147s
+```
+
+Fix, needed in both cases:
+
+1. Add a PostgreSQL global test that can fail, for example a sequential one: global cap 5, 5 submits accepted,
+   the 6th gets `ErrQueueFull`. It must kill mutant G.
+2. Either make the global limit strict with `pg_advisory_xact_lock` on one fixed key, which serializes every
+   submit's count and insert (measure the `s2_submit` cost if chosen), or have the owner record "global limit
+   soft, overshoot bounded by concurrent submits" in ADR-0025 Section 8.2 as a decision. Section 8.2 does not
+   repeat the "inside the insert transaction" wording of 8.1, so a soft global limit is defensible, but it
+   needs an owner decision, not a code comment.
+
+### Migration 000016 predicate `AND id <> ''`: judgement
+
+**It is sound, and it is the right minimal mechanism. Keep it.** The guard around it should be stronger (R2).
+
+- **It is needed.** With the conjunct removed from the migration and the queries, both existing dispatch
+  planner tests fail. The default planner adds `idx_jobs_open` to a `BitmapAnd` in the dispatch scan:
+
+  ```text
+  --- FAIL: TestAudit_V23h_PlannerUsesIndexWithoutHints
+      default planner did not use idx_jobs_dispatch_no_req:
+        ->  BitmapAnd  (cost=36.39..36.39 rows=1 width=0)
+              ->  Bitmap Index Scan on idx_jobs_open  (cost=0.00..9.24 rows=220 width=0)
+              ->  Bitmap Index Scan on idx_jobs_dispatch_waiting  (cost=0.00..9.24 rows=220 width=0)
+  --- FAIL: TestAudit_V23i_PlannerUsesIndexWithoutHints
+        ->  BitmapAnd  (cost=93.69..93.69 rows=29 width=0)
+              ->  Bitmap Index Scan on idx_jobs_open  (cost=0.00..29.38 rows=1020 width=0)
+  ```
+
+- **Why it works.** PostgreSQL may use a partial index only when the query's own `WHERE` clauses imply the
+  index predicate. CHECK constraints are not used for that proof. The dispatch queries say
+  `state IN ('QUEUED','RETRYING')`, which implies `state NOT IN (terminal)`, so they could use a plain partial
+  index. They never say `id <> ''`, so they cannot use this one. That holds for every query that does not spell
+  out the conjunct, now and after future changes.
+
+- **It is always true.** `jobs.id` is the primary key, and every ID is generated by the coordinator
+  (`generateID`, never empty). If an empty ID ever appeared, the job would simply be left out of the global
+  count. An optional `CHECK (id <> '')` would make that a schema rule. It does not affect the planner effect.
+
+- **A different key column does not help.** Mutant K keyed the index on `(state)` without the conjunct, and
+  V23h fails the same way (`BitmapAnd ... Bitmap Index Scan on idx_jobs_open`). The cause is the predicate
+  implication, not the key.
+
+- **Asserting the dispatch plan directly is already in place.** V23h and V23i assert
+  `Index Scan using <dispatch index>` and reject `Seq Scan` and `idx_jobs_created_at`. They caught both
+  variants above, so they are the sturdy guard for the dispatch side. Leaving out the conjunct and relying on
+  those tests would just make them fail. Other approaches cost more:
+  - An expression index on `(state NOT IN (...))` indexes every terminal row forever.
+  - A counter table updated by a trigger turns one global row into a hot spot for every submit and completion.
+    It would only make sense together with the R1 strict option.
+
+The fragile side is the other direction, which is R2.
+
+### R2 (minor): nothing checks that the production global-count SQL uses `idx_jobs_open`
+
+A query gets the index only if it repeats `AND id <> ''` exactly. Two copies of the string exist,
+`CountOpenJobs(nil)` and the global check in `SubmitJob`. `TestPostgres_Migration000016_OpenJobsIndex`
+EXPLAINs a third, hand-written copy under `SET LOCAL enable_seqscan = off`. That setting forces an index path
+even when the default planner would not choose it.
+
+Mutant Q removes the conjunct from the two production queries only, so they silently go back to a sequential
+scan. My first-round probe, whose EXPLAIN uses the old text, still printed `Parallel Seq Scan on jobs`. The
+mutant survives:
+
+```text
+ok  	github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres	2.121s
+```
+
+Fix: put the global-count SQL in one constant used by both call sites, exported for tests the way
+`claimScanReadSQL` / `postgres.ClaimScanReadSQL` (`export_test.go`) already is. Then EXPLAIN that constant
+with the default planner settings, on a table with enough terminal rows (as the F4 probe does), and assert
+`idx_jobs_open`. The comment on the constant should say why `id <> ''` is there.
+
+### Note (pre-existing, latent)
+
+`domain.StateRejected` is terminal (`JobState.IsTerminal`). Every open-job query and both partial indexes
+(`idx_jobs_owner_open` from 000013, `idx_jobs_open` from 000016) list only `SUCCEEDED`, `FAILED` and
+`CANCELLED`. No production code stores `REJECTED` today (it appears only in `internal/domain`), so nothing is
+miscounted. If `REJECTED` jobs are ever stored, all of these, plus `countOpenJobsLocked` in memory, must
+change together. One shared predicate constant would make that a single edit.
