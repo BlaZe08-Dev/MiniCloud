@@ -8,7 +8,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 )
 
-// Audit events (ADR-0025 Section 9, migration 000015). Each row is written by the repository method
+// Audit events (ADR-0025 Section 9, migration 000017). Each row is written by the repository method
 // that makes the change, in the same transaction (PostgreSQL) or under the same lock (memory), so an
 // action and its audit row commit together. No code path updates a row; the only delete is the
 // retention sweep (DeleteExpiredAuditEvents). Never put a raw token, digest, key or CSR in a row.

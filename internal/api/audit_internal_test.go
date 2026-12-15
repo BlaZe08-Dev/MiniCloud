@@ -1,6 +1,11 @@
 package api
 
 import (
+	"bytes"
+	"context"
+	"log/slog"
+	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -32,4 +37,36 @@ func TestFailureLog_OneLinePerCausePerInterval(t *testing.T) {
 	step("b", 0, false)
 	now = now.Add(AuthFailureLogInterval)
 	step("b", 2, true)
+}
+
+// TestFailureLog_FlushLogsTrailingBurst (F-V3-2f-2): the counts suppressed after a cause's last line
+// are logged by flush, which Server.Shutdown and the periodic tick call; a second flush logs nothing.
+func TestFailureLog_FlushLogsTrailingBurst(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	srv := NewServer("127.0.0.1:0", nil)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+	for range 4 {
+		srv.handler.authFails.record("token unknown") // one line, then three suppressed
+	}
+	srv.handler.authFails.record("missing") // one line, nothing pending
+	if err := srv.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if got := srv.handler.authFails.flush(); len(got) != 0 {
+		t.Fatalf("second flush: %v", got)
+	}
+	logged := buf.String()
+	if strings.Count(logged, `"cause":"token unknown","count":3,"flushed":true`) != 1 || strings.Contains(logged, `"cause":"missing","count":1,"flushed"`) {
+		t.Fatalf("shutdown flush lines:\n%s", logged)
+	}
 }

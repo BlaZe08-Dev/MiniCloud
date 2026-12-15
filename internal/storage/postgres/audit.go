@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Audit events (ADR-0025 Section 9, migration 000015). insertAudit runs inside the transaction of the
+// Audit events (ADR-0025 Section 9, migration 000017). insertAudit runs inside the transaction of the
 // change it records; audit_events is last in the lock order and nothing else locks it.
 
 func insertAudit(ctx context.Context, tx pgx.Tx, ev *storage.AuditEvent) error {

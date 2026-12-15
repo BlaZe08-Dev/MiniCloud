@@ -1,5 +1,5 @@
 -- MiniCloud audit events
--- Migration: 000015_audit_events.sql (task V3-2f; ADR-0025 Sections 9.2 and 10)
+-- Migration: 000017_audit_events.sql (task V3-2f; ADR-0025 Sections 9.2 and 10)
 -- Forward-only (ADR-0010). audit_events holds the admin and security events of Section 9.1, written in
 -- the same transaction as the change each records. No code path updates a row; the only delete is the
 -- retention sweep, and only when MINICLOUD_AUDIT_RETENTION is set (OD-44 C). The job_events actor of

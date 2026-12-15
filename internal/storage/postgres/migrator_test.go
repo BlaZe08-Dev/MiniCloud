@@ -261,10 +261,11 @@ func TestMigrator_ConcurrentMigrators_ExactlyOneApplies(t *testing.T) {
 	// Exactly all embedded migrations should have been applied across both runners
 	totalApplied := applied1 + applied2
 	mChecker := postgres.NewMigrator()
-	expectedMigrations, err := mChecker.LatestEmbeddedVersion()
+	allMigrations, err := mChecker.LoadMigrations()
 	if err != nil {
-		t.Fatalf("failed to determine latest embedded migration version: %v", err)
+		t.Fatalf("failed to load embedded migrations: %v", err)
 	}
+	expectedMigrations := len(allMigrations)
 	if totalApplied != expectedMigrations {
 		t.Fatalf("expected exactly %d migrations applied across both concurrent runners, got %d (runner1=%d, runner2=%d)",
 			expectedMigrations, totalApplied, applied1, applied2)

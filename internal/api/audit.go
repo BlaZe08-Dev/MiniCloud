@@ -49,12 +49,30 @@ func (f *failureLog) record(cause string) (n int, due bool) {
 	return n, true
 }
 
+// flush logs and resets the failures counted since each cause's last line, so the count of a burst
+// that stops is not held until the cause fails again (F-V3-2f-2). Server runs it every
+// AuthFailureLogInterval and on Shutdown. It returns the counts it logged.
+func (f *failureLog) flush() map[string]int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]int{}
+	for cause, n := range f.count {
+		if n > 0 {
+			out[cause], f.count[cause] = n, 0
+			slog.Warn("authentication failed", "cause", cause, "count", n, "flushed", true)
+		}
+	}
+	return out
+}
+
 // unauthenticated writes the one fixed 401 of Section 5.3 and logs the cause class, sampled. The line
 // carries the cause, the route pattern and the remote address, never a credential or the raw path.
+// It closes the connection so unauthenticated callers cannot hold LimitListener slots (V3-2e).
 func (h *Handler) unauthenticated(w http.ResponseWriter, r *http.Request, cause, route string) {
 	if n, due := h.authFails.record(cause); due {
 		slog.Warn("authentication failed", "cause", cause, "count", n, "route", route, "remote", r.RemoteAddr)
 	}
+	w.Header().Set("Connection", "close")
 	w.Header().Set("WWW-Authenticate", "Bearer")
 	writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "authentication required")
 }

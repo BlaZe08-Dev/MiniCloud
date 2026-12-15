@@ -46,3 +46,6 @@ const (
 	PassBackfillSQL      = passBackfillSQL
 	ClaimScanBackfillSQL = claimScanBackfillSQL
 )
+
+// CountGlobalOpenJobsSQL exposes the production global open-job count query for EXPLAIN tests.
+const CountGlobalOpenJobsSQL = countGlobalOpenJobsSQL

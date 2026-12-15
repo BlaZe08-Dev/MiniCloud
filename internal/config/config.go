@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 )
 
 // ErrInvalidGraceConfiguration is returned when a grace setting is shorter than the attempt lease
@@ -94,6 +95,16 @@ type CoordinatorConfig struct {
 	// than this are deleted by the lease sweeper. Unset or 0: kept forever (the default). Otherwise at
 	// least MinAuditRetention; a negative or unparsable value refuses startup. Read in both auth modes.
 	AuditRetention time.Duration
+	// Rate, open-job and connection limits (ADR-0025 Section 8, V3-2e).
+	// RateLimitRPS and RateLimitBurst bound per-client POST /v1/jobs under AuthModeOn.
+	// ClientMaxOpenJobs bounds non-terminal jobs per client under AuthModeOn.
+	// GlobalMaxOpenJobs bounds non-terminal jobs across all clients.
+	// MaxConns bounds concurrent accepted TCP connections on the coordinator listener.
+	RateLimitRPS      int
+	RateLimitBurst    int
+	ClientMaxOpenJobs int
+	GlobalMaxOpenJobs int
+	MaxConns          int
 }
 
 // MinAuditRetention is the smallest non-zero MINICLOUD_AUDIT_RETENTION (Section 9.2) [Proposed;
@@ -108,6 +119,15 @@ const (
 
 // DefaultNodeMaxCount is a placeholder, not measured.
 const DefaultNodeMaxCount = 10000
+
+// Limit defaults (ADR-0025 Section 8, V3-2e), derived from mcbench s2 measurements on this host.
+const (
+	DefaultRateLimitRPS      = 200
+	DefaultRateLimitBurst    = 400
+	DefaultClientMaxOpenJobs = storage.DefaultClientMaxOpenJobs
+	DefaultGlobalMaxOpenJobs = storage.DefaultGlobalMaxOpenJobs
+	DefaultMaxConns          = 256
+)
 
 // IsLocalOnlyAddr reports whether the host part of addr is a literal loopback IP address, as
 // net.IP.IsLoopback decides (ADR-0022 Section 4.4). An empty host, 0.0.0.0, [::], any other IP,
@@ -265,6 +285,12 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 		TLSKeyFile:      os.Getenv("MINICLOUD_TLS_KEY_FILE"),
 		TLSClientCAFile: os.Getenv("MINICLOUD_TLS_CLIENT_CA_FILE"),
 		CAKeyFile:       os.Getenv("MINICLOUD_CA_KEY_FILE"),
+
+		RateLimitRPS:      posInt("MINICLOUD_RATE_LIMIT_RPS", DefaultRateLimitRPS),
+		RateLimitBurst:    posInt("MINICLOUD_RATE_LIMIT_BURST", DefaultRateLimitBurst),
+		ClientMaxOpenJobs: posInt("MINICLOUD_CLIENT_MAX_OPEN_JOBS", DefaultClientMaxOpenJobs),
+		GlobalMaxOpenJobs: posInt("MINICLOUD_GLOBAL_MAX_OPEN_JOBS", DefaultGlobalMaxOpenJobs),
+		MaxConns:          posInt("MINICLOUD_MAX_CONNS", DefaultMaxConns),
 	}
 	if cfg.AuthMode == "" {
 		cfg.AuthMode = AuthModeOff
