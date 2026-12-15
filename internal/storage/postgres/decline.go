@@ -112,7 +112,7 @@ func (r *Repository) DeclineAttempt(ctx context.Context, jobID, attemptID, lease
 		req = &domain.Requirements{MemoryMB: memoryMB, OS: reqOS, Arch: reqArch}
 	}
 	job.Requirements = req
-	if err := domain.ValidateDecline(reason, req, att.NodeID); err != nil {
+	if err := domain.ValidateDecline(reason, job.TaskType, req, att.NodeID); err != nil {
 		return nil, err
 	}
 

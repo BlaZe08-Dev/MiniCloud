@@ -298,6 +298,12 @@ func (h *Handler) HandleSubmitJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "MALFORMED_JSON", "malformed JSON request body")
 		return
 	}
+	// container:submit (ADR-0025 Section 7.4, OD-41 B): after authentication, before any validation,
+	// so a client without it learns nothing about the payload rules or the allowlist.
+	if p := principalFrom(r.Context()); p != nil && req.TaskType == storage.ContainerTaskType && !p.Has(storage.ScopeContainerSubmit) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "task_type container needs the container:submit scope")
+		return
+	}
 
 	if req.TaskType == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "task_type is required")

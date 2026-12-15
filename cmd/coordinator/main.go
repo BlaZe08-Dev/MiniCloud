@@ -19,7 +19,6 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
-	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/logsafe"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
@@ -209,7 +208,10 @@ func main() {
 	)
 
 	sched := scheduler.NewRoundRobinScheduler()
-	reg := executor.NewRegistry()
+	// task_type container only with auth on and the container setting true (ADR-0025 Section 7.4).
+	containerJobs := cfg.AuthMode == config.AuthModeOn && cfg.ContainerJobsEnabled
+	reg := coordinator.NewTaskRegistry(cfg.AuthMode == config.AuthModeOn, cfg.ContainerJobsEnabled, cfg.ContainerImages)
+	slog.Info("container jobs decision", "container_jobs", containerJobs, "allowlisted_images", len(cfg.ContainerImages))
 	var svc *coordinator.Service
 
 	if cfg.StorageDriver == "postgres" {

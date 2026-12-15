@@ -151,8 +151,14 @@ func placeWorker(t *testing.T, h PlacementHarness, id string, node *string) {
 
 func placeSubmit(t *testing.T, h PlacementHarness, id string, req *domain.Requirements) {
 	t.Helper()
+	placeSubmitTask(t, h, id, placeTask, req)
+}
+
+// placeSubmitTask is placeSubmit for a job of taskType.
+func placeSubmitTask(t *testing.T, h PlacementHarness, id, taskType string, req *domain.Requirements) {
+	t.Helper()
 	err := h.Repo.SubmitJob(context.Background(), &domain.Job{
-		ID: id, TaskType: placeTask, Payload: []byte("{}"), State: domain.StateQueued, MaxAttempts: 3, TimeoutSeconds: 30,
+		ID: id, TaskType: taskType, Payload: []byte("{}"), State: domain.StateQueued, MaxAttempts: 3, TimeoutSeconds: 30,
 		Requirements: req,
 	})
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/executor/container"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 )
 
@@ -105,6 +106,13 @@ type CoordinatorConfig struct {
 	ClientMaxOpenJobs int
 	GlobalMaxOpenJobs int
 	MaxConns          int
+
+	// ContainerJobsEnabled is MINICLOUD_CONTAINER_JOBS_ENABLED (ADR-0025 Section 7.4, default false):
+	// the coordinator registers task_type container only with it true and AuthModeOn; true with
+	// AuthModeOff refuses startup. ContainerImages is MINICLOUD_CONTAINER_IMAGES, the comma-separated
+	// digest allowlist checked at submit (ADR-0024 Section 5); required and validated only when enabled.
+	ContainerJobsEnabled bool
+	ContainerImages      []string
 }
 
 // MinAuditRetention is the smallest non-zero MINICLOUD_AUDIT_RETENTION (Section 9.2) [Proposed;
@@ -173,6 +181,58 @@ type WorkerConfig struct {
 	// https coordinator URL. Empty: node.crt and node.key in the node state directory (internal/worker).
 	NodeCertFile string
 	NodeKeyFile  string
+
+	// Container task settings (ADR-0025 Section 7.4; the Docker values V3-1 set in code). The worker
+	// builds the container task only with ContainerEnabled, an https coordinator URL and a node
+	// certificate (internal/worker), and advertises it only after the self-check (ADR-0024 Section
+	// 8.1). The other fields are read and validated only when ContainerEnabled is true.
+	// ContainerEnabled: MINICLOUD_WORKER_CONTAINER_ENABLED (default false).
+	// DockerPath: MINICLOUD_WORKER_DOCKER_PATH, an absolute clean path (default /usr/bin/docker).
+	// DockerHost: MINICLOUD_WORKER_DOCKER_HOST, required, unix:///<absolute socket path>.
+	// ContainerImages: MINICLOUD_WORKER_CONTAINER_IMAGES, required comma-separated digest allowlist.
+	ContainerEnabled bool
+	DockerPath       string
+	DockerHost       string
+	ContainerImages  []string
+}
+
+// DefaultDockerPath is the default MINICLOUD_WORKER_DOCKER_PATH (the docker-ce apt package).
+const DefaultDockerPath = "/usr/bin/docker"
+
+// imageList reads a comma-separated digest allowlist from key: at least one entry, each one a valid
+// image reference by digest (container.ValidateImageRef), no empty entry.
+func imageList(key string) ([]string, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return nil, fmt.Errorf("%s is required when container jobs are enabled (an empty allowlist rejects every image)", key)
+	}
+	list := strings.Split(v, ",")
+	for _, img := range list {
+		if err := container.ValidateImageRef(img); err != nil {
+			return nil, fmt.Errorf("%s: entry %q: %v", key, img, err)
+		}
+	}
+	return list, nil
+}
+
+// loadWorkerContainer reads and validates the container settings into cfg (only when enabled).
+func loadWorkerContainer(cfg *WorkerConfig) error {
+	enabled, err := getStrictBoolEnv("MINICLOUD_WORKER_CONTAINER_ENABLED")
+	if err != nil || !enabled {
+		return err
+	}
+	cfg.ContainerEnabled = true
+	cfg.DockerPath = getEnv("MINICLOUD_WORKER_DOCKER_PATH", DefaultDockerPath)
+	if !filepath.IsAbs(cfg.DockerPath) || filepath.Clean(cfg.DockerPath) != cfg.DockerPath {
+		return fmt.Errorf("MINICLOUD_WORKER_DOCKER_PATH must be an absolute clean path (got %q); it is never looked up in PATH", cfg.DockerPath)
+	}
+	cfg.DockerHost = os.Getenv("MINICLOUD_WORKER_DOCKER_HOST")
+	sock, ok := strings.CutPrefix(cfg.DockerHost, "unix://")
+	if !ok || !filepath.IsAbs(sock) || filepath.Clean(sock) != sock {
+		return fmt.Errorf("MINICLOUD_WORKER_DOCKER_HOST must be unix://<absolute socket path> of the rootless daemon (got %q)", cfg.DockerHost)
+	}
+	cfg.ContainerImages, err = imageList("MINICLOUD_WORKER_CONTAINER_IMAGES")
+	return err
 }
 
 // LoadCoordinatorConfig loads and validates configuration from environment variables.
@@ -301,6 +361,9 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 		cfg.PlacementDeclineCooldown = max(domain.DefaultDeclineCooldown, domain.DeclineCooldownTelemetryFactor*cfg.NodeTelemetryInterval)
 	}
 	cfg.AuditRetention = plainDuration("MINICLOUD_AUDIT_RETENTION", 0)
+	ctrEnabled, ctrErr := getStrictBoolEnv("MINICLOUD_CONTAINER_JOBS_ENABLED")
+	keep(ctrErr)
+	cfg.ContainerJobsEnabled = ctrEnabled
 	mem, memErr := loadResourceMemory()
 	keep(memErr)
 	cfg.ResourceMemory = mem
@@ -314,6 +377,17 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 	}
 	if err := validateAuthMode(cfg); err != nil {
 		return nil, err
+	}
+	if cfg.ContainerJobsEnabled {
+		if cfg.AuthMode != AuthModeOn {
+			return nil, fmt.Errorf("MINICLOUD_CONTAINER_JOBS_ENABLED=true needs MINICLOUD_AUTH_MODE=on: container jobs are " +
+				"never accepted in unauthenticated mode (ADR-0025 Section 7.4)")
+		}
+		imgs, err := imageList("MINICLOUD_CONTAINER_IMAGES")
+		if err != nil {
+			return nil, err
+		}
+		cfg.ContainerImages = imgs
 	}
 	if r := cfg.AuditRetention; r != 0 && r < MinAuditRetention {
 		return nil, fmt.Errorf("MINICLOUD_AUDIT_RETENTION must be 0 (keep forever) or at least %v (got %q)", MinAuditRetention, os.Getenv("MINICLOUD_AUDIT_RETENTION"))
@@ -581,6 +655,10 @@ func LoadWorkerConfig() (*WorkerConfig, error) {
 	}
 	if cfg.HeartbeatInterval <= 0 {
 		return nil, fmt.Errorf("MINICLOUD_HEARTBEAT_INTERVAL must be positive")
+	}
+
+	if err := loadWorkerContainer(cfg); err != nil {
+		return nil, err
 	}
 
 	// Examined only when reporting is on; with it off these settings are ignored (the worker warns).
