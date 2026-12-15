@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,10 @@ type Repository struct {
 	// leaseDuration, sweepLockTimeout and nodeMaxCount have no setter (constructor options only), so they cannot race.
 	placementMu  sync.RWMutex
 	nodeMaxCount int
+
+	limitsMu          sync.RWMutex
+	clientMaxOpenJobs int
+	globalMaxOpenJobs int
 }
 
 // DefaultSweepLockTimeout bounds how long the sweeper waits for a workers or attempts row lock
@@ -71,15 +76,43 @@ func WithNodeMaxCount(n int) Option {
 	}
 }
 
+// WithOpenJobLimits sets the per-client and global non-terminal job caps enforced inside SubmitJob
+// (0 = unlimited).
+func WithOpenJobLimits(clientMax, globalMax int) Option {
+	return func(r *Repository) {
+		r.clientMaxOpenJobs = clientMax
+		r.globalMaxOpenJobs = globalMax
+	}
+}
+
+// SetOpenJobLimits configures the per-client and global non-terminal job caps enforced inside
+// SubmitJob's insert transaction (ADR-0025 Section 8.1).
+func (r *Repository) SetOpenJobLimits(clientMax, globalMax int) {
+	r.limitsMu.Lock()
+	r.clientMaxOpenJobs = clientMax
+	r.globalMaxOpenJobs = globalMax
+	r.limitsMu.Unlock()
+}
+
+// ClientOpenJobLockID returns a stable 64-bit advisory lock key for ownerClientID in its own key
+// space so SubmitJob serializes per-client open-job checks without blocking other clients.
+func ClientOpenJobLockID(clientID string) int64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte("minicloud/submit-client:"))
+	_, _ = h.Write([]byte(clientID))
+	return int64(h.Sum64())
+}
+
 // CountOpenJobs returns the count of non-terminal jobs (not SUCCEEDED, FAILED, CANCELLED),
-// scoped to ownerClientID when non-nil (served by idx_jobs_owner_open) or across all jobs when nil.
+// scoped to ownerClientID when non-nil (served by idx_jobs_owner_open) or across all jobs when nil
+// (served by idx_jobs_open, migration 000016).
 func (r *Repository) CountOpenJobs(ctx context.Context, ownerClientID *string) (int, error) {
 	var n int
 	var err error
 	if ownerClientID != nil {
 		err = r.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE owner_client_id = $1 AND state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED')`, *ownerClientID).Scan(&n)
 	} else {
-		err = r.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED')`).Scan(&n)
+		err = r.pool.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND id <> ''`).Scan(&n)
 	}
 	if err != nil {
 		return 0, mapPgError(err)
@@ -611,6 +644,35 @@ func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
 		return mapPgError(err)
 	}
 	defer tx.Rollback(ctx)
+
+	r.limitsMu.RLock()
+	clientMax := r.clientMaxOpenJobs
+	globalMax := r.globalMaxOpenJobs
+	r.limitsMu.RUnlock()
+
+	if job.OwnerClientID != nil && clientMax > 0 {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, ClientOpenJobLockID(*job.OwnerClientID)); err != nil {
+			return mapPgError(err)
+		}
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE owner_client_id = $1 AND state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED')`, *job.OwnerClientID).Scan(&n); err != nil {
+			return mapPgError(err)
+		}
+		if n >= clientMax {
+			return storage.ErrQueueLimit
+		}
+	}
+	if globalMax > 0 {
+		// Global open-job count is checked inside the insert transaction without a global lock;
+		// concurrent submits can overshoot by at most the number of submits in flight.
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM jobs WHERE state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND id <> ''`).Scan(&n); err != nil {
+			return mapPgError(err)
+		}
+		if n >= globalMax {
+			return storage.ErrQueueFull
+		}
+	}
 
 	jobQuery := `
 		INSERT INTO jobs (id, task_type, payload, state, max_attempts, timeout_seconds, created_at, updated_at,
