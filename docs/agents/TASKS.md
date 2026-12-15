@@ -225,7 +225,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 ### FLAKY-6 — Fix flaky TestAudit_V23g_CoordinatorRepeatsAndDrain and TestWorker_RenewsAtTwoThirds (F-V3-2g-1, F-V3-2g-2)
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/FLAKY-6`, based on `origin/main` at `06a5e69`. Status: in progress.
 - Goal: reproduce each failure, find the root cause with evidence, fix it in the test or the code under test (no retries, longer sleeps or larger timeouts), then show 50+ consecutive passes in the failing conditions.
-- Owned files: `internal/storage/postgres/zz_audit_v23g_test.go`, `internal/worker/enroll_test.go`, `internal/worker/enroll.go` and the storage code test 1 exercises (only if the root cause is there), `docs/agents/TASKS.md` (END only), `reports/claude/FLAKY-6.md`.
+- Owned files: `internal/storage/postgres/zz_audit_v23g_test.go`, `internal/worker/enroll_test.go`, `internal/worker/enroll.go` and the storage code test 1 exercises (only if the root cause is there), `docs/agents/TASKS.md` (END only), `reports/claude/FLAKY-6.md`. Fix round 1 (orchestrator decision): `internal/worker/client.go` (F-FLAKY-6-1, cancelled registration) and `internal/worker/container_wiring_test.go`.
 
 ## Done
 
