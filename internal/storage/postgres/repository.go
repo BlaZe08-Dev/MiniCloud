@@ -615,10 +615,10 @@ func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
 	}
 
 	// Record EventJobSubmitted
-	submittedDetails, _ := json.Marshal(map[string]any{
+	submittedDetails, _ := json.Marshal(storage.ActorClientDetails(ctx, map[string]any{
 		"task_type": job.TaskType,
 		"state":     string(job.State),
-	})
+	}))
 	eventQuery := `
 		INSERT INTO job_events (job_id, event_type, details, created_at)
 		VALUES ($1, $2, $3, clock_timestamp());
@@ -633,6 +633,11 @@ func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
 		_, err = tx.Exec(ctx, eventQuery, job.ID, domain.JobEventQueued, []byte("{}"))
 		if err != nil {
 			return mapPgError(err)
+		}
+	}
+	if job.TaskType == storage.ContainerTaskType {
+		if err := insertAudit(ctx, tx, storage.ContainerAudit(ctx, job)); err != nil {
+			return err
 		}
 	}
 
@@ -1553,12 +1558,16 @@ func (r *Repository) CancelJob(ctx context.Context, jobID string) (*domain.Job, 
 	}
 
 	insertEventQuery := `
-		INSERT INTO job_events (job_id, attempt_id, event_type, from_state, to_state, created_at)
-		VALUES ($1, $2, $3, $4, $5, clock_timestamp());
+		INSERT INTO job_events (job_id, attempt_id, event_type, from_state, to_state, details, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp());
 	`
 	var attemptIDParam *string
 	if job.CurrentAttemptID != "" {
 		attemptIDParam = &job.CurrentAttemptID
+	}
+	cancelDetails := []byte("{}") // the column default, as before V3-2f
+	if d := storage.ActorClientDetails(ctx, nil); d != nil {
+		cancelDetails, _ = json.Marshal(d)
 	}
 	_, err = tx.Exec(ctx, insertEventQuery,
 		jobID,
@@ -1566,6 +1575,7 @@ func (r *Repository) CancelJob(ctx context.Context, jobID string) (*domain.Job, 
 		eventType,
 		string(fromState),
 		string(targetState),
+		cancelDetails,
 	)
 	if err != nil {
 		return nil, mapPgError(err)

@@ -33,21 +33,35 @@ func (r *Repository) CreateEnrollToken(ctx context.Context, tok *storage.Enrollm
 		return err
 	}
 	tok.UsedAt, tok.UsedByNode, tok.RevokedAt = nil, nil, nil
-	return mapAuthErr(r.pool.QueryRow(ctx, `INSERT INTO enrollment_tokens (id, token_hash, node_id, created_by, expires_at)
-		VALUES ($1, $2, $3, $4, now() + $5 * interval '1 microsecond') RETURNING created_at, expires_at`,
-		tok.ID, tok.Hash, tok.NodeID, tok.CreatedBy, expiry.Microseconds()).Scan(&tok.CreatedAt, &tok.ExpiresAt))
+	return r.inTx(ctx, func(tx pgx.Tx) error {
+		if err := mapAuthErr(tx.QueryRow(ctx, `INSERT INTO enrollment_tokens (id, token_hash, node_id, created_by, expires_at)
+			VALUES ($1, $2, $3, $4, now() + $5 * interval '1 microsecond') RETURNING created_at, expires_at`,
+			tok.ID, tok.Hash, tok.NodeID, tok.CreatedBy, expiry.Microseconds()).Scan(&tok.CreatedAt, &tok.ExpiresAt)); err != nil {
+			return err
+		}
+		return insertAudit(ctx, tx, storage.NewAuditEvent(ctx, storage.AuditEnrollTokenCreated, tok.ID, storage.EnrollTokenDetails(tok)))
+	})
 }
 
+// RevokeEnrollToken audits only the call that revokes: revoked_at equals now() (the transaction
+// start) only when this transaction set it.
 func (r *Repository) RevokeEnrollToken(ctx context.Context, id string) (*storage.EnrollmentToken, error) {
 	var t storage.EnrollmentToken
-	err := r.pool.QueryRow(ctx, `UPDATE enrollment_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1
-		RETURNING id, node_id, created_by, created_at, expires_at, used_at, used_by_node, revoked_at`, id).
-		Scan(&t.ID, &t.NodeID, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &t.UsedAt, &t.UsedByNode, &t.RevokedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, storage.ErrEnrollTokenNotFound
-	}
+	err := r.inTx(ctx, func(tx pgx.Tx) error {
+		var changed bool
+		err := tx.QueryRow(ctx, `UPDATE enrollment_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1
+			RETURNING id, node_id, created_by, created_at, expires_at, used_at, used_by_node, revoked_at, revoked_at = now()`, id).
+			Scan(&t.ID, &t.NodeID, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &t.UsedAt, &t.UsedByNode, &t.RevokedAt, &changed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return storage.ErrEnrollTokenNotFound
+		}
+		if err != nil || !changed {
+			return mapAuthErr(err)
+		}
+		return insertAudit(ctx, tx, storage.NewAuditEvent(ctx, storage.AuditEnrollTokenRevoked, t.ID, nil))
+	})
 	if err != nil {
-		return nil, mapAuthErr(err)
+		return nil, err
 	}
 	return &t, nil
 }
@@ -87,10 +101,13 @@ func (r *Repository) Enroll(ctx context.Context, tokenHash []byte, displayName s
 	defer tx.Rollback(ctx)
 	// One conditional UPDATE consumes the token (A5): of two concurrent uses, the second waits on the
 	// row lock, re-checks used_at IS NULL and finds no row.
-	var bound *string
+	var (
+		tokenID string
+		bound   *string
+	)
 	err = tx.QueryRow(ctx, `UPDATE enrollment_tokens SET used_at = now(), used_by_node = $2
 		WHERE token_hash = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()
-		  AND (node_id IS NULL OR node_id = $2) RETURNING node_id`, tokenHash, cred.NodeID).Scan(&bound)
+		  AND (node_id IS NULL OR node_id = $2) RETURNING id, node_id`, tokenHash, cred.NodeID).Scan(&tokenID, &bound)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return storage.ErrEnrollTokenInvalid
 	}
@@ -115,6 +132,9 @@ func (r *Repository) Enroll(ctx context.Context, tokenHash []byte, displayName s
 	}
 	if err := tx.QueryRow(ctx, `SELECT display_name FROM nodes WHERE id = $1`, cred.NodeID).Scan(&cred.DisplayName); err != nil {
 		return mapAuthErr(err)
+	}
+	if err := insertAudit(ctx, tx, storage.EnrollAudit(tokenID, cred)); err != nil {
+		return err
 	}
 	return mapAuthErr(tx.Commit(ctx))
 }
@@ -147,6 +167,9 @@ func (r *Repository) RenewNodeCredential(ctx context.Context, oldSerial string, 
 	}
 	cred.NodeID = nodeID
 	if err := insertCred(ctx, tx, cred, true); err != nil {
+		return err
+	}
+	if err := insertAudit(ctx, tx, storage.NewAuditEvent(ctx, storage.AuditNodeRenewed, nodeID, storage.CredDetails(cred, "old_serial", oldSerial))); err != nil {
 		return err
 	}
 	return mapAuthErr(tx.Commit(ctx))
@@ -182,15 +205,23 @@ func (r *Repository) ListNodeCredentials(ctx context.Context) ([]*storage.NodeCr
 }
 
 func (r *Repository) ApproveNodeCredential(ctx context.Context, nodeID string, fingerprint []byte, approvedBy string) (*storage.NodeCredential, error) {
-	c, err := scanCred(r.pool.QueryRow(ctx, `WITH u AS (UPDATE node_credentials SET state = 'approved', approved_at = now(), approved_by = $3
+	var c *storage.NodeCredential
+	err := r.inTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		c, err = scanCred(tx.QueryRow(ctx, `WITH u AS (UPDATE node_credentials SET state = 'approved', approved_at = now(), approved_by = $3
 		WHERE node_id = $1 AND fingerprint_sha256 = $2 AND state = 'pending' AND revoked_at IS NULL AND not_after > now()
 		RETURNING *) SELECT c.serial, c.node_id, n.display_name, c.fingerprint_sha256, c.state, c.approved_at, c.approved_by,
 	c.not_before, c.not_after, c.issued_at, c.revoked_at FROM u c JOIN nodes n ON n.id = c.node_id`, nodeID, fingerprint, approvedBy))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, storage.ErrNodeNotPending
-	}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return storage.ErrNodeNotPending
+		}
+		if err != nil {
+			return mapAuthErr(err)
+		}
+		return insertAudit(ctx, tx, storage.NewAuditEvent(ctx, storage.AuditNodeApproved, nodeID, storage.CredDetails(c)))
+	})
 	if err != nil {
-		return nil, mapAuthErr(err)
+		return nil, err
 	}
 	return c, nil
 }
@@ -224,8 +255,14 @@ func (r *Repository) RevokeNode(ctx context.Context, nodeID string) (bool, error
 		return false, mapAuthErr(err)
 	}
 	wasPending := storage.DeriveNodeState(creds, now) == storage.NodeStatePending
-	if _, err := tx.Exec(ctx, `UPDATE node_credentials SET revoked_at = now() WHERE node_id = $1 AND revoked_at IS NULL`, nodeID); err != nil {
+	tag, err := tx.Exec(ctx, `UPDATE node_credentials SET revoked_at = now() WHERE node_id = $1 AND revoked_at IS NULL`, nodeID)
+	if err != nil {
 		return false, mapAuthErr(err)
+	}
+	if n := int(tag.RowsAffected()); n > 0 {
+		if err := insertAudit(ctx, tx, storage.NewAuditEvent(ctx, storage.AuditNodeRevoked, nodeID, storage.RevokeNodeDetails(wasPending, n))); err != nil {
+			return false, err
+		}
 	}
 	return wasPending, mapAuthErr(tx.Commit(ctx))
 }

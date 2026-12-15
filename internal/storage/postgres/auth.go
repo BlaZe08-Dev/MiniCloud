@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
@@ -66,7 +67,13 @@ func mapAuthErr(err error) error {
 }
 
 func (r *Repository) CreateClient(ctx context.Context, c *storage.APIClient) error {
-	return insertClient(ctx, r.pool, c)
+	return r.inTx(ctx, func(tx pgx.Tx) error {
+		if err := insertClient(ctx, tx, c); err != nil {
+			return err
+		}
+		return insertAudit(ctx, tx, storage.NewAuditEvent(ctx, storage.AuditClientCreated, c.ID,
+			map[string]any{"name": c.Name, "scopes": strings.Join(c.Scopes, " ")}))
+	})
 }
 
 func (r *Repository) ListClients(ctx context.Context) ([]*storage.APIClient, error) {
@@ -81,13 +88,28 @@ func (r *Repository) ListClients(ctx context.Context) ([]*storage.APIClient, err
 	return out, mapAuthErr(err)
 }
 
+// DisableClient audits only the call that disables: disabled_at equals now() (the transaction start)
+// only when this transaction set it.
 func (r *Repository) DisableClient(ctx context.Context, id string) (*storage.APIClient, error) {
-	c, err := scanClient(r.pool.QueryRow(ctx, `UPDATE api_clients SET disabled_at = COALESCE(disabled_at, now())
-		WHERE id = $1 RETURNING id, name, scopes, created_at, disabled_at`, id))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, storage.ErrClientNotFound
+	var c *storage.APIClient
+	err := r.inTx(ctx, func(tx pgx.Tx) error {
+		var changed bool
+		c = &storage.APIClient{}
+		err := tx.QueryRow(ctx, `UPDATE api_clients SET disabled_at = COALESCE(disabled_at, now())
+			WHERE id = $1 RETURNING id, name, scopes, created_at, disabled_at, disabled_at = now()`, id).
+			Scan(&c.ID, &c.Name, &c.Scopes, &c.CreatedAt, &c.DisabledAt, &changed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return storage.ErrClientNotFound
+		}
+		if err != nil || !changed {
+			return mapAuthErr(err)
+		}
+		return insertAudit(ctx, tx, storage.NewAuditEvent(ctx, storage.AuditClientDisabled, c.ID, nil))
+	})
+	if err != nil {
+		return nil, err
 	}
-	return c, mapAuthErr(err)
+	return c, nil
 }
 
 func (r *Repository) CreateToken(ctx context.Context, clientName string, tok *storage.APIToken, expiry time.Duration) error {
@@ -117,6 +139,9 @@ func (r *Repository) CreateToken(ctx context.Context, clientName string, tok *st
 	if err := insertToken(ctx, tx, clientID, tok, expiry); err != nil {
 		return err
 	}
+	if err := insertAudit(ctx, tx, storage.NewAuditEvent(ctx, storage.AuditTokenCreated, tok.ID, map[string]any{"client_id": clientID})); err != nil {
+		return err
+	}
 	return mapAuthErr(tx.Commit(ctx))
 }
 
@@ -132,13 +157,26 @@ func (r *Repository) ListTokens(ctx context.Context) ([]*storage.APIToken, error
 	return out, mapAuthErr(err)
 }
 
+// RevokeToken audits only the call that revokes (see DisableClient).
 func (r *Repository) RevokeToken(ctx context.Context, id string) (*storage.APIToken, error) {
-	t, err := scanToken(r.pool.QueryRow(ctx, `UPDATE api_tokens SET revoked_at = COALESCE(revoked_at, now())
-		WHERE id = $1 RETURNING id, client_id, created_at, expires_at, revoked_at`, id))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, storage.ErrTokenNotFound
+	var t storage.APIToken
+	err := r.inTx(ctx, func(tx pgx.Tx) error {
+		var changed bool
+		err := tx.QueryRow(ctx, `UPDATE api_tokens SET revoked_at = COALESCE(revoked_at, now())
+			WHERE id = $1 RETURNING id, client_id, created_at, expires_at, revoked_at, revoked_at = now()`, id).
+			Scan(&t.ID, &t.ClientID, &t.CreatedAt, &t.ExpiresAt, &t.RevokedAt, &changed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return storage.ErrTokenNotFound
+		}
+		if err != nil || !changed {
+			return mapAuthErr(err)
+		}
+		return insertAudit(ctx, tx, storage.NewAuditEvent(ctx, storage.AuditTokenRevoked, t.ID, map[string]any{"client_id": t.ClientID}))
+	})
+	if err != nil {
+		return nil, err
 	}
-	return t, mapAuthErr(err)
+	return &t, nil
 }
 
 // AuthenticateToken is one indexed read (api_tokens.token_hash UNIQUE) joined with the client. It
@@ -193,6 +231,9 @@ func (r *Repository) BootstrapAdmin(ctx context.Context, c *storage.APIClient, t
 		return err
 	}
 	if err := insertToken(ctx, tx, c.ID, tok, expiry); err != nil {
+		return err
+	}
+	if err := insertAudit(ctx, tx, storage.BootstrapAudit(c, tok)); err != nil {
 		return err
 	}
 	return mapAuthErr(tx.Commit(ctx))

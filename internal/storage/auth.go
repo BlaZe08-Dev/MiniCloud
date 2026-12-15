@@ -121,6 +121,9 @@ type AuthRepository interface {
 	// BootstrapAdmin creates client c (scopes [admin]) and its first token in one transaction, refused
 	// with ErrAdminExists while any enabled client holds admin. Concurrent calls create at most one.
 	BootstrapAdmin(ctx context.Context, c *APIClient, tok *APIToken, expiry time.Duration) error
+	// ListAuditEvents returns at most limit audit events, newest first; since > 0 keeps only events
+	// not older than since before now. Never nil.
+	ListAuditEvents(ctx context.Context, since time.Duration, limit int) ([]*AuditEvent, error)
 }
 
 // NewAPIToken returns a raw token (mct_ plus 43 base64url characters of 32 random bytes) and its

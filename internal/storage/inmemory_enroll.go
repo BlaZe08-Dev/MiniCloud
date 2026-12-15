@@ -45,6 +45,7 @@ func (r *InMemoryRepository) CreateEnrollToken(ctx context.Context, tok *Enrollm
 	cp := *tok
 	cp.Hash = slices.Clone(tok.Hash)
 	r.enrollTokens[tok.ID] = &cp
+	r.auditLocked(NewAuditEvent(ctx, AuditEnrollTokenCreated, tok.ID, EnrollTokenDetails(tok)))
 	return nil
 }
 
@@ -58,6 +59,7 @@ func (r *InMemoryRepository) RevokeEnrollToken(ctx context.Context, id string) (
 	if t.RevokedAt == nil {
 		now := r.clock.Now()
 		t.RevokedAt = &now
+		r.auditLocked(NewAuditEvent(ctx, AuditEnrollTokenRevoked, t.ID, nil))
 	}
 	return cloneEnrollToken(t), nil
 }
@@ -94,6 +96,7 @@ func (r *InMemoryRepository) Enroll(ctx context.Context, tokenHash []byte, displ
 	cred.State, cred.IssuedAt, cred.ApprovedAt, cred.ApprovedBy, cred.RevokedAt = NodeStatePending, now, nil, nil, nil
 	r.nodeCreds[cred.Serial] = r.cloneCredLocked(cred)
 	cred.DisplayName = r.nodes[cred.NodeID].displayName
+	r.auditLocked(EnrollAudit(tok.ID, cred))
 	return nil
 }
 
@@ -110,6 +113,7 @@ func (r *InMemoryRepository) RenewNodeCredential(ctx context.Context, oldSerial 
 	}
 	cred.NodeID, cred.State, cred.IssuedAt, cred.ApprovedAt, cred.ApprovedBy, cred.RevokedAt = old.NodeID, NodeStateApproved, now, &now, nil, nil
 	r.nodeCreds[cred.Serial] = r.cloneCredLocked(cred)
+	r.auditLocked(NewAuditEvent(ctx, AuditNodeRenewed, cred.NodeID, CredDetails(cred, "old_serial", oldSerial)))
 	return nil
 }
 
@@ -152,6 +156,7 @@ func (r *InMemoryRepository) ApproveNodeCredential(ctx context.Context, nodeID s
 	for _, c := range r.nodeCreds {
 		if c.NodeID == nodeID && bytes.Equal(c.Fingerprint, fingerprint) && c.State == NodeStatePending && r.liveLocked(c, now) {
 			c.State, c.ApprovedAt, c.ApprovedBy = NodeStateApproved, &now, &approvedBy
+			r.auditLocked(NewAuditEvent(ctx, AuditNodeApproved, nodeID, CredDetails(c)))
 			return r.cloneCredLocked(c), nil
 		}
 	}
@@ -172,10 +177,15 @@ func (r *InMemoryRepository) RevokeNode(ctx context.Context, nodeID string) (boo
 		return false, domain.ErrNodeNotFound
 	}
 	wasPending := DeriveNodeState(creds, now) == NodeStatePending
+	revoked := 0
 	for _, c := range creds {
 		if c.RevokedAt == nil {
 			c.RevokedAt = &now
+			revoked++
 		}
+	}
+	if revoked > 0 {
+		r.auditLocked(NewAuditEvent(ctx, AuditNodeRevoked, nodeID, RevokeNodeDetails(wasPending, revoked)))
 	}
 	return wasPending, nil
 }

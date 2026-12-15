@@ -55,6 +55,10 @@ type InMemoryRepository struct {
 	// Enrollment tokens and node credentials (ADR-0025, migration 000014). Guarded by mu.
 	enrollTokens map[string]*EnrollmentToken
 	nodeCreds    map[string]*NodeCredential // by serial
+
+	// Audit events (ADR-0025 Section 9, migration 000015), oldest first. Guarded by mu.
+	auditEvents []*AuditEvent
+	auditSeq    int64
 }
 
 // InMemoryOption allows configuring an InMemoryRepository.
@@ -437,11 +441,14 @@ func (r *InMemoryRepository) SubmitJob(ctx context.Context, job *domain.Job) err
 		JobID:     job.ID,
 		EventType: domain.JobEventSubmitted,
 		CreatedAt: job.CreatedAt,
-		Details: map[string]any{
+		Details: ActorClientDetails(ctx, map[string]any{
 			"task_type": job.TaskType,
 			"state":     string(job.State),
-		},
+		}),
 	})
+	if job.TaskType == ContainerTaskType {
+		r.auditLocked(ContainerAudit(ctx, job))
+	}
 
 	if job.State == domain.StateQueued {
 		r.recordEventLocked(&domain.JobEvent{
@@ -933,6 +940,7 @@ func (r *InMemoryRepository) CancelJob(ctx context.Context, jobID string) (*doma
 		EventType: eventType,
 		FromState: &fromState,
 		ToState:   &targetState,
+		Details:   ActorClientDetails(ctx, nil),
 		CreatedAt: now,
 	})
 
