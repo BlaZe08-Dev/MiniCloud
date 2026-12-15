@@ -43,6 +43,10 @@ func TestConformance_Decline_CooldownContainerUnavailableBlocksOnlyTheWorker(t *
 	runDeclineCase(t, "CooldownContainerUnavailableBlocksOnlyTheWorker")
 }
 
+func TestConformance_Decline_ContainerUnavailableOnlyForContainerAttempts(t *testing.T) {
+	runDeclineCase(t, "ContainerUnavailableOnlyForContainerAttempts")
+}
+
 func TestConformance_Decline_CooldownWindowBoundary(t *testing.T) {
 	runDeclineCase(t, "CooldownWindowBoundary")
 }

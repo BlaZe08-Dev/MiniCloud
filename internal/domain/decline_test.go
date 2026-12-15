@@ -71,20 +71,27 @@ func TestDeclineDetails_Shapes(t *testing.T) {
 func TestValidateDecline_Table(t *testing.T) {
 	mb, node := int64(512), "n"
 	for _, tc := range []struct {
-		name   string
-		reason DeclineReason
-		req    *Requirements
-		node   *string
-		want   error
+		name     string
+		reason   DeclineReason
+		taskType string
+		req      *Requirements
+		node     *string
+		want     error
 	}{
-		{"ok_memory", DeclineMemory, &Requirements{MemoryMB: &mb}, &node, nil},
-		{"ok_probe_without_node", DeclineProbeUnknown, &Requirements{MemoryMB: &mb}, nil, nil},
-		{"no_requirements", DeclineMemory, nil, &node, ErrDeclineNotAllowed},
-		{"constraint_only", DeclineProbeUnknown, &Requirements{OS: new(string)}, &node, ErrDeclineNotAllowed},
-		{"memory_without_node", DeclineMemory, &Requirements{MemoryMB: &mb}, nil, ErrDeclineNotAllowed},
-		{"unknown_reason", DeclineReason("x"), &Requirements{MemoryMB: &mb}, &node, ErrInvalidRequest},
+		{"ok_memory", DeclineMemory, "echo", &Requirements{MemoryMB: &mb}, &node, nil},
+		{"ok_probe_without_node", DeclineProbeUnknown, "echo", &Requirements{MemoryMB: &mb}, nil, nil},
+		{"no_requirements", DeclineMemory, "echo", nil, &node, ErrDeclineNotAllowed},
+		{"constraint_only", DeclineProbeUnknown, "echo", &Requirements{OS: new(string)}, &node, ErrDeclineNotAllowed},
+		{"memory_without_node", DeclineMemory, "echo", &Requirements{MemoryMB: &mb}, nil, ErrDeclineNotAllowed},
+		{"unknown_reason", DeclineReason("x"), "echo", &Requirements{MemoryMB: &mb}, &node, ErrInvalidRequest},
+		// ADR-0025 Section 7.4: container_unavailable only for a container attempt.
+		{"container_unavailable_on_container", DeclineContainerUnavailable, ContainerTaskType, &Requirements{MemoryMB: &mb}, &node, nil},
+		{"container_unavailable_on_container_without_node", DeclineContainerUnavailable, ContainerTaskType, &Requirements{MemoryMB: &mb}, nil, nil},
+		{"container_unavailable_on_echo", DeclineContainerUnavailable, "echo", &Requirements{MemoryMB: &mb}, &node, ErrDeclineNotAllowed},
+		{"container_unavailable_on_empty_type", DeclineContainerUnavailable, "", &Requirements{MemoryMB: &mb}, &node, ErrDeclineNotAllowed},
+		{"memory_on_container", DeclineMemory, ContainerTaskType, &Requirements{MemoryMB: &mb}, &node, nil},
 	} {
-		if err := ValidateDecline(tc.reason, tc.req, tc.node); !errors.Is(err, tc.want) {
+		if err := ValidateDecline(tc.reason, tc.taskType, tc.req, tc.node); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
 		}
 	}

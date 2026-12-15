@@ -236,6 +236,29 @@ var DeclineCases = []DeclineCase{
 		// ADR-0024 AM-1 (V3-1b): stored (migration 000012) and worker-scoped like probe_unknown.
 		declCooldownCase(t, nh, domain.DeclineContainerUnavailable, []declTarget{{"w_a1", "A", false}, {"w_a2", "A", true}, {"w_b1", "B", true}})
 	}},
+	{"ContainerUnavailableOnlyForContainerAttempts", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
+		// ADR-0025 Section 7.4 (AM-4, V3-2g): container_unavailable for a non-container attempt is
+		// ErrDeclineNotAllowed and writes nothing; the same decline of a container attempt is accepted.
+		d := dSetup(t, nh)
+		d.submit(t, "job_echo", 3)
+		att := placeDispatch(t, d.h, "job_echo", "w_a1")
+		if _, err := d.decline(att, domain.DeclineContainerUnavailable, 5); !errors.Is(err, domain.ErrDeclineNotAllowed) {
+			t.Fatalf("container_unavailable on a %s attempt: %v, want ErrDeclineNotAllowed", placeTask, err)
+		}
+		if j := d.job(t, "job_echo"); j.State != domain.StateRunning {
+			t.Fatalf("job after the refused decline: %s, want RUNNING (nothing written)", j.State)
+		}
+		atts, err := d.h.Repo.ListAttemptsByJob(context.Background(), "job_echo")
+		if err != nil || len(atts) != 1 || atts[0].State != domain.AttemptRunning || atts[0].DeclineReason != nil {
+			t.Fatalf("attempts after the refused decline: %+v, %v; want one RUNNING attempt without a decline reason", atts, err)
+		}
+		// Positive control: the same reason on a container attempt.
+		placeSubmitTask(t, d.h, "job_ctr", domain.ContainerTaskType, admReq(512, "", ""))
+		att = placeDispatch(t, d.h, "job_ctr", "w_a2")
+		if j, err := d.decline(att, domain.DeclineContainerUnavailable, 5); err != nil || j.State != domain.StateQueued {
+			t.Fatalf("container_unavailable on a container attempt: %v, %v; want QUEUED", j, err)
+		}
+	}},
 	{"CooldownWindowBoundary", func(t *testing.T, nh func(t *testing.T) PlacementHarness) {
 		// The cool-down is live while finished_at > now - cooldown (V4): a decline exactly cooldown old is not
 		// live, one second younger is. admSettings has a 10 minute cool-down; admRefresh moves the clock 1 s.
@@ -618,7 +641,11 @@ func declCooldownCase(t *testing.T, nh func(t *testing.T) PlacementHarness, reas
 				c := admUse(t, h, admSettings())
 				nodes := map[string]string{"A": admNode(t, h, 1, "linux", "amd64", 4096, 4096), "B": admNode(t, h, 2, "linux", "amd64", 4096, 4096)}
 				a, b := nodes["A"], nodes["B"]
-				placeSubmit(t, h, "job_1", admReq(512, "", ""))
+				taskType := placeTask
+				if reason == domain.DeclineContainerUnavailable {
+					taskType = domain.ContainerTaskType // allowed only on a container attempt (ADR-0025 Section 7.4)
+				}
+				placeSubmitTask(t, h, "job_1", taskType, admReq(512, "", ""))
 				h.Advance(t, p.advance) // the age arm needs an old job; the decline comes after
 				admWorker(t, h, "w_a1", &a, true, 1, false)
 				admWorker(t, h, "w_a2", &a, true, 1, false)
