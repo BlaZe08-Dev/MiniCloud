@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/platform"
 )
 
@@ -101,3 +102,20 @@ func SetPendingStatusBaseForTest(d time.Duration) func() {
 	pendingStatusBase = d
 	return func() { pendingStatusBase = old }
 }
+
+// SetRenewStepForTest sets the hook called after each step of a key and certificate replacement; it
+// returns the restore.
+func SetRenewStepForTest(f func(step string) error) func() {
+	old := renewStep
+	renewStep = f
+	return func() { renewStep = old }
+}
+
+// SetupTLSForTest runs the agent's TLS setup (including recovery of an unfinished renewal).
+func SetupTLSForTest(a *Agent) error { return a.setupTLS() }
+
+// RenewNodeCertForTest renews the node certificate once.
+func RenewNodeCertForTest(ctx context.Context, a *Agent) error { return a.renewNodeCert(ctx) }
+
+// NodeCertSerialForTest is the serial of the certificate the agent uses.
+func NodeCertSerialForTest(a *Agent) string { return pki.CertSerial(a.nodeCert.Load().Leaf) }

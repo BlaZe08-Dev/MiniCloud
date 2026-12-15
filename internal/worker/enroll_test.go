@@ -335,3 +335,103 @@ func TestWorker_RenewsAtTwoThirds(t *testing.T) {
 		}
 	}
 }
+
+// approvedNodeOnDisk enrolls and approves a node in repo whose certificate was issued age ago, and
+// writes its key and certificate into a fresh node state directory. It returns the worker config and
+// the issued certificate.
+func approvedNodeOnDisk(t *testing.T, srvURL, caFile string, repo *storage.InMemoryRepository, iss *pki.Issuer, age time.Duration) (*config.WorkerConfig, *pki.NodeCert) {
+	t.Helper()
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "state")
+	nodeID, err := platform.LoadOrCreateNodeID(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, csr, _ := pki.NewNodeKey(nodeID)
+	nc, err := iss.IssueNode(csr, nodeID, time.Now().Add(-age))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred := &storage.NodeCredential{Serial: nc.Serial, NodeID: nodeID, Fingerprint: nc.Fingerprint, NotBefore: nc.NotBefore, NotAfter: nc.NotAfter}
+	_, hash, _ := storage.NewEnrollToken()
+	if err := repo.CreateEnrollToken(ctx, &storage.EnrollmentToken{ID: "et_" + nc.Serial[:8], Hash: hash, CreatedBy: "cl_admin"}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Enroll(ctx, hash, "", cred); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.ApproveNodeCredential(ctx, nodeID, cred.Fingerprint, "cl_admin"); err != nil {
+		t.Fatal(err)
+	}
+	pkitest.Write(t, dir, "node", nc.PEM, key)
+	if err := os.Chmod(filepath.Join(dir, "node.key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return &config.WorkerConfig{WorkerID: "w1", CoordinatorURL: srvURL, CAFile: caFile, TotalSlots: 1,
+		HeartbeatInterval: time.Second, NodeStateDir: dir}, nc
+}
+
+// TestWorker_RenewalCrashAtEachStep (F-V3-2c-audit-1): a renewal stopped after each of its four
+// steps (new key written, new certificate written, key installed, certificate installed) never
+// leaves the worker without a usable pair. A new agent's TLS setup loads a matching pair (the old
+// one if only the new key was written, else the new one), the installed files are that pair, no
+// pending file is left, and the loaded credential is approved on the coordinator; this holds also
+// when the first recovery attempt itself stops after installing the key. Control: a renewal
+// with no crash installs the new pair.
+func TestWorker_RenewalCrashAtEachStep(t *testing.T) {
+	srv, repo, caFile, iss := authCoordinator(t)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		step   string
+		newOne bool
+	}{{"key-written", false}, {"cert-written", true}, {"key-installed", true}, {"cert-installed", true}, {"", true}} {
+		cfg, old := approvedNodeOnDisk(t, srv.URL, caFile, repo, iss, 0)
+		a := worker.NewAgent(cfg, executor.NewRegistry())
+		if err := worker.SetupTLSForTest(a); err != nil {
+			t.Fatal(err)
+		}
+		crash := errors.New("crash")
+		restore := worker.SetRenewStepForTest(func(s string) error {
+			if s == tc.step {
+				return crash
+			}
+			return nil
+		})
+		err := worker.RenewNodeCertForTest(ctx, a)
+		restore()
+		if (tc.step != "") != errors.Is(err, crash) {
+			t.Fatalf("step %q: renew = %v", tc.step, err)
+		}
+
+		// A recovery that itself stops after installing the key must leave a recoverable state too.
+		restore = worker.SetRenewStepForTest(func(s string) error {
+			if s == "key-installed" {
+				return crash
+			}
+			return nil
+		})
+		_ = worker.SetupTLSForTest(worker.NewAgent(cfg, executor.NewRegistry()))
+		restore()
+
+		b := worker.NewAgent(cfg, executor.NewRegistry())
+		if err := worker.SetupTLSForTest(b); err != nil {
+			t.Fatalf("step %q: the restarted worker has no usable pair: %v", tc.step, err)
+		}
+		serial := worker.NodeCertSerialForTest(b)
+		if (serial != old.Serial) != tc.newOne {
+			t.Fatalf("step %q: loaded serial %s (old %s), want new=%v", tc.step, serial, old.Serial, tc.newOne)
+		}
+		disk, err := pki.LoadNodeCert(filepath.Join(cfg.NodeStateDir, "node.crt"), filepath.Join(cfg.NodeStateDir, "node.key"))
+		if err != nil || pki.CertSerial(disk.Leaf) != serial {
+			t.Fatalf("step %q: installed pair %v, err %v; want serial %s", tc.step, disk, err, serial)
+		}
+		for _, f := range []string{"node.crt.new", "node.key.new"} {
+			if _, err := os.Stat(filepath.Join(cfg.NodeStateDir, f)); err == nil {
+				t.Fatalf("step %q: %s left behind", tc.step, f)
+			}
+		}
+		if c, err := repo.AuthenticateNodeCert(ctx, serial, pki.CertFingerprint(disk.Leaf)); err != nil || c.State != storage.NodeStateApproved {
+			t.Fatalf("step %q: loaded credential %+v %v, want approved", tc.step, c, err)
+		}
+	}
+}

@@ -80,7 +80,7 @@ func (a *Agent) setupTLS() error {
 	if err != nil {
 		return err
 	}
-	cert, err := pki.LoadNodeCert(certFile, keyFile)
+	cert, err := loadNodePair(certFile, keyFile)
 	if err != nil {
 		return fmt.Errorf("node certificate: %w (enroll this node first: worker enroll --token-file <file>)", err)
 	}
@@ -230,17 +230,101 @@ func (a *Agent) renewNodeCert(ctx context.Context) error {
 	if id, ok := pki.NodeIDFromCert(pair.Leaf); !ok || id != nodeID {
 		return errors.New("the renewed certificate names another node")
 	}
-	// shortcut: a crash between these two writes leaves a key and certificate that do not match; the
-	// worker then refuses to start and the node is enrolled again. Upgrade to one atomic pair write if seen.
-	if err := pki.WriteFile(keyFile, keyPEM, 0o600, true); err != nil {
-		return fmt.Errorf("writing the renewed node key: %w", err)
-	}
-	if err := pki.WriteFile(certFile, []byte(out.Certificate), 0o644, true); err != nil {
-		return fmt.Errorf("writing the renewed node certificate: %w", err)
+	if err := writeNodePair(certFile, keyFile, []byte(out.Certificate), keyPEM); err != nil {
+		return err
 	}
 	a.nodeCert.Store(&pair)
 	slog.Info("node certificate renewed", "not_after", pair.Leaf.NotAfter, "fingerprint", "sha256:"+hex.EncodeToString(pki.CertFingerprint(pair.Leaf)))
 	return nil
+}
+
+// renewStep is a test seam called after each step of writeNodePair; an error stops it there, as a
+// crash would.
+var renewStep = func(step string) error { return nil }
+
+// pendingSuffix names the files of a pair that is written but not yet installed.
+const pendingSuffix = ".new"
+
+// writeNodePair replaces the node key and certificate without ever leaving only a mismatched pair
+// (F-V3-2c-audit-1): the new pair is written to <file>.new, checked to be a matching pair, then
+// installed by renaming the key and then the certificate. At every point some complete matching pair
+// exists on disk, and loadNodePair finds it.
+func writeNodePair(certFile, keyFile string, certPEM, keyPEM []byte) error {
+	certNew, keyNew := certFile+pendingSuffix, keyFile+pendingSuffix
+	if err := pki.WriteFile(keyNew, keyPEM, 0o600, true); err != nil {
+		return fmt.Errorf("writing the new node key: %w", err)
+	}
+	if err := renewStep("key-written"); err != nil {
+		return err
+	}
+	if err := pki.WriteFile(certNew, certPEM, 0o644, true); err != nil {
+		return fmt.Errorf("writing the new node certificate: %w", err)
+	}
+	if err := renewStep("cert-written"); err != nil {
+		return err
+	}
+	if _, err := pki.LoadNodeCert(certNew, keyNew); err != nil {
+		return fmt.Errorf("the new node key and certificate do not load as a pair: %w", err)
+	}
+	return installPair(certFile, keyFile, certNew, keyNew)
+}
+
+// installPair moves a matching pair to certFile and keyFile, key first, and removes leftover pending
+// files. A crash between the two renames leaves the new key installed and the new certificate still
+// pending, which loadNodePair pairs again.
+func installPair(certFile, keyFile, certSrc, keySrc string) error {
+	if keySrc != keyFile {
+		if err := os.Rename(keySrc, keyFile); err != nil {
+			return fmt.Errorf("installing the node key: %w", err)
+		}
+	}
+	if err := renewStep("key-installed"); err != nil {
+		return err
+	}
+	if certSrc != certFile {
+		if err := os.Rename(certSrc, certFile); err != nil {
+			return fmt.Errorf("installing the node certificate: %w", err)
+		}
+	}
+	if err := renewStep("cert-installed"); err != nil {
+		return err
+	}
+	for _, p := range []string{certFile + pendingSuffix, keyFile + pendingSuffix} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// loadNodePair loads the node certificate and key, recovering from a renewal that stopped part way:
+// of the complete matching pairs on disk it takes the newest (both pending files, then a pending file
+// with an installed one, then the installed pair), installs it, and removes stale pending files.
+func loadNodePair(certFile, keyFile string) (*tls.Certificate, error) {
+	certNew, keyNew := certFile+pendingSuffix, keyFile+pendingSuffix
+	_, errC := os.Lstat(certNew)
+	_, errK := os.Lstat(keyNew)
+	if errors.Is(errC, fs.ErrNotExist) && errors.Is(errK, fs.ErrNotExist) {
+		return pki.LoadNodeCert(certFile, keyFile) // the normal case
+	}
+	for _, c := range [][2]string{{certNew, keyNew}, {certFile, keyNew}, {certNew, keyFile}} {
+		if _, err := pki.LoadNodeCert(c[0], c[1]); err == nil {
+			slog.Warn("node key and certificate: finishing a renewal that stopped part way")
+			if err := installPair(certFile, keyFile, c[0], c[1]); err != nil {
+				return nil, err
+			}
+			return pki.LoadNodeCert(certFile, keyFile)
+		}
+	}
+	cert, err := pki.LoadNodeCert(certFile, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	slog.Warn("node key and certificate: discarding an unfinished renewal")
+	if err := installPair(certFile, keyFile, certFile, keyFile); err != nil {
+		return nil, err
+	}
+	return cert, nil
 }
 
 // Enroll is `worker enroll` (Section 6.2 steps 3 to 5): it makes the node's key locally, sends only a
@@ -313,11 +397,8 @@ func Enroll(ctx context.Context, cfg *config.WorkerConfig, token, displayName st
 	if id, ok := pki.NodeIDFromCert(pair.Leaf); !ok || id != nodeID {
 		return "", "", errors.New("the coordinator's certificate names another node")
 	}
-	if err := pki.WriteFile(keyFile, keyPEM, 0o600, force); err != nil {
-		return "", "", fmt.Errorf("writing the node key: %w", err)
-	}
-	if err := pki.WriteFile(certFile, []byte(out.Certificate), 0o644, force); err != nil {
-		return "", "", fmt.Errorf("writing the node certificate: %w", err)
+	if err := writeNodePair(certFile, keyFile, []byte(out.Certificate), keyPEM); err != nil {
+		return "", "", err
 	}
 	return nodeID, pki.Fingerprint([]byte(out.Certificate)), nil
 }
