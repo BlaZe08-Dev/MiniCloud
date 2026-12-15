@@ -570,6 +570,7 @@ When processing attempt results (`POST /result`) and lease renewals (`POST /rene
 
 | Priority | Condition | HTTP Status | Error Code | Diagnostic Event Written? | Worker Action |
 |---|---|---|---|:---:|---|
+| 0 | Pre-lock credential check (`ADR-0025` Section 6.6, `AM-1`, V3-2d): target job missing -> `404 JOB_NOT_FOUND`; unknown or foreign attempt ID -> `409 STALE_ATTEMPT_REJECTED`; lease token digest mismatch (constant-time) -> `409 STALE_ATTEMPT_REJECTED`; `worker_id` mismatch -> `403 WORKER_MISMATCH` | 404 / 409 / 403 | `JOB_NOT_FOUND` / `STALE_ATTEMPT_REJECTED` / `WORKER_MISMATCH` | No | Final: Worker halts execution, frees capacity slot, does not report result (nothing written; job row not locked) |
 | 1 | Target Job is already in a terminal state (`SUCCEEDED`, `FAILED`, `CANCELLED`) | 409 Conflict | `JOB_ALREADY_TERMINAL` | Yes on commit (`DIAGNOSTIC_LATE_RESULT`); None on renew | Final: Worker halts execution, frees capacity slot, does not report result |
 | 2 | Attempt state is `LOST` (swept by coordinator lease sweeper) | 409 Conflict | `LEASE_EXPIRED` | Yes on commit (`DIAGNOSTIC_LATE_RESULT`); None on renew | Final: Worker halts execution, frees capacity slot, does not report result |
 | 3 | Attempt state is not `RUNNING`, attempt superseded, lease token mismatch, or unknown attempt ID (`domain.ErrStaleAttempt`) | 409 Conflict | `STALE_ATTEMPT_REJECTED` | No | Final: Worker halts execution, frees capacity slot, does not report result |
@@ -577,6 +578,8 @@ When processing attempt results (`POST /result`) and lease renewals (`POST /rene
 | 5 | Reporting worker does not exist | 404 Not Found | `WORKER_NOT_FOUND` | No | Final: Worker halts execution, does not report result |
 | 6 | Target job does not exist | 404 Not Found | `JOB_NOT_FOUND` | No | Final: Worker halts execution, does not report result |
 | — | Decline not allowed (`POST /decline` on a job without `memory_mb` demand, or `memory` decline by an attempt with no `node_id`) | 409 Conflict | `DECLINE_NOT_ALLOWED` | No | Final: Worker does not decline zero-demand jobs |
+
+*Note on V3-2d Priority 0 (`ADR-0025` Section 6.6, AM-1)*: Since V3-2d (in both `off` and `on` modes), `CommitAttempt`, `RenewLease`, and `DeclineAttempt` verify the job exists, the attempt belongs to that job, the lease token matches (constant-time), and `worker_id` matches **before** locking the `jobs` row or evaluating Priorities 1–3. Consequently, a wrong token on a terminal job or `LOST` attempt, or an unknown/foreign attempt ID on a terminal job, now returns `409 STALE_ATTEMPT_REJECTED` with nothing written and no `DIAGNOSTIC_LATE_RESULT` (the sweeper closes any still-`RUNNING` attempt at lease expiry); a right token with a wrong `worker_id` on a terminal, `LOST`, superseded, or closed attempt returns `403 WORKER_MISMATCH` with nothing written. Valid requests and unknown job IDs preserve their exact prior answers.
 
 *Note on Diagnostic Events and Renewal Rejections*: Renewal rejections (`POST /renew`) write no event to `job_events` under any circumstance (confirmed by code reading in `internal/storage/postgres/leases.go` func `RenewLease` and `internal/storage/inmemory.go` func `RenewLease`); diagnostic events (`DIAGNOSTIC_LATE_RESULT`) are written exclusively on result commits (`POST /result`). An unknown attempt ID on renew under a real job returns 409 `STALE_ATTEMPT_REJECTED` (Priority 3), not 404 `ATTEMPT_NOT_FOUND`, exactly as for commit (orchestrator decision; see `docs/phase4-plan.md` section "Orchestrator decisions recorded for Phase 4 implementation" and test `TestAPI_RenewLease_SuccessAndStaleRejection`). Row 6 (`JOB_NOT_FOUND`) applies only when the target job itself does not exist.
 
@@ -660,7 +663,7 @@ When not local-only: the four routes return 404; `GET /v1/workers` has no `node_
 
 When local-only: `GET /v1/workers` shows `node_id` on every worker, a string or `null`. `POST /v1/workers/register` takes `node_id` absent or `null` as NULL; a string must be a valid node ID of a registered node, else 400 `INVALID_REQUEST`; any other JSON type is 400 `INVALID_REQUEST`.
 
-This is a network restriction, not authentication. Anything that reaches the loopback address passes (every local process, a container with host networking, a port forward). A reverse proxy on the same machine defeats it, because the coordinator cannot see that the client is remote. The check reads the configured address, not the sockets actually opened. A UUID is not proof of identity, so a caller who can reach the routes can impersonate a node. Authentication is V3-2.
+This is a network restriction, not authentication. Anything that reaches the loopback address passes (every local process, a container with host networking, a port forward). A reverse proxy on the same machine defeats it, because the coordinator cannot see that the client is remote. The check reads the configured address, not the sockets actually opened. A UUID is not proof of identity, so a caller who can reach the routes can impersonate a node. Under `MINICLOUD_AUTH_MODE=on` (V3-2c, AM-3), node routes are served on any address to authenticated nodes with matching mTLS certificates; under `off`, non-loopback `MINICLOUD_HTTP_ADDR` is refused at startup (OD-40 A).
 
 ### 7.6 Worker node reporting (V2-1d)
 
@@ -722,3 +725,41 @@ Allowed `reason` values: `"memory"` or `"probe_unknown"`.
 | `404 Not Found` with another code, `405 Method Not Allowed`, or `400 Bad Request` other than `MALFORMED_JSON` | Emit one `TRANSIENT` failure on `/result` (exit code `1`, empty output, error `declined: coordinator has no decline endpoint` or `declined: rejected by coordinator (HTTP 400)`) |
 | `400 MALFORMED_JSON`, `5xx`, `408 Request Timeout`, `429 Too Many Requests`, or transport error | Retry with backoff until the result delivery budget expires |
 | Any other `4xx` | Final and silent (the lease expires and the job is reclaimed) |
+
+---
+
+## 9. Authentication, Transport Security & Limits (V3-2, [ADR-0025](adr/0025-authentication-and-transport-security.md))
+
+When `MINICLOUD_AUTH_MODE=off` (default), plain HTTP is served on loopback addresses only (`127.0.0.1` or `[::1]`; non-loopback is refused at startup, OD-40 A), and no credential middleware or admin/enroll routes are registered. When `MINICLOUD_AUTH_MODE=on`, the coordinator requires PostgreSQL, serves TLS 1.3 (`VerifyClientCertIfGiven`, MiniCloud `ClientCAs`) behind `LimitListener`, and enforces credentials on every route except `GET /healthz` and `GET /readyz`.
+
+### 9.1 Auth Headers, mTLS, and Route Access
+- **API Client Bearer Tokens (OD-37 A):** Clients send `Authorization: Bearer mct_<43 base64url chars>`. Missing, malformed, unknown, expired, or revoked tokens, and tokens of disabled clients, receive a uniform `401 UNAUTHENTICATED` JSON body with `WWW-Authenticate: Bearer` and `Connection: close`.
+- **Node mTLS Certificates (OD-38 C, OD-45 A):** Workers and nodes present a MiniCloud-CA ECDSA P-256 client certificate whose URI SAN is `minicloud:node:<uuid>`. Expired or foreign-CA certificates fail at the TLS handshake; revoked or unknown certificates receive `401 UNAUTHENTICATED` in middleware before any handler runs (`AM-7`).
+- **Pending Gate (OD-39 D):** A valid `pending` node certificate may only call `GET /v1/enroll/status`; every other route (including worker, node, and `POST /v1/enroll/renew`) returns `403 NODE_PENDING_APPROVAL`.
+- **Scopes & Ownership (OD-41 B, OD-46 A):** Client routes check scopes (`jobs:submit`, `jobs:read` / `jobs:read_all`, `jobs:cancel` / `jobs:cancel_all`, `cluster:read`, `admin`; missing scope returns `403 FORBIDDEN`). Cross-owner `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/attempts`, and `POST /v1/jobs/{id}/cancel` return `404 JOB_NOT_FOUND` (indistinguishable from a missing job) unless the caller holds `jobs:read_all` / `jobs:cancel_all` / `admin`.
+- **Cross-Node Binding (SEC-070):** Approved node certificates may only call worker and node write routes (`POST /v1/workers/register`, `heartbeat`, `poll`, `result`, `renew`, `decline`, `POST /v1/nodes/register`, `POST /v1/nodes/{node_id}/telemetry`). Mismatched `node_id` returns `403 FORBIDDEN`; a worker ID bound to another node returns `403 WORKER_MISMATCH`. Node certificates on client/admin routes and bearer tokens on node routes return `403 FORBIDDEN`.
+
+### 9.2 Enrollment, Approval, and Admin Routes (`on` mode only)
+- `POST /v1/enroll` — Open to callers presenting a valid one-time `mce_` enrollment token and an ECDSA P-256 CSR (`CheckSignature()` verified; subject and SANs set by coordinator). Returns `201 Created` with `state: "pending"`, signed certificate PEM, SHA-256 fingerprint, and `not_after`.
+- `GET /v1/enroll/status` — Node mTLS (`pending` or `approved`). Returns `200 OK` `{"node_id":"...","state":"pending"|"approved"}`.
+- `POST /v1/enroll/renew` — Approved node mTLS + new ECDSA P-256 CSR. Returns `200 OK` with a new `approved` certificate.
+- **Admin Client & Token Routes (`admin` scope):** `POST /v1/admin/clients`, `GET /v1/admin/clients`, `POST /v1/admin/clients/{id}/disable`, `POST /v1/admin/tokens` (sets `Cache-Control: no-store`, prints raw `mct_` token once), `GET /v1/admin/tokens`, `POST /v1/admin/tokens/{id}/revoke`.
+- **Admin Enrollment, Node & Audit Routes (`admin` scope):** `POST /v1/admin/enroll-tokens`, `POST /v1/admin/enroll-tokens/{id}/revoke`, `GET /v1/admin/nodes/credentials`, `POST /v1/admin/nodes/{node_id}/approve` (requires `fingerprint_sha256` matching the pending credential), `POST /v1/admin/nodes/{node_id}/revoke`, `GET /v1/admin/audit?since=<duration>&limit=<1..1000>`.
+
+### 9.3 New Error Codes, `Retry-After`, and `Connection: close`
+| HTTP Status | Error Code | When Returned |
+|---|---|---|
+| `401 Unauthorized` | `UNAUTHENTICATED` | Missing/invalid/expired/revoked bearer token, disabled client, missing/revoked/unknown node cert, or invalid/used/expired/revoked/mismatched `mce_` token (`WWW-Authenticate: Bearer`, `Connection: close`) |
+| `403 Forbidden` | `FORBIDDEN` | Valid principal lacks required scope, wrong principal kind for route, or `node_id` mismatch on node routes |
+| `403 Forbidden` | `NODE_PENDING_APPROVAL` | `pending` node certificate calling any route other than `GET /v1/enroll/status` |
+| `403 Forbidden` | `WORKER_MISMATCH` | Worker ID bound to a different node's certificate (also pre-lock attempt worker mismatch in V3-2d) |
+| `404 Not Found` | `CLIENT_NOT_FOUND` / `TOKEN_NOT_FOUND` / `ENROLL_TOKEN_NOT_FOUND` | Missing admin client, API token, or enrollment token ID |
+| `409 Conflict` | `CLIENT_EXISTS` / `CLIENT_DISABLED` | Duplicate client name or issuing a token for a disabled client |
+| `409 Conflict` | `NODE_ALREADY_ENROLLED` | Unbound enrollment token used for a node UUID with an active credential |
+| `409 Conflict` | `NODE_NOT_PENDING` | `approve` called when no pending credential matches `fingerprint_sha256` |
+| `429 Too Many Requests` | `RATE_LIMITED` | Per-client `POST /v1/jobs` token bucket exhausted (`Retry-After: 1`) |
+| `429 Too Many Requests` | `QUEUE_LIMIT` | Per-client open-job cap reached (`Retry-After: 1`) |
+| `503 Service Unavailable` | `QUEUE_FULL` | Global open-job cap reached (`Retry-After: 1`) |
+
+- **`Retry-After` Rules:** `writeError` sets `Retry-After: 1` (when not already set) on `503 SERVICE_UNAVAILABLE`, `503 QUEUE_FULL`, `429 RATE_LIMITED` (the refill time of one token at integer `rps >= 1`), and `429 QUEUE_LIMIT`. `429 NODE_LIMIT_REACHED` has no `Retry-After`; `429 RATE_LIMITED` on `POST /v1/nodes/register` uses the computed `Retry-After` from `writeNodeError`.
+- **`Connection: close`:** Set on `GET /healthz`, `GET /readyz`, and `401 UNAUTHENTICATED` responses so unauthenticated callers and probes cannot hold `LimitListener` connection slots via HTTP keep-alive.
