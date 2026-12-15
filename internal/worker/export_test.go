@@ -94,3 +94,10 @@ var ErrProbeBusyForTest = errProbeBusy
 
 // QuickRepollDelaysForTest are the sleeps after the empty polls that follow a commit (WORKER-REPOLL).
 var QuickRepollDelaysForTest = quickRepollDelays
+
+// SetPendingStatusBaseForTest shortens the first wait of the pending-approval loop; it returns the restore.
+func SetPendingStatusBaseForTest(d time.Duration) func() {
+	old := pendingStatusBase
+	pendingStatusBase = d
+	return func() { pendingStatusBase = old }
+}

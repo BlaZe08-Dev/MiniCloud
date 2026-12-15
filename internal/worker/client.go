@@ -3,6 +3,7 @@ package worker
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -126,6 +127,8 @@ type Agent struct {
 	registry   *executor.Registry
 	httpClient *http.Client
 	clock      Clock
+	// nodeCert is the node's mTLS certificate (enroll.go setupTLS); nil with an http coordinator URL.
+	nodeCert *tls.Certificate
 
 	// running counts the attempts handed to an attempt goroutine that have not finished
 	// (ADR-0019 Section 2.1). It changes only while the attempt holds a slot token, so
@@ -222,6 +225,18 @@ func (a *Agent) Run(ctx context.Context) error {
 		"coordinator_url", a.cfg.CoordinatorURL,
 		"slots", a.cfg.TotalSlots,
 	)
+
+	// TLS and node identity (ADR-0025 V3-2c): with an https URL the node certificate is the
+	// credential, and nothing is registered or polled until the coordinator has approved it.
+	if err := a.setupTLS(); err != nil {
+		return err
+	}
+	if err := a.waitApproved(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
 
 	// 0. Node reporting (opt-in): startup checks, then one synchronous node registration, before any
 	// worker registration (D2, D9, D10). nil when reporting is off.

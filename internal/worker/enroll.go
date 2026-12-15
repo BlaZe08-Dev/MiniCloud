@@ -1,0 +1,243 @@
+package worker
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/platform"
+)
+
+// Node identity on the worker side (ADR-0025 Sections 4.4, 6.1 and 6.2, slice V3-2c).
+
+// PendingStatusMaxBackoff caps the wait between GET /v1/enroll/status calls while the node is
+// pending approval (Section 6.2 step 9) [Proposed; placeholder].
+const PendingStatusMaxBackoff = 30 * time.Second
+
+// pendingStatusBase is the first wait of that loop; a test seam.
+var pendingStatusBase = 2 * time.Second
+
+// ErrNodeRejected stops the worker: the coordinator answered 401 to its certificate.
+var ErrNodeRejected = errors.New("the coordinator refused this node's certificate (rejected, revoked or expired); " +
+	"enroll the node again: worker enroll --token-file <file>")
+
+// NodeCredFiles returns the node certificate and key paths: MINICLOUD_NODE_CERT_FILE and
+// MINICLOUD_NODE_KEY_FILE, else node.crt and node.key in the node state directory.
+func NodeCredFiles(cfg *config.WorkerConfig) (certFile, keyFile string, err error) {
+	certFile, keyFile = cfg.NodeCertFile, cfg.NodeKeyFile
+	if certFile != "" && keyFile != "" {
+		return certFile, keyFile, nil
+	}
+	dir, err := nodeStateDir(cfg)
+	if err != nil {
+		return "", "", err
+	}
+	if certFile == "" {
+		certFile = filepath.Join(dir, "node.crt")
+	}
+	if keyFile == "" {
+		keyFile = filepath.Join(dir, "node.key")
+	}
+	return certFile, keyFile, nil
+}
+
+func nodeStateDir(cfg *config.WorkerConfig) (string, error) {
+	if cfg.NodeStateDir != "" {
+		return cfg.NodeStateDir, nil
+	}
+	d, err := platform.DefaultStateDir()
+	if err != nil {
+		return "", fmt.Errorf("no node state directory can be resolved (set MINICLOUD_NODE_STATE_DIR): %w", err)
+	}
+	return d, nil
+}
+
+// setupTLS builds the agent's transport (ADR-0025 Section 4.4): with an https coordinator URL, TLS 1.3
+// against MINICLOUD_CA_FILE only, redirects refused, and the node certificate as the client
+// certificate; with an http URL and no CA file nothing changes. It replaces the V3-2a process-wide
+// http.DefaultTransport swap. The node's identity is the certificate's; with node reporting on, the
+// stored node ID must be the same node.
+func (a *Agent) setupTLS() error {
+	rt, err := pki.ClientTransport(a.cfg.CoordinatorURL, a.cfg.CAFile)
+	if err != nil || rt == nil {
+		return err
+	}
+	certFile, keyFile, err := NodeCredFiles(a.cfg)
+	if err != nil {
+		return err
+	}
+	cert, err := pki.LoadNodeCert(certFile, keyFile)
+	if err != nil {
+		return fmt.Errorf("node certificate: %w (enroll this node first: worker enroll --token-file <file>)", err)
+	}
+	id, ok := pki.NodeIDFromCert(cert.Leaf)
+	if !ok {
+		return fmt.Errorf("node certificate %s names no node", certFile)
+	}
+	if a.cfg.NodeReportingEnabled {
+		dir, err := nodeStateDir(a.cfg)
+		if err != nil {
+			return err
+		}
+		if stored, err := platform.LoadOrCreateNodeID(dir); err != nil || stored != id {
+			return fmt.Errorf("the node ID in %s is not the node of certificate %s (err %v)", dir, certFile, err)
+		}
+	}
+	if rt, err = pki.NodeClientTransport(a.cfg.CoordinatorURL, a.cfg.CAFile, cert); err != nil {
+		return err
+	}
+	a.httpClient.Transport = rt
+	a.nodeCert = cert
+	return nil
+}
+
+// enrollStatus calls GET /v1/enroll/status and returns the HTTP status and the state.
+func (a *Agent) enrollStatus(ctx context.Context) (int, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.CoordinatorURL+"/v1/enroll/status", nil)
+	if err != nil {
+		return 0, "", err
+	}
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		State string `json:"state"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out)
+	return resp.StatusCode, out.State, nil
+}
+
+// waitApproved is Section 6.2 step 9: with mTLS, ask GET /v1/enroll/status before anything else. While
+// pending, log the certificate fingerprint once (the owner compares it with mc admin node approve) and
+// ask again with backoff, never registering or polling. approved: return nil. 401: ErrNodeRejected.
+// Any other answer or a transport error: retry. ctx ending returns ctx.Err().
+func (a *Agent) waitApproved(ctx context.Context) error {
+	if a.nodeCert == nil {
+		return nil
+	}
+	fp := "sha256:" + hex.EncodeToString(pki.CertFingerprint(a.nodeCert.Leaf))
+	logged := false
+	for failures := 1; ; failures++ {
+		status, state, err := a.enrollStatus(ctx)
+		switch {
+		case err == nil && status == http.StatusOK && state == "approved":
+			return nil
+		case err == nil && status == http.StatusUnauthorized:
+			return ErrNodeRejected
+		case err == nil && status == http.StatusOK && state == "pending":
+			if !logged {
+				slog.Warn("node pending approval; certificate fingerprint " + fp)
+				logged = true
+			}
+		default:
+			slog.Warn("enrollment status check failed; retrying", "status", status, "err", err)
+		}
+		a.pollSleep(ctx, ComputeBackoffWithJitter(failures, pendingStatusBase, PendingStatusMaxBackoff))
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+}
+
+// Enroll is `worker enroll` (Section 6.2 steps 3 to 5): it makes the node's key locally, sends only a
+// CSR with the node ID and the enrollment token over server-authenticated TLS (an https URL and
+// MINICLOUD_CA_FILE are required), and on success writes the key (0600) and the certificate (0644).
+// Nothing is written when enrollment fails. Without force an existing key or certificate is never
+// replaced. It returns the node ID and the certificate fingerprint; the token is never logged or
+// returned in an error.
+func Enroll(ctx context.Context, cfg *config.WorkerConfig, token, displayName string, force bool) (nodeID, fingerprint string, err error) {
+	rt, err := pki.NodeClientTransport(cfg.CoordinatorURL, cfg.CAFile, nil)
+	if err != nil {
+		return "", "", err
+	}
+	if rt == nil {
+		return "", "", errors.New("enrollment needs an https coordinator URL and MINICLOUD_CA_FILE")
+	}
+	dir, err := nodeStateDir(cfg)
+	if err != nil {
+		return "", "", err
+	}
+	if nodeID, err = platform.LoadOrCreateNodeID(dir); err != nil {
+		return "", "", fmt.Errorf("node identity: %w", err)
+	}
+	certFile, keyFile, err := NodeCredFiles(cfg)
+	if err != nil {
+		return "", "", err
+	}
+	if !force {
+		if err := refuseExisting(certFile, keyFile); err != nil {
+			return "", "", err
+		}
+	}
+	keyPEM, csrPEM, err := pki.NewNodeKey(nodeID)
+	if err != nil {
+		return "", "", err
+	}
+	body, _ := json.Marshal(map[string]string{"token": token, "node_id": nodeID, "display_name": displayName, "csr": string(csrPEM)})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.CoordinatorURL+"/v1/enroll", bytes.NewReader(body))
+	if err != nil {
+		return "", "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Transport: rt, Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	switch resp.StatusCode {
+	case http.StatusCreated:
+	case http.StatusUnauthorized:
+		return "", "", errors.New("enrollment token refused (unknown, used, revoked, expired or bound to another node)")
+	default:
+		return "", "", fmt.Errorf("enrollment refused: HTTP %d %s", resp.StatusCode, safeCode(errorCode(raw)))
+	}
+	var out struct {
+		Certificate string `json:"certificate"`
+		Fingerprint string `json:"fingerprint_sha256"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", "", fmt.Errorf("enrollment answer does not parse: %w", err)
+	}
+	pair, err := tls.X509KeyPair([]byte(out.Certificate), keyPEM)
+	if err != nil {
+		return "", "", errors.New("the coordinator's certificate is not for this node's key")
+	}
+	if pair.Leaf == nil {
+		return "", "", errors.New("the coordinator's certificate does not parse")
+	}
+	if id, ok := pki.NodeIDFromCert(pair.Leaf); !ok || id != nodeID {
+		return "", "", errors.New("the coordinator's certificate names another node")
+	}
+	if err := pki.WriteFile(keyFile, keyPEM, 0o600, force); err != nil {
+		return "", "", fmt.Errorf("writing the node key: %w", err)
+	}
+	if err := pki.WriteFile(certFile, []byte(out.Certificate), 0o644, force); err != nil {
+		return "", "", fmt.Errorf("writing the node certificate: %w", err)
+	}
+	return nodeID, pki.Fingerprint([]byte(out.Certificate)), nil
+}
+
+func refuseExisting(paths ...string) error {
+	for _, p := range paths {
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%s exists or cannot be checked; enrolling again replaces the node key (use --force with a token bound to this node)", p)
+		}
+	}
+	return nil
+}

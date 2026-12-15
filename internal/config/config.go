@@ -139,6 +139,11 @@ type WorkerConfig struct {
 	// CAFile is MINICLOUD_CA_FILE (ADR-0025 Section 4.4): the CA the coordinator's certificate is
 	// checked against. Required with an https coordinator URL, refused with any other (pki.ClientTransport).
 	CAFile string
+	// NodeCertFile and NodeKeyFile are MINICLOUD_NODE_CERT_FILE and MINICLOUD_NODE_KEY_FILE (ADR-0025
+	// Section 4.2): the node's mTLS certificate and key, written by `worker enroll` and used with an
+	// https coordinator URL. Empty: node.crt and node.key in the node state directory (internal/worker).
+	NodeCertFile string
+	NodeKeyFile  string
 }
 
 // LoadCoordinatorConfig loads and validates configuration from environment variables.
@@ -522,6 +527,8 @@ func LoadWorkerConfig() (*WorkerConfig, error) {
 		HeartbeatInterval:        heartbeat,
 		LogLevel:                 getEnv("MINICLOUD_LOG_LEVEL", "info"),
 		CAFile:                   os.Getenv("MINICLOUD_CA_FILE"),
+		NodeCertFile:             os.Getenv("MINICLOUD_NODE_CERT_FILE"),
+		NodeKeyFile:              os.Getenv("MINICLOUD_NODE_KEY_FILE"),
 	}
 
 	if cfg.CoordinatorURL == "" {
