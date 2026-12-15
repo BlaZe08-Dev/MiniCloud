@@ -46,6 +46,22 @@ All configuration is loaded from environment variables:
 | `MINICLOUD_RESOURCE_MEMORY_STRATEGY` | unset | Coordinator | `internal/config/config.go`, `internal/domain/placement.go` | Memory headroom strategy; when set, must be `dynamic` (`[Decided]`) |
 | `MINICLOUD_RESOURCE_MEMORY_MIN_FREE_RESERVE_MB` | unset | Coordinator | `internal/config/config.go`, `internal/domain/placement.go` | Minimum free memory reserve in MiB; integer `0`..`8589934591` (`MaxMemoryMinFreeReserveMB`, `[Decided]`) |
 | `MINICLOUD_RESOURCE_MEMORY_RESERVE_PERCENT` | unset | Coordinator | `internal/config/config.go`, `internal/domain/placement.go` | Percentage of total node memory to reserve; integer `0`..`99` (`[Decided]`) |
+| `MINICLOUD_AUTH_MODE` | `off` | Coordinator | `internal/config/config.go` | Authentication mode (`off` or `on`; any other value refused). `off` refuses non-loopback `MINICLOUD_HTTP_ADDR` (OD-40 A); `on` requires `MINICLOUD_STORAGE_DRIVER=postgres` and all four TLS/CA file settings |
+| `MINICLOUD_TLS_CERT_FILE` | `""` | Coordinator | `internal/config/config.go`, `internal/pki/pki.go` | Server TLS certificate PEM path (required with `on`; ignored with `off`; must pair with key and be valid now) |
+| `MINICLOUD_TLS_KEY_FILE` | `""` | Coordinator | `internal/config/config.go`, `internal/pki/pki.go` | Server TLS private key PEM path (required with `on`; mode `0600`/`0400`, owner UID) |
+| `MINICLOUD_TLS_CLIENT_CA_FILE` | `""` | Coordinator | `internal/config/config.go`, `internal/pki/pki.go` | MiniCloud CA certificate PEM path used to verify node mTLS certificates (required with `on`; single CA cert, valid now) |
+| `MINICLOUD_CA_KEY_FILE` | `""` | Coordinator | `internal/config/config.go`, `internal/pki/pki.go` | MiniCloud CA private key PEM path (required with `on` in all setups for enrollment/renewal; PKCS#8 ECDSA P-256, mode `0600`/`0400`, owner UID) |
+| `MINICLOUD_AUDIT_RETENTION` | `0` (keep forever) | Coordinator | `internal/config/config.go`, `internal/coordinator/sweeper.go` | Audit event retention duration (Go duration, read in both `off` and `on` modes; `0` or unset keeps forever; `< 24h`, negative, or unparsable refuses startup) |
+| `MINICLOUD_RATE_LIMIT_RPS` | `200` | Coordinator | `internal/config/config.go`, `internal/api/limits.go` | Per-client `POST /v1/jobs` token-bucket refill rate (requests/sec) under `on`; positive integer (`<= 0` or non-int refused) |
+| `MINICLOUD_RATE_LIMIT_BURST` | `400` | Coordinator | `internal/config/config.go`, `internal/api/limits.go` | Per-client `POST /v1/jobs` token-bucket burst size under `on`; positive integer (`<= 0` or non-int refused) |
+| `MINICLOUD_CLIENT_MAX_OPEN_JOBS` | `1000` | Coordinator | `internal/config/config.go`, `internal/storage/postgres/repository.go` | Strict per-client cap on non-terminal jobs under `on`; positive integer (`<= 0` or non-int refused) |
+| `MINICLOUD_GLOBAL_MAX_OPEN_JOBS` | `10000` | Coordinator | `internal/config/config.go`, `internal/storage/postgres/repository.go` | Global cap on non-terminal jobs in both `off` and `on` modes (bounded by concurrent submitters); positive integer (`<= 0` or non-int refused) |
+| `MINICLOUD_MAX_CONNS` | `256` | Coordinator | `internal/config/config.go`, `internal/api/limits.go` | Maximum concurrent TCP connections accepted by `LimitListener` in both `off` and `on` modes; positive integer (`<= 0` or non-int refused) |
+| `MINICLOUD_CA_FILE` | `""` | Worker, `mc`, `mcbench` | `internal/config/config.go`, `internal/pki/pki.go` | CA certificate PEM path for verifying an `https://` coordinator (required with `https://`; refused with `http://`) |
+| `MINICLOUD_NODE_CERT_FILE` | `""` (`<MINICLOUD_NODE_STATE_DIR>/node.crt`) | Worker, `mcbench` | `internal/config/config.go`, `internal/worker/enroll.go` | Node mTLS client certificate PEM path |
+| `MINICLOUD_NODE_KEY_FILE` | `""` (`<MINICLOUD_NODE_STATE_DIR>/node.key`) | Worker, `mcbench` | `internal/config/config.go`, `internal/worker/enroll.go` | Node mTLS private key PEM path (mode `0600`/`0400`, owner UID) |
+| `MINICLOUD_TOKEN_FILE` | `""` | `mc`, `mcbench` | `internal/pki/token.go` | Bearer token file path (mode `0600`/`0400`, owner UID; checked before `MINICLOUD_TOKEN`; refused with `http://`) |
+| `MINICLOUD_TOKEN` | `""` | `mc`, `mcbench` | `internal/pki/token.go` | Bearer token (`mct_...`; fallback after `MINICLOUD_TOKEN_FILE` and before `$XDG_CONFIG_HOME/minicloud/token` which is `https://`-only; explicit token refused with `http://`) |
 | `MINICLOUD_TEST_DATABASE_URL` | `""` | Test Suites | `internal/storage/postgres/testhelper_test.go` | Isolated database URL for PostgreSQL integration tests (DB name must end in `_test`) |
 
 The three `MINICLOUD_RESOURCE_MEMORY_*` settings are all-or-none (`[Decided]`): setting some without the others stops coordinator startup with an error naming the first missing key; with none set, `POST /v1/jobs` with `requirements.memory_mb` is rejected with `400 INVALID_REQUEST`. All six placement and resource-memory variables above are read by the coordinator only (the worker receives `memory_reserve_mb` per assignment in `resource_check`). The cool-down and the unplaceable limit are described in [ADR-0023](adr/0023-resource-aware-placement.md) Sections 7.2 and 6.1 (`[Decided]`).
@@ -111,4 +127,13 @@ The HTTP API is implemented in `internal/api` and fully specified in [protocol.m
 
 ## Security
 
-Security documentation and risk tracking are maintained in [security/findings.md](security/findings.md) and [security/threat-model.md](security/threat-model.md). In V1, coordinator and worker HTTP endpoints are unauthenticated (accepted risk SEC-004), mitigated by default binding to localhost (`127.0.0.1`). Field sizes, task parameters, and timeouts are bounded as specified in [security/field-limits.md](security/field-limits.md).
+Security documentation and risk tracking are maintained in [security/findings.md](security/findings.md) and [security/threat-model.md](security/threat-model.md). With `MINICLOUD_AUTH_MODE=off` (default), coordinator and worker HTTP endpoints are unauthenticated (accepted risk SEC-004) and non-loopback `MINICLOUD_HTTP_ADDR` values are refused at startup (OD-40 A). With `MINICLOUD_AUTH_MODE=on`, TLS 1.3, bearer tokens, node mTLS with owner approval, scopes, rate/queue/connection limits, and transactional `audit_events` are enforced ([ADR-0025](adr/0025-authentication-and-transport-security.md)). Field sizes, task parameters, and timeouts are bounded as specified in [security/field-limits.md](security/field-limits.md).
+
+### Enabling `MINICLOUD_AUTH_MODE=on` (Runbook)
+1. Initialize the MiniCloud CA and server certificate (with `MINICLOUD_TLS_*` and `MINICLOUD_CA_KEY_FILE` set):
+   - `coordinator ca init [--force]`
+   - `coordinator ca issue-server --host <ip-or-dns> [--force]`
+2. Bootstrap the initial admin client and token (with `MINICLOUD_DATABASE_URL` set):
+   - `coordinator admin bootstrap --name <admin-name>` (prints the `mct_` token once; if the only admin token is lost, disable that row in `api_clients` and re-run `admin bootstrap`).
+3. Start `coordinator` with `MINICLOUD_AUTH_MODE=on`, `MINICLOUD_STORAGE_DRIVER=postgres`, and the four TLS/CA file variables.
+4. Create an enrollment token (`mc admin enroll-token create [--node <uuid>] [--expires 1h]`), run `worker enroll --token-file <path> [--display-name <name>] [--force]` on the worker machine, verify the logged SHA-256 fingerprint, and approve with `mc admin node approve <node_id>`.

@@ -53,6 +53,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-2e-audit | Audit V3-2e rate, open-job, connection and enrollment node limits and measured defaults | Gemini | Claude Code (claude) | agent/claude/V3-2e-audit | in progress |
 | V3-2f | Audit events, job_events actor, retention, sampled auth-failure log, migration 000017 (ADR-0025 V3-2f) | Claude Code (claude) | Gemini | agent/claude/V3-2f | in progress |
 | V3-2f-audit | Audit V3-2f audit events, atomicity, leak scan, sampled auth-failure log, retention, job_events actor, and migration 000015 | Claude Code (claude) | Gemini | agent/gemini/V3-2f-audit | in progress |
+| V3-2h | V3-2 docs, test plan, findings register, ADR-0025/0014 notes (docs only) | Gemini | orchestrator review | agent/gemini/V3-2h | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -196,6 +197,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2f-audit`, based on `origin/agent/claude/V3-2f` (`48fe53d`). Status: in progress.
 - Goal: verify audit event coverage and transactional atomicity (both repositories + fault injection), leak-scan coverage (15 planted secrets), sampled auth-failure logging (OD-43 A, F-V3-2f-2), retention (OD-44 C, 100k-row cost), `job_events` actor, `GET /v1/admin/audit` and `mc admin audit`, migration `000015`, F-V3-2f-1 acceptance, and re-run 4 mutation proofs.
 - Owned files: `reports/gemini/V3-2f-audit.md`, `docs/agents/TASKS.md` (END only).
+
+### V3-2h — V3-2 docs, test plan, findings register, ADR-0025/0014 notes (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V3-2h`, based on `origin/main` at `6d61d90`. Status: in progress.
+- Goal: update ADR-0025 ("Built and measured" section), ADR-0014 (AM-1 amendment), `docs/security/test-plan.md` section 3.2 (AM-7 wording + executed V3-2 rows), `docs/security/findings.md` (SEC-004, SEC-024, SEC-025, SEC-027, SEC-047, SEC-063, SEC-068, SEC-069, SEC-070), `docs/protocol.md`, `docs/configuration.md`, `CHANGELOG.md` [Unreleased] (including OD-40 A AM-10), `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md` (END row and entry only).
+- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0014-lease-model-and-expiry.md`, `docs/security/test-plan.md`, `docs/security/findings.md`, `docs/protocol.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md` (END row and entry only), `reports/gemini/V3-2h.md`.
 
 ## Done
 
