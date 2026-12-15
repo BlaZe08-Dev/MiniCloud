@@ -76,6 +76,8 @@ func configureService(svc *coordinator.Service, cfg *config.CoordinatorConfig) e
 	if err := applyPlacementConfig(svc, cfg); err != nil {
 		return fmt.Errorf("placement settings: %w", err)
 	}
+	svc.SetAuditRetention(cfg.AuditRetention)
+	slog.Info("audit event retention", "retention", cfg.AuditRetention.String(), "keep_forever", cfg.AuditRetention == 0)
 	slog.Info("dispatch policy configured",
 		"policy", svc.DispatchPolicy(),
 		"assignment_accept_window", settings.AcceptWindow.String(),

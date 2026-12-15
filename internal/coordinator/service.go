@@ -78,6 +78,9 @@ type Service struct {
 	clock         Clock
 	workerTimeout time.Duration
 	leaseDuration time.Duration
+	// auditRetention is MINICLOUD_AUDIT_RETENTION (ADR-0025 Section 9.2); 0 keeps audit events
+	// forever. Set before the sweeper starts (SetAuditRetention); read only by the sweeper goroutine.
+	auditRetention time.Duration
 
 	// defaultMaxAttempts applies to a job submitted without max_attempts
 	// (MINICLOUD_DEFAULT_MAX_ATTEMPTS). Written under s.mu then settingsMu, read under settingsMu.
