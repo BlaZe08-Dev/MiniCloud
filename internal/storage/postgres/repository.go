@@ -147,7 +147,8 @@ func (r *Repository) GetJob(ctx context.Context, id string) (*domain.Job, error)
 		       not_before, cancel_requested_at,
 		       assigned_worker_id, assigned_at, assignment_expires_at, assignment_lapses, assignment_fallback_reason,
 		       assigned_node_id, req_memory_mb, req_os, req_arch,
-		                  unplaceable_since, unplaceable_reason, unplaceable_detail, unplaceable_episode_at, waiting_since
+		                  unplaceable_since, unplaceable_reason, unplaceable_detail, unplaceable_episode_at, waiting_since,
+		       owner_client_id
 		FROM jobs
 		WHERE id = $1;
 	`
@@ -177,6 +178,7 @@ func (r *Repository) GetJob(ctx context.Context, id string) (*domain.Job, error)
 		&job.AssignedNodeID,
 		&place.memoryMB, &place.os, &place.arch,
 		&job.UnplaceableSince, &place.reason, &job.UnplaceableDetail, &job.UnplaceableEpisodeAt, &job.WaitingSince,
+		&job.OwnerClientID,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -587,11 +589,12 @@ func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
 	jobQuery := `
 		INSERT INTO jobs (id, task_type, payload, state, max_attempts, timeout_seconds, created_at, updated_at,
 		                  req_memory_mb, req_os, req_arch,
-		                  unplaceable_since, unplaceable_reason, unplaceable_detail, unplaceable_episode_at, waiting_since)
+		                  unplaceable_since, unplaceable_reason, unplaceable_detail, unplaceable_episode_at, waiting_since,
+		                  owner_client_id)
 		VALUES ($1, $2, $3, $4, $5, $6,
 			COALESCE(NULLIF($7, '0001-01-01 00:00:00+00'::timestamptz), CURRENT_TIMESTAMP),
 			COALESCE(NULLIF($8, '0001-01-01 00:00:00+00'::timestamptz), CURRENT_TIMESTAMP),
-			$9, $10, $11, $12, $13, $14, $15, $16
+			$9, $10, $11, $12, $13, $14, $15, $16, $17
 		);
 	`
 	_, err = tx.Exec(ctx, jobQuery, append([]any{
@@ -603,7 +606,7 @@ func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
 		job.TimeoutSeconds,
 		job.CreatedAt,
 		job.UpdatedAt,
-	}, submitPlacementArgs(job)...)...)
+	}, append(submitPlacementArgs(job), job.OwnerClientID)...)...)
 	if err != nil {
 		return mapPgError(err)
 	}

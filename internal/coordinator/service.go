@@ -256,6 +256,12 @@ func (s *Service) SubmitJob(ctx context.Context, taskType string, payload []byte
 // or empty req is no requirement. memory_mb while the memory settings are not configured is refused
 // and nothing is written (Section 4.1 "Demand needs configuration"); os and arch need no setting.
 func (s *Service) SubmitJobWithRequirements(ctx context.Context, taskType string, payload []byte, timeoutSec, maxAttempts int, req *domain.Requirements) (*domain.Job, error) {
+	return s.SubmitJobAs(ctx, nil, taskType, payload, timeoutSec, maxAttempts, req)
+}
+
+// SubmitJobAs is SubmitJobWithRequirements recording owner as the job's owning API client
+// (ADR-0025 Section 7.2); nil means no owner (MINICLOUD_AUTH_MODE=off).
+func (s *Service) SubmitJobAs(ctx context.Context, owner *string, taskType string, payload []byte, timeoutSec, maxAttempts int, req *domain.Requirements) (*domain.Job, error) {
 	if len(payload) > executor.MaxPayloadSizeBytes {
 		return nil, domain.ErrPayloadTooLarge
 	}
@@ -306,6 +312,7 @@ func (s *Service) SubmitJobWithRequirements(ctx context.Context, taskType string
 		CreatedAt:      now,
 		UpdatedAt:      now,
 		Requirements:   req,
+		OwnerClientID:  owner,
 	}
 
 	// Validate and apply transition SUBMITTED -> QUEUED

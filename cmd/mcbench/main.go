@@ -87,6 +87,14 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	// ADR-0025 Section 5.5: the API token is sent as mc sends it (https only, never printed).
+	tok, err := pki.APIToken(rt != nil)
+	if err != nil {
+		return err
+	}
+	if rt != nil {
+		rt = pki.WithBearer(rt, tok)
+	}
 	apiTransport = rt
 	if *policy != "round_robin" && *policy != "fifo_pull" {
 		return fmt.Errorf("--policy must be round_robin or fifo_pull")

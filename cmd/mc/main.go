@@ -29,13 +29,18 @@ func getCoordinatorURL() string {
 }
 
 // client returns the HTTP client for url (ADR-0025 Section 4.4): today's default client for an http
-// URL without MINICLOUD_CA_FILE; for https, TLS 1.3 trusting only that CA, redirects refused.
+// URL without MINICLOUD_CA_FILE; for https, TLS 1.3 trusting only that CA, redirects refused, and the
+// API token (pki.APIToken, Section 5.5) sent as a bearer token.
 func client(url string) (*http.Client, error) {
 	rt, err := pki.ClientTransport(url, os.Getenv("MINICLOUD_CA_FILE"))
+	if err != nil {
+		return http.DefaultClient, err
+	}
+	tok, err := pki.APIToken(rt != nil)
 	if err != nil || rt == nil {
 		return http.DefaultClient, err
 	}
-	return &http.Client{Transport: rt}, nil
+	return &http.Client{Transport: pki.WithBearer(rt, tok)}, nil
 }
 
 func get(url string) (*http.Response, error) {
@@ -70,6 +75,8 @@ func main() {
 		handleAttempts(os.Args[2:])
 	case "workers":
 		handleWorkers(os.Args[2:])
+	case "admin":
+		handleAdmin(os.Args[2:])
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -87,10 +94,16 @@ Usage:
   mc get <job_id>
   mc attempts <job_id>
   mc workers
+  mc admin client create <name> [--scopes jobs:submit,jobs:read,...]
+  mc admin client list | mc admin client revoke <client_id>
+  mc admin token create --client <name> [--expires 2160h]   (prints the token once; at most 8760h)
+  mc admin token list | mc admin token revoke <token_id>
 
 Environment Variables:
   MINICLOUD_COORDINATOR_URL   Coordinator HTTP API base URL (default: http://127.0.0.1:8080)
-  MINICLOUD_CA_FILE           CA certificate for an https coordinator URL (required with https)`)
+  MINICLOUD_CA_FILE           CA certificate for an https coordinator URL (required with https)
+  MINICLOUD_TOKEN_FILE        file holding the API token (mode 0600, preferred); https only
+  MINICLOUD_TOKEN             the API token itself, when no token file is set; https only`)
 }
 
 func handleSubmit(args []string) {

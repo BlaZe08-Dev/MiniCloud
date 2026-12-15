@@ -1,0 +1,193 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"text/tabwriter"
+	"time"
+)
+
+const adminUsage = `Usage:
+  mc admin client create <name> [--scopes jobs:submit,jobs:read,jobs:cancel]
+  mc admin client list
+  mc admin client revoke <client_id>
+  mc admin token create --client <name> [--expires 2160h]
+  mc admin token list
+  mc admin token revoke <token_id>`
+
+// maxTokenExpiry is storage.MaxTokenExpiry (OD-42 A); the coordinator enforces it too.
+const maxTokenExpiry = 8760 * time.Hour
+
+// handleAdmin runs `mc admin ...` against the admin routes (ADR-0025 Section 5.4). Only `token
+// create` ever prints a raw token, once, alone on stdout.
+func handleAdmin(args []string) {
+	if len(args) < 2 {
+		fmt.Fprintln(stderr, adminUsage)
+		exitFunc(1)
+		return
+	}
+	var err error
+	switch args[0] + " " + args[1] {
+	case "client create":
+		err = adminClientCreate(args[2:])
+	case "client list":
+		err = adminList("/v1/admin/clients", "clients", "ID\tNAME\tSCOPES\tCREATED\tDISABLED",
+			func(m map[string]any) []any {
+				return []any{m["id"], m["name"], m["scopes"], m["created_at"], orDash(m["disabled_at"])}
+			})
+	case "client revoke":
+		err = adminPost(args[2:], "/v1/admin/clients/%s/disable", "client disabled")
+	case "token create":
+		err = adminTokenCreate(args[2:])
+	case "token list":
+		err = adminList("/v1/admin/tokens", "tokens", "ID\tCLIENT\tCREATED\tEXPIRES\tREVOKED",
+			func(m map[string]any) []any {
+				return []any{m["id"], m["client_id"], m["created_at"], m["expires_at"], orDash(m["revoked_at"])}
+			})
+	case "token revoke":
+		err = adminPost(args[2:], "/v1/admin/tokens/%s/revoke", "token revoked")
+	default:
+		fmt.Fprintln(stderr, adminUsage)
+		exitFunc(1)
+		return
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "Error: %v\n", err)
+		exitFunc(1)
+	}
+}
+
+func orDash(v any) any {
+	if v == nil {
+		return "-"
+	}
+	return v
+}
+
+// adminDo sends one admin request and returns the body of a 2xx answer.
+func adminDo(method, path string, body any) ([]byte, error) {
+	url := getCoordinatorURL() + path
+	c, err := client(url)
+	if err != nil {
+		return nil, err
+	}
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, url, rd)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	out, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode/100 != 2 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, sanitize(string(out)))
+	}
+	return out, nil
+}
+
+func adminClientCreate(args []string) error {
+	fs := flag.NewFlagSet("admin client create", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	scopes := fs.String("scopes", "", "comma-separated scopes (default jobs:submit,jobs:read,jobs:cancel)")
+	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
+		return fmt.Errorf("a client name is required\n%s", adminUsage)
+	}
+	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
+		return fmt.Errorf("bad arguments\n%s", adminUsage)
+	}
+	req := map[string]any{"name": args[0]}
+	if *scopes != "" {
+		req["scopes"] = strings.Split(*scopes, ",")
+	}
+	out, err := adminDo("POST", "/v1/admin/clients", req)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, sanitizeJSON(string(out)))
+	return nil
+}
+
+func adminTokenCreate(args []string) error {
+	fs := flag.NewFlagSet("admin token create", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	clientName := fs.String("client", "", "client name (required)")
+	expires := fs.Duration("expires", 90*24*time.Hour, "token lifetime, at most 8760h (1 year)")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *clientName == "" {
+		return fmt.Errorf("--client is required\n%s", adminUsage)
+	}
+	if *expires <= 0 || *expires > maxTokenExpiry {
+		return fmt.Errorf("--expires must be above 0 and at most 8760h (1 year)")
+	}
+	out, err := adminDo("POST", "/v1/admin/tokens", map[string]any{"client": *clientName, "expires": expires.String()})
+	if err != nil {
+		return err
+	}
+	var res struct {
+		ID        string `json:"id"`
+		ExpiresAt string `json:"expires_at"`
+		Token     string `json:"token"`
+	}
+	if err := json.Unmarshal(out, &res); err != nil || res.Token == "" {
+		return fmt.Errorf("unexpected reply from the coordinator")
+	}
+	fmt.Fprintf(stderr, "token %s for client %s, expires %s; shown once, store it now (mode 0600)\n",
+		sanitize(res.ID), sanitize(*clientName), sanitize(res.ExpiresAt))
+	fmt.Fprintln(stdout, res.Token)
+	return nil
+}
+
+func adminPost(args []string, pathFmt, done string) error {
+	if len(args) != 1 || !validID(args[0]) {
+		return fmt.Errorf("exactly one id is required\n%s", adminUsage)
+	}
+	if _, err := adminDo("POST", fmt.Sprintf(pathFmt, args[0]), nil); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "%s: %s\n", done, args[0])
+	return nil
+}
+
+// validID keeps a path segment to the coordinator's identifier characters.
+func validID(id string) bool {
+	if id == "" || len(id) > 128 {
+		return false
+	}
+	return strings.Trim(id, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == ""
+}
+
+func adminList(path, key, header string, row func(map[string]any) []any) error {
+	out, err := adminDo("GET", path, nil)
+	if err != nil {
+		return err
+	}
+	var res map[string][]map[string]any
+	if err := json.Unmarshal(out, &res); err != nil {
+		return fmt.Errorf("unexpected reply from the coordinator")
+	}
+	w := tabwriter.NewWriter(stdout, 0, 0, 3, ' ', 0)
+	fmt.Fprintln(w, header)
+	for _, m := range res[key] {
+		cells := row(m)
+		parts := make([]string, len(cells))
+		for i, c := range cells {
+			parts[i] = sanitize(fmt.Sprint(c))
+		}
+		fmt.Fprintln(w, strings.Join(parts, "\t"))
+	}
+	return w.Flush()
+}

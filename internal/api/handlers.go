@@ -17,6 +17,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/logsafe"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -179,6 +180,15 @@ func mapDomainErrorToHTTP(err error) (status int, code string, msg string) {
 		return http.StatusBadRequest, "UNSUPPORTED_CONTRACT_VERSION", "unsupported contract_version"
 	case errors.Is(err, domain.ErrNodeLimitReached):
 		return http.StatusTooManyRequests, "NODE_LIMIT_REACHED", "node limit reached"
+	// Admin codes (ADR-0025 Section 5.4, slice V3-2b).
+	case errors.Is(err, storage.ErrClientNotFound):
+		return http.StatusNotFound, "CLIENT_NOT_FOUND", err.Error()
+	case errors.Is(err, storage.ErrClientExists):
+		return http.StatusConflict, "CLIENT_EXISTS", err.Error()
+	case errors.Is(err, storage.ErrClientDisabled):
+		return http.StatusConflict, "CLIENT_DISABLED", err.Error()
+	case errors.Is(err, storage.ErrTokenNotFound):
+		return http.StatusNotFound, "TOKEN_NOT_FOUND", err.Error()
 	default:
 		var invErr *domain.InvalidStateTransitionError
 		if errors.As(err, &invErr) {
@@ -194,6 +204,8 @@ type Handler struct {
 	coord *coordinator.Service
 	// localOnly mirrors Server.localOnly: node routes served, node_id visible and accepted.
 	localOnly bool
+	// auth mirrors Server.auth: the admin routes' store; nil with MINICLOUD_AUTH_MODE=off.
+	auth storage.AuthRepository
 }
 
 func NewHandler(coord *coordinator.Service) *Handler {
@@ -277,7 +289,7 @@ func (h *Handler) HandleSubmitJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := h.coord.SubmitJobWithRequirements(r.Context(), req.TaskType, req.Payload, timeoutSec, maxAttempts, requirements)
+	job, err := h.coord.SubmitJobAs(r.Context(), ownerOf(r.Context()), req.TaskType, req.Payload, timeoutSec, maxAttempts, requirements)
 	if err != nil {
 		status, code, msg := mapDomainErrorToHTTP(err)
 		writeError(w, status, code, msg)
@@ -295,6 +307,9 @@ func (h *Handler) HandleGetJob(w http.ResponseWriter, r *http.Request) {
 	}
 
 	job, err := h.coord.GetJob(r.Context(), jobID)
+	if err == nil {
+		err = ownerCheck(r.Context(), job, storage.ScopeJobsReadAll)
+	}
 	if err != nil {
 		status, code, msg := mapDomainErrorToHTTP(err)
 		writeError(w, status, code, msg)
@@ -311,7 +326,11 @@ func (h *Handler) HandleListAttempts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	attempts, err := h.coord.ListAttempts(r.Context(), jobID)
+	err := h.checkJobOwner(r.Context(), jobID, storage.ScopeJobsReadAll)
+	var attempts []*domain.Attempt
+	if err == nil {
+		attempts, err = h.coord.ListAttempts(r.Context(), jobID)
+	}
 	if err != nil {
 		status, code, msg := mapDomainErrorToHTTP(err)
 		writeError(w, status, code, msg)
@@ -363,7 +382,11 @@ func (h *Handler) HandleCancelJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := h.coord.CancelJob(r.Context(), jobID)
+	err := h.checkJobOwner(r.Context(), jobID, storage.ScopeJobsCancelAll)
+	var job *domain.Job
+	if err == nil {
+		job, err = h.coord.CancelJob(r.Context(), jobID)
+	}
 	if err != nil {
 		status, code, msg := mapDomainErrorToHTTP(err)
 		writeError(w, status, code, msg)

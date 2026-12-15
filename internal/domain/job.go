@@ -49,6 +49,11 @@ type Job struct {
 	UnplaceableDetail    *string            `json:"-"`
 	UnplaceableEpisodeAt *time.Time         `json:"-"`
 	WaitingSince         *time.Time         `json:"-"`
+
+	// OwnerClientID is the API client that submitted the job (ADR-0025 Section 7.2, slice V3-2b): set
+	// from the authenticated principal with MINICLOUD_AUTH_MODE=on, nil with off. Immutable after
+	// submit and never part of the job view.
+	OwnerClientID *string `json:"-"`
 }
 
 // TransitionTo validates and applies a state transition to the job.

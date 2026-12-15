@@ -47,6 +47,10 @@ type InMemoryRepository struct {
 	// placement holds the inputs of SubmitJob and DispatchNextJob (SetPlacementSettings, ADR-0023
 	// V2-3c decision D5). Guarded by mu.
 	placement PlacementSettings
+
+	// API clients and tokens (ADR-0025, migration 000013). Guarded by mu.
+	clients map[string]*APIClient
+	tokens  map[string]*APIToken
 }
 
 // InMemoryOption allows configuring an InMemoryRepository.
@@ -78,6 +82,8 @@ func NewInMemoryRepository(opts ...InMemoryOption) *InMemoryRepository {
 		attempts: make(map[string]*domain.Attempt),
 		workers:  make(map[string]*domain.Worker),
 		nodes:    make(map[string]*inMemoryNode),
+		clients:  make(map[string]*APIClient),
+		tokens:   make(map[string]*APIToken),
 		events:   make([]*domain.JobEvent, 0),
 		jobOrder: make([]string, 0),
 		clock:    realClock{},
@@ -395,6 +401,9 @@ func (r *InMemoryRepository) SubmitJob(ctx context.Context, job *domain.Job) err
 	}
 	if _, exists := r.jobs[job.ID]; exists {
 		return domain.ErrInvalidRequest
+	}
+	if job.OwnerClientID != nil && r.clients[*job.OwnerClientID] == nil {
+		return domain.ErrInvalidRequest // the twin of the jobs.owner_client_id foreign key
 	}
 
 	copied := *job

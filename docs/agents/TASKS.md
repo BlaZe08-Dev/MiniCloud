@@ -45,6 +45,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-2d-audit | Audit V3-2d lease-token-first order in CommitAttempt, RenewLease, DeclineAttempt | Claude Code (claude) | Gemini | agent/gemini/V3-2d-audit | in progress |
 | V3-2a | Auth mode switch, TLS 1.3 listener and client config, MiniCloud CA, startup refusals (ADR-0025 V3-2a) | Claude Code (claude) | Gemini | agent/claude/V3-2a | in progress |
 | V3-2a-audit | Audit V3-2a auth mode switch, TLS 1.3, MiniCloud CA, key checks, and OD-40 A | Claude Code (claude) | Gemini | agent/gemini/V3-2a-audit | in progress |
+| V3-2b | Clients, tokens, scopes, token middleware, admin routes, job ownership, migration 000013 (ADR-0025 V3-2b) | Claude Code (claude) | Gemini | agent/claude/V3-2b | in progress |
+| V3-2b-audit | Audit V3-2b clients, tokens, scopes, middleware, ownership, migration 000013, and bootstrap | Claude Code (claude) | Gemini | agent/gemini/V3-2b-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -149,6 +151,16 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2a-audit`, based on `origin/agent/claude/V3-2a` at `7706b88`. Status: in progress.
 - Goal: audit `V3-2a` against ADR-0025 Sections 3.3, 4.1 to 4.5, 11, 12, 13: verify `off` unchanged on loopback and OD-40 A non-loopback refusals across address forms, `on` loopback-only with WARN and TLS 1.3, TLS 1.3 minimum and client verification/redirect refusal across worker/mc/mcbench, P-256 key files/0600/owner UID/`ca init --force` guard/no secrets in logs, worker transport shortcut, Q1 (`MINICLOUD_CA_KEY_FILE` required with `on`), and re-run 4 mutation proofs.
 - Owned files: `reports/gemini/V3-2a-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-2b — Clients, tokens, scopes, token middleware, admin routes, job ownership, migration 000013 (ADR-0025 V3-2b)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2b`, based on `origin/main` at `73c8d70`. Status: in progress.
+- Goal: ADR-0025 Section 13 row V3-2b: migration `000013` (`api_clients`, `api_tokens`, `jobs.owner_client_id`, open-job partial index); scopes (Section 7.1, OD-41 B `container:submit` only by explicit grant); bearer-token middleware (Section 5.3: one fixed 401, own deadline, 403 for a missing scope, every route mapped); `coordinator admin bootstrap`; admin client and token routes and `mc admin client|token`; token expiry 90 days default, 1 year maximum (OD-42 A); `mc` and `mcbench` send the token from `MINICLOUD_TOKEN_FILE` or `MINICLOUD_TOKEN`; job ownership with 404 for cross-owner reads and cancels (Section 7.2, OD-46 A, SEC-069 part 2). Worker and node routes stay without credentials until V3-2c, so `on` keeps the loopback rule.
+- Owned files: `internal/storage/` (both repositories, migration `000013`, conformance), `internal/api`, `internal/coordinator` (ownership only), `cmd/coordinator`, `cmd/mc`, `cmd/mcbench`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2b.md`.
+
+### V3-2b-audit — Audit V3-2b clients, tokens, scopes, middleware, ownership, migration 000013, and bootstrap
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2b-audit`, based on `origin/agent/claude/V3-2b` at `2196ed2`. Status: in progress.
+- Goal: audit `V3-2b` against ADR-0004, ADR-0025 (clients, tokens, scopes, Section 7.2, Section 10, Section 11 V3-2b rows), and `reports/claude/V3-2b.md`: verify `off` unchanged, token generation/hashing/expiry/redaction/file-mode/https-only/source-order, route-to-scope table and middleware 401/403/503, cross-owner 404 body/headers/timing-class, migration `000013` locks/FK/planner proof, bootstrap/recovery/`on`-with-memory refusal, and re-run 4 mutation proofs.
+- Owned files: `reports/gemini/V3-2b-audit.md`, `docs/agents/TASKS.md` (this row and entry).
 
 ## Done
 
