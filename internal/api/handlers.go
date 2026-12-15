@@ -56,6 +56,10 @@ func isConnectionOrTimeoutError(err error) bool {
 
 const maxIdentifierLength = 128
 
+// ValidIdentifier is the identifier rule of the API ([A-Za-z0-9_-], 1 to 128 bytes), for callers
+// outside the package that create names the API must accept later (coordinator admin bootstrap).
+func ValidIdentifier(id string) bool { return isValidIdentifier(id) }
+
 func isValidIdentifier(id string) bool {
 	if len(id) == 0 || len(id) > maxIdentifierLength {
 		return false

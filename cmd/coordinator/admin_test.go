@@ -52,3 +52,23 @@ func TestRunAdmin_Refusals(t *testing.T) {
 		}
 	}
 }
+
+// TestAdminBootstrap_NameRule (F-V3-2b-audit-2): a name outside the API identifier rule is refused
+// before anything is written; a name at the 128-byte limit is accepted (control).
+func TestAdminBootstrap_NameRule(t *testing.T) {
+	ctx := context.Background()
+	repo := storage.NewInMemoryRepository()
+	for _, name := range []string{"", "has space", "a/b", "ünï", strings.Repeat("a", 129), "a\nb"} {
+		var out bytes.Buffer
+		if err := bootstrapAdmin(ctx, repo, name, storage.DefaultTokenExpiry, &out); err == nil || out.Len() != 0 {
+			t.Errorf("name %q: err %v, stdout %q", name, err, out.String())
+		}
+	}
+	if cs, _ := repo.ListClients(ctx); len(cs) != 0 {
+		t.Fatalf("refused names wrote %d clients", len(cs))
+	}
+	var out bytes.Buffer
+	if err := bootstrapAdmin(ctx, repo, strings.Repeat("a", 128), storage.DefaultTokenExpiry, &out); err != nil {
+		t.Fatalf("control: %v", err)
+	}
+}

@@ -357,9 +357,10 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 
 // validateAuthMode applies ADR-0025 Section 3.3. off: the address must be a literal loopback IP
 // (OD-40 A; a host name, localhost included, is refused as in ADR-0022 Section 4.4, because it is not
-// resolved at startup). on: the four TLS files are required. Until V3-2b and V3-2c add credential
-// checks, on also requires a loopback address: on encrypts but authenticates nobody yet, so it must
-// not open the coordinator to the network (V3-2a interim rule, fail closed).
+// resolved at startup). on: the four TLS files are required, and the storage driver must be postgres
+// (API tokens, enrollment tokens and node credentials live in the database, and `coordinator admin
+// bootstrap` writes the first admin there). on accepts any address: since V3-2c every route except
+// health checks a credential (bearer tokens for clients, node certificates for workers).
 func validateAuthMode(cfg *CoordinatorConfig) error {
 	switch cfg.AuthMode {
 	case AuthModeOff:
@@ -378,9 +379,9 @@ func validateAuthMode(cfg *CoordinatorConfig) error {
 				return fmt.Errorf("%s is required when MINICLOUD_AUTH_MODE=on", f.key)
 			}
 		}
-		if !cfg.NodeLocalOnly {
-			return fmt.Errorf("MINICLOUD_AUTH_MODE=on does not check credentials yet (ADR-0025 slices V3-2b, V3-2c); "+
-				"until then MINICLOUD_HTTP_ADDR must be a loopback IP address (got %q)", cfg.HTTPAddr)
+		if cfg.StorageDriver != "postgres" {
+			return fmt.Errorf("MINICLOUD_AUTH_MODE=on needs MINICLOUD_STORAGE_DRIVER=postgres (got %q): "+
+				"tokens and node credentials are stored in the database", cfg.StorageDriver)
 		}
 	default:
 		return fmt.Errorf("MINICLOUD_AUTH_MODE must be %q or %q (got %q)", AuthModeOff, AuthModeOn, cfg.AuthMode)

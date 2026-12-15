@@ -176,16 +176,15 @@ func main() {
 		slog.Error("TLS configuration refused", "err", err)
 		os.Exit(1)
 	}
+	var issuer *pki.Issuer
 	if tlsCfg != nil {
-		if cfg.StorageDriver != "postgres" {
-			// The first admin is created by `coordinator admin bootstrap` in the database (ADR-0025 Section 5.2).
-			slog.Error("MINICLOUD_AUTH_MODE=on needs MINICLOUD_STORAGE_DRIVER=postgres: API tokens are stored in the database")
+		// The same CA files ServerTLSConfig checked; the CA key signs node certificates (ADR-0025 Section 4.2).
+		if issuer, err = pki.LoadIssuer(cfg.TLSClientCAFile, cfg.CAKeyFile, time.Now()); err != nil {
+			slog.Error("node certificate issuer refused", "err", err)
 			os.Exit(1)
 		}
-		// V3-2b: client and admin routes need a bearer token; node certificates arrive in V3-2c, so the
-		// config still refuses any non-loopback address.
-		slog.Warn("MINICLOUD_AUTH_MODE=on: TLS 1.3 listener; client and admin routes need a bearer token; worker and node " +
-			"write routes are NOT authenticated yet (ADR-0025 slice V3-2c); loopback address required")
+		slog.Info("MINICLOUD_AUTH_MODE=on: TLS 1.3 listener; client and admin routes need a bearer token; worker and node " +
+			"routes need an approved node certificate (ADR-0025 V3-2c); only /healthz and /readyz are open")
 	}
 
 	// 3. Initialize storage and core components
@@ -265,7 +264,7 @@ func main() {
 	slog.Info("node routes local-only decision", "local_only", cfg.NodeLocalOnly)
 	opts := []api.Option{api.WithLocalOnly(cfg.NodeLocalOnly)}
 	if tlsCfg != nil {
-		opts = append(opts, api.WithAuth(repo.(storage.AuthRepository)))
+		opts = append(opts, api.WithAuth(repo.(storage.AuthRepository)), api.WithNodeIssuer(issuer))
 	}
 	server := api.NewServer(cfg.HTTPAddr, svc, opts...)
 
