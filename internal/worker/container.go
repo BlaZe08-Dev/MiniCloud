@@ -70,13 +70,13 @@ func (a *Agent) startContainer(ctx context.Context, nodeReporting bool) (wait fu
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		tick := time.NewTicker(ContainerReapInterval)
-		defer tick.Stop()
 		for {
+			tick := a.clock.NewTimer(ContainerReapInterval)
 			select {
 			case <-ctx.Done():
+				tick.Stop()
 				return
-			case <-tick.C:
+			case <-tick.C():
 				if _, err := t.ReapExpired(ctx, a.reapLease()); err != nil && ctx.Err() == nil {
 					slog.Warn("container deadline reaper pass failed; retried next tick", "err", err)
 				}
