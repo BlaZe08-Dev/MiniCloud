@@ -103,3 +103,83 @@ None. Two existing tests were fixed. The "mutation proof" is the before and afte
 - Assumptions challenged: that test 1 failed because of a storage defect (reservations lapsing, or claims erroring). That is ruled out: the failure appears exactly when the heartbeats go stale, and the eligibility predicate (`assignment.go:449`) matches the design (a stale heartbeat means the worker is not trusted). That test 2 failed because of a renewal defect: ruled out as the cause of the flake, but one lifecycle gap was found (F-FLAKY-6-1).
 - No assertion was loosened, and no sleep, retry or timeout was added. Test 1 now fails on unexpected `ClaimForPoll` errors, which it used to ignore.
 - Not tested: the renewal under a coordinator that answers slowly (beyond the race reproduced here).
+
+## Fix round 1
+Date: 2026-12-16. Commits:
+- `b97f42b`: merge `origin/main`.
+- `388a701`: (a) the renewal wait.
+- `ec024fc`: (b) the clean stop during registration.
+- `2ca40d4`: merge `origin/main` `fe78eba`.
+- `4269611`: TASKS owned files.
+
+Both merges had a `docs/agents/TASKS.md` conflict between rows and entries added at the end. I kept both sides (main's first, then FLAKY-6). `git diff origin/main -- docs/agents/TASKS.md` removes 0 lines.
+
+### (a) F-FLAKY-6-1: Run waits for an in-flight certificate renewal (orchestrator decision)
+- Change (`internal/worker/client.go:262-264`): `certRenewLoop` runs under a `sync.WaitGroup`. A deferred `cancel(); renewWG.Wait()` runs before `Run` returns, the same way `Run` waits for the heartbeat.
+  - Why cancel first: Go runs deferred calls in reverse order, so a plain `defer renewWG.Wait()` would run before `Run`'s own `defer cancel()`. An early error return, such as `startNode` failing, would then leave `ctx` live and block forever on the renewal timer.
+  - A renewal that is already writing finishes. One cancelled before it receives the answer never touches the disk: `renewNodeCert` returns at the HTTP call.
+- Test: `TestWorker_RunWaitsForRenewal` (`internal/worker/enroll_test.go:351`).
+  - It holds a renewal after its first write (`key-written`, through `SetRenewStepForTest`) and cancels `ctx`.
+  - It checks that `Run` has not returned within 300 ms. `Run` cannot return before the hold is released, so a pass never depends on timing; the 300 ms only limits how long a mutant has to show itself.
+  - After the release, it checks that `Run` returns nil, the renewed pair is installed (new serial), no `.new` file is left, and no renewal step runs after `Run` returned.
+- Mutation proof (executed, throwaway worktree `~/mc-mut-claude`, since removed): restoring `go a.certRenewLoop(ctx) // MUTATION: no wait`:
+```
+--- FAIL: TestWorker_RunWaitsForRenewal (0.03s)
+    enroll_test.go:379: Run returned (<nil>) while the renewal was writing the node key and certificate
+    testing.go:1867: race detected during execution of test
+FAIL
+FAIL	github.com/BlaZe08-Dev/MiniCloud/internal/worker	0.039s
+```
+(The line number is from the mutant's copy of the test at that point.) With the fix, the test passes; see the loop counts below.
+
+### (b) TestWorker_ContainerTaskBuiltOnlyWithMTLSAndSetting/mtls_setting_false_not_built ("context canceled")
+- Gemini's failure (`reports/gemini/V3-2-DOCS-ADDENDUM.md`): `container_wiring_test.go:86: Run = failed to register worker: Post "https://127.0.0.1:43407/v1/workers/register": context canceled`.
+- Loop reproduction (executed, before the fix): `-race -count=200` of the test passed 200 of 200 in isolation, so the window is too narrow to hit unloaded.
+- Forced reproduction (executed, throwaway worktree): in the register handler, `time.Sleep(50 * time.Millisecond)` after `h.coord.RegisterWorker` widens the window between "stored" and "answered". All three subtests fail with Gemini's error:
+```
+    container_wiring_test.go:74: Run = failed to register worker: Post "https://127.0.0.1:45459/v1/workers/register": context canceled
+    container_wiring_test.go:86: Run = failed to register worker: Post "https://127.0.0.1:38917/v1/workers/register": context canceled
+    container_wiring_test.go:101: Run = failed to register worker: Post "http://127.0.0.1:36533/v1/workers/register": context canceled
+--- FAIL: TestWorker_ContainerTaskBuiltOnlyWithMTLSAndSetting (0.20s)
+```
+- Root cause (production code, executed): `runUntilRegistered` (`internal/worker/container_wiring_test.go:39`) cancels as soon as the coordinator has stored the worker. The coordinator stores before it answers, so the cancel can land while the worker's `register` is still waiting for the response.
+  - `Run` turned that cancelled registration into an error. Every other stop of `Run` is a clean nil: during `waitApproved` (`if ctx.Err() != nil { return nil }`) and in the poll loop.
+  - In production, a SIGTERM during registration made `cmd/worker` exit with an error. So this is a code defect, not only a test one.
+  - The same window explains 9 of 200 `Run` returns in the interim loop of (a), before (b) existed: `Run returned failed to register worker: ... context canceled`. At that point the test logged the return instead of asserting it; it asserts nil again now.
+- Fix (`internal/worker/client.go:283`): a register error after `ctx` is done returns nil. Any other register error is returned unchanged.
+- With the fix and the same forced 50 ms widening: `-race -count=20`, `PASS 60 FAIL 0` (3 subtests × 20).
+- Test: `TestWorker_RunCancelledDuringRegistrationReturnsNil` (`internal/worker/container_wiring_test.go:116`). A coordinator holds `/v1/workers/register` open until the request ends; the test cancels there and expects `Run` to return nil.
+- Mutation proof (executed): with the `ctx.Err()` check removed, which is the pre-fix code:
+```
+--- FAIL: TestWorker_RunCancelledDuringRegistrationReturnsNil (0.00s)
+    container_wiring_test.go:145: Run stopped during registration = failed to register worker: Post "http://127.0.0.1:40345/v1/workers/register": context canceled, want nil
+FAIL
+```
+
+### Loop counts after both fixes (executed)
+`flock ~/.minicloud-heavy.lock go test -timeout 25m -race -count=200 -v -run '^TestWorker_RenewsAtTwoThirds$|^TestWorker_RunWaitsForRenewal$|^TestWorker_ContainerTaskBuiltOnlyWithMTLSAndSetting$|^TestWorker_RunCancelledDuringRegistrationReturnsNil$' ./internal/worker/`
+```
+ok  	github.com/BlaZe08-Dev/MiniCloud/internal/worker	182.190s
+TestWorker_RenewsAtTwoThirds PASS 200 FAIL 0
+TestWorker_RunWaitsForRenewal PASS 200 FAIL 0
+TestWorker_ContainerTaskBuiltOnlyWithMTLSAndSetting PASS 200 FAIL 0
+TestWorker_RunCancelledDuringRegistrationReturnsNil PASS 200 FAIL 0
+TestWorker_ContainerTaskBuiltOnlyWithMTLSAndSetting/mtls_setting_false_not_built PASS 200 FAIL 0
+```
+
+### Gates after the second merge (executed)
+- `make test-docs`: `ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	1.268s`
+- `make gate`: `PASS 1024 SKIP 258 FAIL 0`, `GATE PASSED (258 skipped; a skip is not a pass, AGENTS.md section 5)`
+- `flock ~/.minicloud-heavy.lock make test-db`: `exit=0 PASS 411 SKIP 0 FAIL 0 | --- PASS: TestAudit_V23g_CoordinatorRepeatsAndDrain (9.93s)`
+
+### Known gaps
+- Not checked: whether `startNode` (node reporting on) has the same cancelled-is-error shape as `register`. No test covers it, and I did not change it.
+- The first version of `TestWorker_RunCancelledDuringRegistrationReturnsNil` hung in `srv.Close`: its handler waited only on the request context, which the server had not yet seen as cancelled. The handler now also stops on a channel closed before `srv.Close`. This was a test-harness issue, not a product one.
+
+### Security review (fix round 1)
+Both changes affect shutdown only:
+- No credential is written after `Run` returns.
+- A stop during registration is no longer reported as a failure.
+- A real registration failure (HTTP error, refused status, with `ctx` live) still returns an error, unchanged.
+
+No new finding.
