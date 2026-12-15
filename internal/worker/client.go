@@ -130,6 +130,8 @@ type Agent struct {
 	// nodeCert is the node's mTLS certificate (enroll.go setupTLS; replaced by renewal); nil with an
 	// http coordinator URL.
 	nodeCert atomic.Pointer[tls.Certificate]
+	// maxLease is the longest lease advertised in an assignment, for the container deadline reaper.
+	maxLease maxLeaseSeconds
 	// rejected is set when the coordinator answers 401 to the node certificate; stopRun then ends Run,
 	// which returns ErrNodeRejected (enroll.go rejectWatch). stopRun is set by Run before any request.
 	rejected atomic.Bool
@@ -268,6 +270,10 @@ func (a *Agent) Run(ctx context.Context) (err error) {
 		defer node.stopAll()
 	}
 
+	// Container task (ADR-0025 Section 7.4): built only with mTLS and the setting, advertised only
+	// after the self-check; Run waits for its deadline reaper before returning.
+	defer a.startContainer(ctx, node != nil)()
+
 	// 1. Register with coordinator
 	if err := a.register(ctx); err != nil {
 		return fmt.Errorf("failed to register worker: %w", err)
@@ -349,6 +355,7 @@ func (a *Agent) Run(ctx context.Context) (err error) {
 			continue
 		}
 		a.repollsLeft.Store(0)
+		a.maxLease.note(assignment.LeaseDurationSeconds)
 
 		// Hand the token to the attempt goroutine, which releases it exactly once.
 		a.running.Add(1)
@@ -495,7 +502,7 @@ func (a *Agent) postRegister(ctx context.Context, nodeID *string) (int, error) {
 		"version":         version.Version,
 		"total_slots":     a.cfg.TotalSlots,
 		"available_slots": a.availableSlots(),
-		"supported_tasks": []string{"echo", "sleep", "sha256_loop"},
+		"supported_tasks": a.supportedTasks(),
 		// This worker executes up to total_slots attempts at once (ADR-0019), so the round-robin
 		// pass may reserve it that many jobs (ADR-0020 Section 2.6). Older workers omit the field
 		// and keep one slot.
