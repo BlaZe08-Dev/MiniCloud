@@ -198,3 +198,23 @@ Saturation" and "Worker Saturation Stress"), in `tests/stress/stress_test.go`. T
   is still alive.
 - **Duration:** about 4 minutes (each subtest fails after a 10-minute drain bound; `-timeout 90m` stays above six of those, because a `go test` timeout skips the process cleanup). Not part of any default target. Close other work first: the recorded
   numbers (lines starting `RESULT`) are only comparable on a quiet machine (1-minute load below 1.0).
+
+### `make test-mixed-fleet`
+
+Proves that old and new workers coexist (ADR-0026 Section 11, the V3-3 exit criterion), with
+`scripts/test-mixed-fleet.sh`: real coordinator, worker and `mc` binaries on 127.0.0.1 and PostgreSQL, no
+containers. It builds the `v1.4.0` worker and the V3-2 worker (`e881a2b`, the last commit before V3-3 code) in a
+throwaway worktree under `~/mc-mut-claude`, and checks with `go version -m` which commit each worker binary is.
+
+- **Auth off:** a `v1.4.0` worker and this tree's agent share 40 jobs and stay `HEALTHY`; the old worker is killed
+  with SIGKILL and its attempts succeed on the new one.
+- **Auth on:** a V3-2 worker and this tree's agent share 40 jobs under one node certificate; the new agent is
+  drained (its running attempts commit, it takes no new one) and undrained; a `v1.4.0` worker is refused, gets no
+  worker row, and the coordinator logs "worker request without a node certificate (pre-V3-2 worker?)".
+- **Positive control:** the auth-off step runs again with a coordinator that refuses heartbeats from unknown worker
+  versions (patched in the throwaway worktree only) and must fail.
+
+It skips (exit 0) when `MINICLOUD_TEST_DATABASE_URL` is not exported, and otherwise follows the `make test-db` guard,
+except that the shared `minicloud_test` is refused even with `ALLOW_SHARED_DB=1`. Each auth mode uses its own schema,
+dropped afterwards. The run takes about one minute and is heavy: the script takes `~/.minicloud-heavy.lock` itself, so
+never wrap it in `flock`. Not part of any default target.

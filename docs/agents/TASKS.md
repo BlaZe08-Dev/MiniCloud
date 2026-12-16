@@ -68,6 +68,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-3c-audit | Audit V3-3c agent drain awareness | Gemini (gemini) | — | agent/gemini/V3-3c-audit | in progress |
 | V3-3c2 | Capability refresh: `container` added or withdrawn without restart, `task_withdrawn` revoke (ADR-0026 Section 8a) | Claude Code (claude) | Gemini | agent/claude/V3-3c2 | in progress |
 | V3-3c2-audit | Audit V3-3c2 capability refresh and `task_withdrawn` revoke | Gemini (gemini) | — | agent/gemini/V3-3c2-audit | in progress |
+| V3-3d | Mixed-fleet test: v1.4.0 and V3-2 workers with the new agent, auth off and on (ADR-0026 Section 11, V3-3 exit criterion) | Claude Code (claude) | Gemini | agent/claude/V3-3d | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -288,6 +289,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3c2-audit`, from `origin/agent/claude/V3-3c2` (`424afec`), merged `origin/main` (`302ac86`). Status: in progress.
 - Goal: audit V3-3c2 (`git diff origin/agent/claude/V3-3c...origin/agent/claude/V3-3c2`) against ADR-0026 Section 8a and Section 11 capability rows: reaper safety, registry/reaper lifecycle, hysteresis and `accepted` tracking, goroutine lifecycle, config validation, revoke predicate in both repositories, Docker test deviation, renamed log line, `AdvertisedTasks` note, 3+ mutants, and full gates. Findings only, no code fixes.
 - Owned files: `docs/agents/reviews/V3-3c2-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3c2-audit.md`.
+
+### V3-3d — Mixed-fleet test, the V3-3 exit criterion (ADR-0026 V3-3d)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d`, based on `origin/main` at `24cb3e3`. Status: in progress.
+- Goal: ADR-0026 Section 11 "Mixed-fleet test" (steps 1 to 5), Section 5.4, Section 12 row V3-3d, owner OD-48 B: `scripts/test-mixed-fleet.sh` and `make test-mixed-fleet` with real binaries. Auth off: `v1.4.0` worker with the new agent, SIGKILL and retry. Auth on: V3-2 worker (`e881a2b`) with the new agent, drain and undrain, `v1.4.0` worker refused with the diagnostic line. Positive controls: `go version -m` revisions, and a coordinator with a deliberate heartbeat break that must fail the run. No Go production code change; ADR amendments stay with V3-3e.
+- Owned files: `scripts/test-mixed-fleet.sh`, `Makefile` (new target only), `docs/testing-postgres.md` (one section), `docs/agents/TASKS.md` (END only), `reports/claude/V3-3d.md`.
 
 ## Done
 
