@@ -51,7 +51,9 @@ func TestWorker_WorkerIDLock_InRun(t *testing.T) {
 
 		// Same worker ID in the same state directory must be refused before node/worker registration.
 		cfgDup := *cfg1
-		err := worker.NewAgent(&cfgDup, executor.NewRegistry()).Run(context.Background())
+		dupCtx, dupCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer dupCancel()
+		err := worker.NewAgent(&cfgDup, executor.NewRegistry()).Run(dupCtx)
 		wantLock := filepath.Join(dir, "worker-w-lock-1.lock")
 		if err == nil || !strings.Contains(err.Error(), "w-lock-1") || !strings.Contains(err.Error(), wantLock) {
 			t.Fatalf("duplicate Run err = %v, want error naming w-lock-1 and %s", err, wantLock)
