@@ -72,6 +72,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-3d-audit | Audit V3-3d mixed-fleet test | Gemini (gemini) | — | agent/gemini/V3-3d-audit | done |
 | V3-3e | V3-3 docs: AM-1 to AM-7, drain/upgrade runbook, ADR-0026 build record, state/roadmap/changelog (docs only) | Gemini | orchestrator review | agent/gemini/V3-3e | in progress |
 | V3-3d-fix1 | `make test-mixed-fleet`: full cleanup on SIGTERM, SIGINT and SIGHUP to the script's PID (F-V3-3d-audit-1) | Claude Code (claude) | Gemini | agent/claude/V3-3d-fix1 | in progress |
+| V3-4-ADR | Multi-machine networking and network fault tests design, ADR-0027 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-4-ADR | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -312,6 +313,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d-fix1`, based on `origin/main` at `3698389`. Status: in progress.
 - Goal: fix F-V3-3d-audit-1 (`docs/agents/reviews/V3-3d-audit.md`): SIGTERM, SIGINT or SIGHUP to the PID that `make test-mixed-fleet` started runs the full cleanup, and the coordinator and worker processes still do not inherit the heavy lock. No other behaviour change.
 - Owned files: `scripts/test-mixed-fleet.sh`, `docs/testing-postgres.md` (if the text changes), `docs/agents/TASKS.md` (END), `reports/claude/V3-3d-fix1.md`.
+
+### V3-4-ADR — Multi-machine networking and network fault tests design, ADR-0027 Proposed (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4-ADR`, based on `origin/main` at `690879b`. Status: in progress.
+- Goal: design V3-4 (exit: partitions and reconnects tested): baseline and gaps, topology, security, clocks, network faults, fault injection, machine 2 operations, testing plan, slicing; owner questions OD-52 to OD-56. Steps that need the second laptop are marked "needs machine 2". No code, no migration, no other document edited.
+- Owned files: `docs/adr/0027-multi-machine.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-4-ADR.md`.
 
 ## Done
 
