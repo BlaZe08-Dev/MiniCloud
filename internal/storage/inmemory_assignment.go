@@ -132,13 +132,21 @@ func (r *InMemoryRepository) AssignQueuedJobs(ctx context.Context, p AssignParam
 			continue
 		}
 		holder := *j.AssignedWorkerID
+		// Revoked without a lapse: the worker is not HEALTHY, or no longer lists the job's task
+		// (ADR-0026 Section 8a.5).
+		reason := ""
 		if w := r.workers[holder]; w == nil || w.Status != domain.WorkerStatusHealthy {
+			reason = "worker_unhealthy"
+		} else if !w.SupportsTask(j.TaskType) {
+			reason = "task_withdrawn"
+		}
+		if reason != "" {
 			j.ClearAssignment()
 			r.recordEventLocked(&domain.JobEvent{
 				JobID:     j.ID,
 				EventType: domain.JobEventAssignmentRevoked,
 				CreatedAt: now,
-				Details:   map[string]any{"worker_id": holder, "reason": "worker_unhealthy"},
+				Details:   map[string]any{"worker_id": holder, "reason": reason},
 			})
 			res.Revoked++
 			examined++

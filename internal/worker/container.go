@@ -1,12 +1,14 @@
 package worker
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -36,9 +38,9 @@ func ContainerTask(cfg *config.WorkerConfig, nodeCert bool) *container.Task {
 }
 
 // startContainer runs at startup, after TLS and node registration and before worker registration.
-// With the task built (ContainerTask) and the self-check passed, the task joins the registry, so the
-// registration advertises it, and the deadline reaper starts; it returns a function that waits for
-// the reaper (and stops it first, so it never waits for ctx). Otherwise the worker runs its in-process tasks only, as before.
+// With the task built (ContainerTask) it runs the startup self-check and then the capability refresh
+// (runContainer); it returns a function that stops and waits for the refresh and the deadline reaper,
+// so it never waits for ctx. Otherwise the worker runs its in-process tasks only, as before.
 func (a *Agent) startContainer(ctx context.Context, nodeReporting bool) (wait func()) {
 	wait = func() {}
 	// G9 (ADR-0026 Section 2.3): a stop during startup must not log a misleading container
@@ -66,29 +68,97 @@ func (a *Agent) startContainer(ctx context.Context, nodeReporting bool) (wait fu
 		slog.Warn("container task not advertised: docker config directory", "err", err)
 		return wait
 	}
-	if !slices.Contains(container.AdvertisedTasks(ctx, t, nil, nodeReporting), container.TaskName) {
-		return wait // AdvertisedTasks logged the failed check
+	return a.runContainer(ctx, t, containerCheck(t, nodeReporting))
+}
+
+// containerCheck is runContainer's real check: the full self-check (startup reaper included) when
+// full, the refresh check otherwise (ADR-0026 Section 8a.2).
+func containerCheck(t *container.Task, nodeReporting bool) func(ctx context.Context, full bool) error {
+	return func(ctx context.Context, full bool) error {
+		if full {
+			return t.SelfCheck(ctx, nodeReporting)
+		}
+		return t.Recheck(ctx, nodeReporting)
 	}
-	a.registry.Register(t)
-	slog.Info("container task enabled: self-check passed", "images", len(t.Config.AllowedImages))
+}
+
+// runContainer runs the startup check now, then a refresh check every recheck interval on the agent
+// clock (ADR-0026 Section 8a). check(full) runs the self-check, with the startup reaper only when
+// full: the first passing check of a process that has never advertised container, when no attempt of
+// this process can hold a container. The first pass puts the task in the registry for good and starts
+// the deadline reaper. advertised turns true after one pass and false after two consecutive failures;
+// a change from the value the coordinator last accepted is reported by re-registering, retried next
+// tick when that fails. The returned function stops and waits for both goroutines.
+func (a *Agent) runContainer(ctx context.Context, t *container.Task, check func(ctx context.Context, full bool) error) func() {
 	ctx, stop := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
+	var wg sync.WaitGroup
+	registered, failures := false, 0
+	pass := func() {
+		err := check(ctx, !registered)
+		if ctx.Err() != nil {
+			return // stopped mid-check: not a result
+		}
+		if err != nil {
+			slog.Warn("container self-check failed; not advertising the container task", "err", err)
+			if failures++; failures >= 2 && a.advertised.Load() {
+				a.advertised.Store(false)
+				slog.Warn("container task withdrawn: self-check failed twice", "err", err)
+			}
+			return
+		}
+		failures = 0
+		if !registered {
+			registered = true
+			a.registry.Register(t)
+			wg.Go(func() { a.reapLoop(ctx, t) })
+		}
+		if !a.advertised.Swap(true) {
+			slog.Info("container task advertised: self-check passed", "images", len(t.Config.AllowedImages))
+		}
+	}
+	pass()
+	accepted := a.advertised.Load() // Run's registration, right after this, sends it
+	// cmp.Or: a config built in code (tests) has no interval; LoadWorkerConfig always sets one.
+	interval := cmp.Or(a.cfg.ContainerRecheckInterval, config.DefaultContainerRecheckInterval)
+	wg.Go(func() {
 		for {
-			tick := a.clock.NewTimer(ContainerReapInterval)
+			tick := a.clock.NewTimer(interval)
 			select {
 			case <-ctx.Done():
 				tick.Stop()
 				return
 			case <-tick.C():
-				if _, err := t.ReapExpired(ctx, a.reapLease()); err != nil && ctx.Err() == nil {
-					slog.Warn("container deadline reaper pass failed; retried next tick", "err", err)
+			}
+			pass()
+			if adv := a.advertised.Load(); adv != accepted && ctx.Err() == nil {
+				if err := a.register(ctx); err != nil {
+					if ctx.Err() == nil {
+						slog.Warn("capability change not reported; retried next tick", "err", err)
+					}
+					continue
 				}
+				accepted = adv
 			}
 		}
-	}()
-	return func() { stop(); <-done }
+	})
+	return func() { stop(); wg.Wait() }
+}
+
+// reapLoop is the deadline reaper (ADR-0024 Section 7.6 item 2): one pass every ContainerReapInterval
+// until ctx ends.
+func (a *Agent) reapLoop(ctx context.Context, t *container.Task) {
+	for {
+		tick := a.clock.NewTimer(ContainerReapInterval)
+		select {
+		case <-ctx.Done():
+			tick.Stop()
+			return
+		case <-tick.C():
+			if _, err := t.ReapExpired(ctx, a.reapLease()); err != nil && ctx.Err() == nil {
+				slog.Warn("container deadline reaper pass failed; retried next tick", "err", err)
+			}
+		}
+	}
 }
 
 // maxLeaseSeconds is the longest lease the coordinator advertised in an assignment so far.
@@ -106,14 +176,11 @@ func (a *Agent) reapLease() time.Duration {
 	return max(domain.DefaultLeaseDuration, time.Duration(a.maxLease.v.Load())*time.Second)
 }
 
-// supportedTasks is the registration's task list: the in-process tasks, plus container only when
-// startContainer registered it.
+// supportedTasks is the registration's task list: the in-process tasks, plus container while
+// runContainer advertises it (the registry keeps the task after a withdrawal, ADR-0026 Section 8a.5).
 func (a *Agent) supportedTasks() []string {
 	tasks := []string{"echo", "sleep", "sha256_loop"}
-	if a.registry == nil {
-		return tasks
-	}
-	if _, err := a.registry.Get(container.TaskName); err == nil {
+	if a.advertised.Load() {
 		tasks = append(tasks, container.TaskName)
 	}
 	return tasks

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
 )
@@ -135,6 +136,45 @@ func TestConfig_ContainerJobs_Worker(t *testing.T) {
 			}
 			if !enabled && (cfg.DockerHost != "" || cfg.ContainerImages != nil) {
 				t.Fatalf("disabled: settings read anyway: %q %q", cfg.DockerHost, cfg.ContainerImages)
+			}
+		})
+	}
+}
+
+// TestConfig_ContainerRecheckInterval (ADR-0026 Section 8a.3): absent is 5 min; outside 30 s to 1 h or
+// unparsable refuses startup naming the setting; with the container task disabled it is not read.
+func TestConfig_ContainerRecheckInterval(t *testing.T) {
+	const key = "MINICLOUD_WORKER_CONTAINER_RECHECK_INTERVAL"
+	for _, tc := range []struct {
+		name, enabled, value, wantErr string
+		want                          time.Duration
+	}{
+		{"absent_default", "true", "-", "", 5 * time.Minute},
+		{"lower_bound", "true", "30s", "", 30 * time.Second},
+		{"upper_bound", "true", "1h", "", time.Hour},
+		{"29s_refused", "true", "29s", key + " must be between", 0},
+		{"61m_refused", "true", "61m", key + " must be between", 0},
+		{"no_unit_refused", "true", "300", key + " must be a duration", 0},
+		{"disabled_not_read", "false", "1s", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("MINICLOUD_WORKER_CONTAINER_ENABLED", tc.enabled)
+			t.Setenv("MINICLOUD_WORKER_DOCKER_HOST", "unix:///run/user/997/docker.sock")
+			t.Setenv("MINICLOUD_WORKER_CONTAINER_IMAGES", testImageA)
+			if tc.value == "-" {
+				unsetForTest(t, key)
+			} else {
+				t.Setenv(key, tc.value)
+			}
+			cfg, err := config.LoadWorkerConfig()
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want it to contain %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || cfg.ContainerRecheckInterval != tc.want {
+				t.Fatalf("err %v, interval %v, want %v", err, cfg.ContainerRecheckInterval, tc.want)
 			}
 		})
 	}

@@ -66,6 +66,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-3b-audit | Audit V3-3b coordinator drain and old-worker diagnostic | Gemini (gemini) | — | agent/gemini/V3-3b-audit | in progress |
 | V3-3c | Agent drain awareness: heartbeat `draining` stops polling, logs once, resumes on undrain (ADR-0026 V3-3c) | Claude Code (claude) | Gemini | agent/claude/V3-3c | in progress |
 | V3-3c-audit | Audit V3-3c agent drain awareness | Gemini (gemini) | — | agent/gemini/V3-3c-audit | in progress |
+| V3-3c2 | Capability refresh: `container` added or withdrawn without restart, `task_withdrawn` revoke (ADR-0026 Section 8a) | Claude Code (claude) | Gemini | agent/claude/V3-3c2 | in progress |
+| V3-3c2-audit | Audit V3-3c2 capability refresh and `task_withdrawn` revoke | Gemini (gemini) | — | agent/gemini/V3-3c2-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -275,6 +277,17 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3c-audit`, from `origin/agent/claude/V3-3c` (`21281ea`), merged `origin/main` (`fdb6e70`). Status: in progress.
 - Goal: audit V3-3c against ADR-0026 Sections 7.3, 7.4, 11, 12: `sendHeartbeat` decoding, `waitUndrained` deadlock/SIGTERM safety, log lines, running attempts untouched, restart-while-drained window, `TestDocker_Lifecycle_AgentDrain`, 2+ mutants, count explanation (`1195` vs `414`, `65` vs `41`), and full gates. Findings only, no code fixes.
 - Owned files: `docs/agents/reviews/V3-3c-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3c-audit.md`.
+
+### V3-3c2 — Capability refresh without restart (ADR-0026 V3-3c2)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3c2`, stacked on `origin/agent/claude/V3-3c` at `21281ea` (merge main after V3-3a and V3-3c merge). Status: in progress.
+- Goal: ADR-0026 Section 8a, Section 11 capability-refresh rows, Section 12 row V3-3c2 (owner OD-47 B): refresh check without the startup reaper (except the never-advertised first pass), `MINICLOUD_WORKER_CONTAINER_RECHECK_INTERVAL` (5 min, 30 s to 1 h, placeholders), `advertised` state with hysteresis (add after one pass, withdraw after two failures, placeholder), re-registration only on change, revoke predicate `task_withdrawn` without a lapse in both repositories. No migration, no audit row; ADR amendments (AM-7) and the rest of `docs/configuration.md` stay with V3-3e.
+- Owned files: `internal/executor/container/**`, `internal/worker/**` (not the `Run` lock block), `internal/config/**`, `internal/storage/**` (revoke predicate and conformance cases), tests, `docs/configuration.md` (one setting row), `docs/agents/TASKS.md` (END only), `reports/claude/V3-3c2.md`.
+- Fix round 1 (V3-3c2-fix1): F-V3-3c2-audit-1 fixed (conformance case: a non-HEALTHY worker without the reserved task is revoked `worker_unhealthy`, no lapse, both repositories; order-swap mutant fails in both). Test only, no production change. Merged `origin/agent/gemini/V3-3c2-audit` (`e3323a2`, includes `origin/main` `adfbc60`). The audit doc citation `715-790` was corrected to `715-789` so that `TestCitations` passes. Same owned files.
+
+### V3-3c2-audit — Audit V3-3c2 capability refresh and `task_withdrawn` revoke
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3c2-audit`, from `origin/agent/claude/V3-3c2` (`424afec`), merged `origin/main` (`302ac86`). Status: in progress.
+- Goal: audit V3-3c2 (`git diff origin/agent/claude/V3-3c...origin/agent/claude/V3-3c2`) against ADR-0026 Section 8a and Section 11 capability rows: reaper safety, registry/reaper lifecycle, hysteresis and `accepted` tracking, goroutine lifecycle, config validation, revoke predicate in both repositories, Docker test deviation, renamed log line, `AdvertisedTasks` note, 3+ mutants, and full gates. Findings only, no code fixes.
+- Owned files: `docs/agents/reviews/V3-3c2-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3c2-audit.md`.
 
 ## Done
 

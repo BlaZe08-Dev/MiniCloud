@@ -292,7 +292,7 @@ func (e *e2eEnv) startWorker() (*exec.Cmd, *syncBuf) {
 		w, err := e.repo.GetWorker(context.Background(), e2eWorkerID)
 		return err == nil && slices.Contains(w.SupportedTasks, container.TaskName)
 	})
-	if !strings.Contains(out.String(), "container task enabled: self-check passed") {
+	if !strings.Contains(out.String(), "container task advertised: self-check passed") {
 		e.t.Fatalf("worker registered without the self-check line:\n%s", out.String())
 	}
 	return cmd, out

@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -154,6 +155,7 @@ type lcCoord struct {
 	queue    []*coordinator.WorkAssignment
 	draining bool // heartbeat answers "draining":true, as a V3-3b coordinator does for a drained worker
 	polls    int
+	regs     [][]string // supported_tasks of every registration
 }
 
 func (c *lcCoord) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -180,6 +182,12 @@ func (c *lcCoord) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case strings.HasSuffix(p, "/decline"):
 		c.declines = append(c.declines, m)
+	case strings.HasSuffix(p, "/register"):
+		var tasks []string
+		for _, v := range m["supported_tasks"].([]any) {
+			tasks = append(tasks, v.(string))
+		}
+		c.regs = append(c.regs, tasks)
 	case strings.HasSuffix(p, "/heartbeat"):
 		if c.draining {
 			_, _ = w.Write([]byte(`{"draining":true,"status":"ACK"}`))
@@ -693,5 +701,89 @@ func TestDocker_Overhead_FinalCheck(t *testing.T) {
 		if lcExists("mc-" + a.AttemptID) {
 			t.Fatal("container still exists")
 		}
+	}
+}
+
+// TestDocker_Lifecycle_CapabilityRefresh (ADR-0026 Sections 8a and 11, V3-3c2): DockerPath is a path in
+// the test's own temp directory; the daemon is available throughout, only the agent's view changes.
+// No file there: the startup check fails at item 2 and container is never advertised (control a,
+// symlink=false). With a symlink to the real docker the next refresh advertises container; with a
+// sleep attempt running and at least one refresh passed meanwhile, the symlink is removed: two
+// refreshes later container is withdrawn and the running container is still there. The symlink is
+// then restored (the attempt's own post-run docker calls use the same path), container is advertised
+// again, and the attempt commits with exit 0. Control b (mutant: startup reaper on every refresh) removes the running
+// container at that passing refresh, and the test fails.
+func TestDocker_Lifecycle_CapabilityRefresh(t *testing.T) {
+	const interval = 2 * time.Second
+	const workerID = "w_v3_3c2"
+	with := []string{"echo", "sleep", "sha256_loop", container.TaskName}
+	regs := func(c *lcCoord) [][]string {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return append([][]string(nil), c.regs...)
+	}
+	for _, symlink := range []bool{false, true} {
+		t.Run(fmt.Sprintf("symlink=%v", symlink), func(t *testing.T) {
+			noLeftAtEnd(t)
+			dockerPath := filepath.Join(t.TempDir(), "docker")
+			task := lcTask(t, workerID, dockerPath, "")
+			c := &lcCoord{}
+			ts := httptest.NewServer(c)
+			t.Cleanup(ts.Close)
+			agent := worker.NewAgent(&config.WorkerConfig{WorkerID: workerID, CoordinatorURL: ts.URL, HeartbeatInterval: time.Hour,
+				TotalSlots: 1, ContainerRecheckInterval: interval}, executor.NewRegistry())
+			worker.SetCheckProbeForTest(agent, platform.NewProbe(t.TempDir()))
+			ctx, cancel := context.WithCancel(context.Background())
+			wait := worker.StartContainerForTest(ctx, agent, task, nil)
+			t.Cleanup(func() { cancel(); wait() })
+
+			if !symlink {
+				time.Sleep(3 * interval)
+				if got := regs(c); len(got) != 0 {
+					t.Fatalf("control a: no docker binary, yet registrations %v", got)
+				}
+				t.Logf("control a: no registration after 3 refresh intervals")
+				return
+			}
+			if err := os.Symlink("/usr/bin/docker", dockerPath); err != nil {
+				t.Fatal(err)
+			}
+			lcWaitUntil(t, "container advertised", time.Minute, func() bool { return len(regs(c)) == 1 })
+			if got := regs(c)[0]; !slices.Equal(got, with) {
+				t.Fatalf("first registration %v, want %v", got, with)
+			}
+			r := &lcRig{coord: c, agent: agent, task: task}
+			a := lcAsg(lcName("lc-refresh"), 120, "sleep", "30")
+			done := r.runAsync(t, ctx, a)
+			lcWaitUntil(t, "the container running", time.Minute, func() bool { return lcRunning("mc-" + a.AttemptID) })
+			time.Sleep(2 * interval) // at least one passing refresh while the attempt runs
+			if err := os.Remove(dockerPath); err != nil {
+				t.Fatal(err)
+			}
+			lcWaitUntil(t, "container withdrawn", time.Minute, func() bool { return len(regs(c)) >= 2 })
+			got := regs(c)
+			t.Logf("registrations %v; attempt container running at withdrawal: %v", got, lcRunning("mc-"+a.AttemptID))
+			if len(got) != 2 || slices.Contains(got[1], container.TaskName) {
+				t.Fatalf("registrations %v, want add then withdraw", got)
+			}
+			if !lcRunning("mc-" + a.AttemptID) {
+				t.Fatal("the refresh removed the running attempt's container")
+			}
+			// The attempt's own post-run docker calls use the same DockerPath: restore it before the
+			// sleep ends. The next refresh then advertises container again.
+			if err := os.Symlink("/usr/bin/docker", dockerPath); err != nil {
+				t.Fatal(err)
+			}
+			lcWaitUntil(t, "container advertised again", time.Minute, func() bool { return len(regs(c)) == 3 })
+			if got := regs(c)[2]; !slices.Equal(got, with) {
+				t.Fatalf("third registration %v, want %v", got, with)
+			}
+			lcWaitDone(t, done, time.Minute)
+			results, declines, _ := c.snapshot()
+			t.Logf("results %v, declines %v", results, declines)
+			if len(results) != 1 || len(declines) != 0 || results[0]["error"] != "" || results[0]["exit_code"] != float64(0) {
+				t.Fatalf("want one clean result (exit 0), got results %v declines %v", results, declines)
+			}
+		})
 	}
 }
