@@ -70,6 +70,9 @@ func RunWorkerDrainConformance(t *testing.T, newHarness func(t *testing.T) Place
 		t.Run(fmt.Sprintf("TaskWithdrawn/keep=%v", keep), func(t *testing.T) { runTaskWithdrawn(t, newHarness(t), keep) })
 	}
 	t.Run("DrainedRegainsTaskStaysDraining", func(t *testing.T) { runDrainedRegainsTask(t, newHarness(t)) })
+	for _, st := range []domain.WorkerStatus{domain.WorkerStatusUnhealthy, domain.WorkerStatusDraining} {
+		t.Run("UnhealthyAndWithdrawn/"+string(st), func(t *testing.T) { runUnhealthyAndWithdrawn(t, newHarness(t), st) })
+	}
 }
 
 // withdrawTask is the task the capability refresh withdraws (ADR-0026 Section 8a.5).
@@ -154,6 +157,49 @@ func runTaskWithdrawn(t *testing.T, h PlacementHarness, keep bool) {
 	j, err := h.Repo.CommitAttempt(ctx, run.JobID, run.ID, run.LeaseToken, "w_1", domain.AttemptOutcome{ExitCode: 0}, conformanceBackoff(0))
 	if err != nil || j.State != domain.StateSucceeded {
 		t.Fatalf("CommitAttempt of the running attempt: job %+v err %v", j, err)
+	}
+}
+
+// A worker both not HEALTHY and no longer listing the reserved job's task is revoked with reason
+// worker_unhealthy (the status check comes first) and no lapse (F-V3-3c2-audit-1).
+func runUnhealthyAndWithdrawn(t *testing.T, h PlacementHarness, status domain.WorkerStatus) {
+	ctx := context.Background()
+	reregisterTasks(t, h, placeTask, withdrawTask)
+	AssignPoll(t, h.AssignmentHarness, "w_1")
+	AssignSubmit(t, h.AssignmentHarness, "job_1", withdrawTask)
+	AssignRunPass(t, h.AssignmentHarness)
+	if w := AssignJob(t, h.AssignmentHarness, "job_1").AssignedWorkerID; w == nil || *w != "w_1" {
+		t.Fatalf("control: job_1 not reserved to w_1: %v", w)
+	}
+
+	reregisterTasks(t, h, placeTask)
+	if status == domain.WorkerStatusDraining {
+		setDrain(t, h, "w_1", true)
+	} else if err := h.Repo.UpsertWorker(ctx, &domain.Worker{ID: "w_1", Version: "v1.0.0", TotalSlots: 2, Status: status,
+		SupportedTasks: []string{placeTask}, LastHeartbeatAt: h.Now(t), ExecutesConcurrently: true}); err != nil {
+		t.Fatalf("UpsertWorker: %v", err)
+	}
+	if s := workerStatus(t, h, "w_1"); s != status {
+		t.Fatalf("control: status %s, want %s", s, status)
+	}
+
+	res := AssignRunPass(t, h.AssignmentHarness)
+	got := AssignJob(t, h.AssignmentHarness, "job_1")
+	if res.Revoked != 1 || res.Lapsed != 0 || got.AssignedWorkerID != nil || got.AssignmentLapses != 0 {
+		t.Fatalf("want one revoke without a lapse, got %+v assigned=%v lapses=%d", res, got.AssignedWorkerID, got.AssignmentLapses)
+	}
+	evs, err := h.Repo.ListEventsByJob(ctx, "job_1")
+	if err != nil {
+		t.Fatalf("ListEventsByJob: %v", err)
+	}
+	var reasons []any
+	for _, e := range evs {
+		if e.EventType == domain.JobEventAssignmentRevoked {
+			reasons = append(reasons, e.Details["reason"])
+		}
+	}
+	if len(reasons) != 1 || reasons[0] != "worker_unhealthy" {
+		t.Fatalf("want one assignment_revoked {reason: worker_unhealthy}, got reasons %v", reasons)
 	}
 }
 
