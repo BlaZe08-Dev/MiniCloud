@@ -325,6 +325,9 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: docs-only audit of ADR-0027 (`docs/adr/0027-multi-machine.md`): verify baseline and G-list (G1/G2 cert renewal, G8/G9 static vs cgo build, G5 2 s TLS handshake, OD-40 A `off` refusal), security/SANs, faults T0–T9 and one-machine `FaultProxy` (G4), OD-52 to OD-56 and "machine 2 never ready" question, slicing, and `make gate` / `make test-docs`. Findings only, no ADR edits.
 - Owned files: `docs/agents/reviews/V3-4-ADR-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4-ADR-audit.md`.
 
+### V3-4-ADR-fix1 — Owner answers OD-52 to OD-56 and audit finding F-1 (docs only)
+- Builder: Claude Code (`claude`). Branch: `agent/claude/V3-4-ADR`, merged `origin/agent/gemini/V3-4-ADR-audit` (`30f8067`). Status: done; ADR-0027 Accepted (2026-12-17). Owned files: `docs/adr/0027-multi-machine.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4-ADR.md` (section "Fix round 1").
+
 ## Done
 
 | ID | Title | Merged in |
