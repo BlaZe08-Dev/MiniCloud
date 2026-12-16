@@ -210,3 +210,45 @@ Security review:
 - Threats analysed (designed, not executed): same-Wi-Fi attacker, connection-slot exhaustion, address spoofing, stolen machine 2, cloned disk, exposed PostgreSQL (ADR Section 4).
 - Not tested: anything on a real network, the firewall rule, slot exhaustion, real suspend.
 - Residual risk: a device on the same network can still deny service. Proposed as accepted for a home network.
+
+## Fix round 1
+
+Task: V3-4-ADR-fix1
+Branch: `agent/claude/V3-4-ADR`
+Work tip (last commit before this section): `b20fe46`
+Date: 2026-12-17
+
+Merged `origin/agent/gemini/V3-4-ADR-audit` (`30f8067`, fast-forward); `origin/main` was already contained. Design only: no code, migration, setting or test.
+
+What changed:
+- ADR-0027 Status is **Accepted** (2026-12-17). `docs/agents/TASKS.md` has one new entry at the end of the section.
+- Owner answers recorded in Section 14: OD-52 **A and B together**, OD-53 **A**, OD-54 **A**, OD-55 **A**, OD-56 **C**, and V3-4 **waits** for the real two-machine run if machine 2 is late. Sections 1, 3.1, 3.3, 4.3, 7, 8.1, 9.2, 11 and 15 now agree with them.
+- Section 11: no slice waits for an answer. V3-4a, V3-4b and V3-4c can start now. Because of OD-56 C, the systemd unit moved from V3-4c to V3-4e, after the two-machine run, so V3-4e now needs machine 2 for the unit's own test [Proposed].
+- OD-55 B size estimate added as future work (Proposed, no decision): medium, two slices, one migration, roughly 300 to 500 production lines and 600 to 1000 test lines. This is an estimate from code reading. The comparison figure (V3-3c2, 625 lines added in 13 files) is measured with `git diff --stat 24cb3e3^1 24cb3e3 -- internal cmd tests`.
+
+F-1 (minor): fixed by correcting the expected results of T4, with notes for V3-4d. Both workers are cut off, attempt 1 becomes `LOST`, the job waits, and attempt 2 runs on either worker after Wi-Fi is back. The other suggested fix, a loopback URL for the machine 1 worker, was rejected: the coordinator listens on the LAN address only (ADR Section 3.2), so loopback would not reach it without a `0.0.0.0` bind. The network behaviour is inferred, not run.
+
+Found while fixing:
+- The firewall rule names machine 2's address, so that address should be reserved in the router too (Section 4.3, Proposed).
+- A revoked worker and a failed first registration both exit with status 1 (`cmd/worker/main.go:124`, confirmed by code reading), so the systemd unit must limit restarts and cannot decide by exit code (Section 8.1).
+- With the reservation in place, T7 needs a forced address change; its steps are in Section 9.2.
+
+Commands run: `flock ~/.minicloud-heavy.lock make gate` at `b20fe46`:
+```
+ok:     go version go1.27.4
+ok:     go version go1.27.4
+ok:     gofmt -l .
+ok:     go vet ./...
+ok:     go build ./...
+ok:     make test-docs
+ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+ok:     DB COVERAGE OK: 812 database skips, each in exactly one target
+PASS 1047 SKIP 259 FAIL 0
+DB COVERAGE OK: 812 database skips, each in exactly one target
+GATE PASSED (259 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+```
+`make test-docs` is run again after this section is written. Not run: `make test-db`, `make test-security`, `make test-docker`, `make test-mixed-fleet` (no code changed).
+
+Security review: the answers open no new port and add no third party. PostgreSQL stays on `127.0.0.1`. Rejecting the loopback URL also avoids widening the bind. Nothing was attacked or run on a real network.
+
+Open questions: none for the owner. The open items are in ADR Section 15.
