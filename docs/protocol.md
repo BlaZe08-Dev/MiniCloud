@@ -294,6 +294,8 @@ Invoked periodically by the worker (default: every 2 seconds).
 ```
 *Note:* Heartbeats are strictly dedicated to worker node liveness and do not carry task cancellation arrays (ADR-0016).
 
+**Response while drained (200 OK, V3-3b, [ADR-0026](adr/0026-node-agent-evolution.md) Section 5.2):** `{"draining":true,"status":"ACK"}`. The `draining` key is present only while an admin has drained the worker (Section 9.2); for every other worker the body is byte-identical to the one above. A heartbeat keeps `DRAINING` (it restores `HEALTHY` only from `UNHEALTHY`). A client that does not know the key ignores it.
+
 ---
 
 ### 4.3 `POST /v1/workers/{worker_id}/poll` — Claim / Poll Work
@@ -318,7 +320,7 @@ Worker polls for an eligible task assignment.
 ```
 
 **Response (204 No Content):**
-No queued work available for this worker (`NO_QUEUED_JOBS`).
+No queued work available for this worker (`NO_QUEUED_JOBS`). A `DRAINING` worker (drained by an admin, Section 9.2) always gets 204, whether or not work is queued: it gets no new attempt until it is undrained (V3-3b, ADR-0026 Section 5.2).
 
 **Response (503 Service Unavailable — Worker Unhealthy):**
 ```json
@@ -503,7 +505,7 @@ The sweeper opens an outage grace window of MINICLOUD_OUTAGE_GRACE_WINDOW (30 s)
 ### 6.2 Additive Changes to Existing Endpoints
 
 #### `POST /v1/workers/{worker_id}/heartbeat` Response
-The heartbeat response remains dedicated strictly to node liveness (`{"status": "ACK"}`). Cancellation requests are not delivered via heartbeats (ADR-0016).
+The heartbeat response remains dedicated strictly to node liveness (`{"status": "ACK"}`). Cancellation requests are not delivered via heartbeats (ADR-0016). Since V3-3b a drained worker's response also carries `"draining": true` (Section 4.2).
 
 #### `POST /v1/workers/{worker_id}/poll` Assignment Expansion
 The assignment payload expands additively with lease metadata:
@@ -745,6 +747,7 @@ When `MINICLOUD_AUTH_MODE=off` (default), plain HTTP is served on loopback addre
 - `POST /v1/enroll/renew` — Approved node mTLS + new ECDSA P-256 CSR. Returns `200 OK` with a new `approved` certificate.
 - **Admin Client & Token Routes (`admin` scope):** `POST /v1/admin/clients`, `GET /v1/admin/clients`, `POST /v1/admin/clients/{id}/disable`, `POST /v1/admin/tokens` (sets `Cache-Control: no-store`, prints raw `mct_` token once), `GET /v1/admin/tokens`, `POST /v1/admin/tokens/{id}/revoke`.
 - **Admin Enrollment, Node & Audit Routes (`admin` scope):** `POST /v1/admin/enroll-tokens`, `POST /v1/admin/enroll-tokens/{id}/revoke`, `GET /v1/admin/nodes/credentials`, `POST /v1/admin/nodes/{node_id}/approve` (requires `fingerprint_sha256` matching the pending credential), `POST /v1/admin/nodes/{node_id}/revoke`, `GET /v1/admin/audit?since=<duration>&limit=<1..1000>`.
+- **Admin Worker Drain Routes (`admin` scope, V3-3b, [ADR-0026](adr/0026-node-agent-evolution.md) Section 7.2, OD-49 A):** `POST /v1/admin/workers/{id}/drain` and `POST /v1/admin/workers/{id}/undrain`, no body. `200 OK` `{"draining":true|false,"worker_id":"<id>"}`; `404 WORKER_NOT_FOUND` for an unknown worker. Drain sets the worker `DRAINING` from any status; undrain sets a `DRAINING` worker `HEALTHY`. Both are idempotent: a call that changes nothing is `200` and writes no audit row; a change writes `worker.drained` or `worker.undrained` (target the worker ID, details `node_id` when known) in the same transaction. A drained worker gets no new attempt (poll `204`, no reservation, no placement; its reservations are revoked without counting a lapse), while its running attempts renew, report and decline as before: nothing is cancelled. The drain survives re-registration and heartbeats (OD-50 B); only undrain clears it. The worker is drained and idle when `GET /v1/workers` shows `"status":"DRAINING"` and `available_slots == total_slots`. These routes do not exist with `MINICLOUD_AUTH_MODE=off` (router `404`).
 
 ### 9.3 New Error Codes, `Retry-After`, and `Connection: close`
 | HTTP Status | Error Code | When Returned |
@@ -762,4 +765,5 @@ When `MINICLOUD_AUTH_MODE=off` (default), plain HTTP is served on loopback addre
 | `503 Service Unavailable` | `QUEUE_FULL` | Global open-job cap reached (`Retry-After: 1`) |
 
 - **`Retry-After` Rules:** `writeError` sets `Retry-After: 1` (when not already set) on `503 SERVICE_UNAVAILABLE`, `503 QUEUE_FULL`, `429 RATE_LIMITED` (the refill time of one token at integer `rps >= 1`), and `429 QUEUE_LIMIT`. `429 NODE_LIMIT_REACHED` has no `Retry-After`; `429 RATE_LIMITED` on `POST /v1/nodes/register` uses the computed `Retry-After` from `writeNodeError`.
+- **Old-worker diagnostic (V3-3b, ADR-0026 Section 9, OD-48 B):** a `401` on a worker route (`/v1/workers/...`) for a request that presented no client certificate also logs one `warn` line `worker request without a node certificate (pre-V3-2 worker?)` with the route pattern, the remote address and a count, sampled like every authentication-failure line (at most one per 10 s). The response is the unchanged `401`. A pre-V3-2 worker cannot work with `on`; it is refused and changes nothing.
 - **`Connection: close`:** Set on `GET /healthz`, `GET /readyz`, and `401 UNAUTHENTICATED` responses so unauthenticated callers and probes cannot hold `LimitListener` connection slots via HTTP keep-alive.

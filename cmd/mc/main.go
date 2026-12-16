@@ -101,6 +101,7 @@ Usage:
   mc admin enroll-token create [--node <node_id>] [--expires 1h]   (prints the token once; at most 24h)
   mc admin enroll-token revoke <token_id>
   mc admin node list | mc admin node approve <node_id> | mc admin node revoke <node_id>
+  mc admin worker drain <worker_id> [--wait [--timeout 10m]] | mc admin worker undrain <worker_id>
 
 Environment Variables:
   MINICLOUD_COORDINATOR_URL   Coordinator HTTP API base URL (default: http://127.0.0.1:8080)

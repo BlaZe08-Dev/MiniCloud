@@ -105,7 +105,7 @@ func placeRefresh(t *testing.T, h PlacementHarness, w string) {
 	if wk.NodeID != nil {
 		placeTelemetry(t, h, *wk.NodeID, placeNodeMem)
 	}
-	if err := h.Repo.RecordHeartbeat(context.Background(), w, 1); err != nil {
+	if _, err := h.Repo.RecordHeartbeat(context.Background(), w, 1); err != nil {
 		t.Fatalf("RecordHeartbeat(%s): %v", w, err)
 	}
 	AssignPoll(t, h.AssignmentHarness, w)

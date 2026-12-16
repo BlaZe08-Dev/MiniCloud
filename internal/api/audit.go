@@ -65,6 +65,18 @@ func (f *failureLog) flush() map[string]int {
 	return out
 }
 
+// noNodeCertCause is the failureLog cause of the old-worker diagnostic (ADR-0026 Section 9, OD-48 B).
+const noNodeCertCause = "worker request without a node certificate"
+
+// noNodeCert logs, sampled like every authentication failure, that a worker route was called without a
+// client certificate: in auth mode on that is most likely a pre-V3-2 worker. Route pattern and remote
+// address only; the response is the caller's unchanged 401.
+func (h *Handler) noNodeCert(r *http.Request, route string) {
+	if n, due := h.authFails.record(noNodeCertCause); due {
+		slog.Warn(noNodeCertCause+" (pre-V3-2 worker?)", "count", n, "route", route, "remote", r.RemoteAddr)
+	}
+}
+
 // unauthenticated writes the one fixed 401 of Section 5.3 and logs the cause class, sampled. The line
 // carries the cause, the route pattern and the remote address, never a credential or the raw path.
 // It closes the connection so unauthenticated callers cannot hold LimitListener slots (V3-2e).

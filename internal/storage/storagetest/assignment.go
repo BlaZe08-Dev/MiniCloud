@@ -93,7 +93,7 @@ func AssignAddWorker(t *testing.T, h AssignmentHarness, id string, slots int, ta
 func AssignPoll(t *testing.T, h AssignmentHarness, id string) {
 	t.Helper()
 	ctx := context.Background()
-	if err := h.Repo.RecordHeartbeat(ctx, id, 0); err != nil {
+	if _, err := h.Repo.RecordHeartbeat(ctx, id, 0); err != nil {
 		t.Fatalf("RecordHeartbeat(%s): %v", id, err)
 	}
 	if err := h.assignRepo(t).RecordPoll(ctx, id); err != nil {

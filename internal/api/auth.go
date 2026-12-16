@@ -40,7 +40,8 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			p     *storage.Principal
 			cause error
 		)
-		if leaf := clientCert(r); leaf != nil {
+		leaf := clientCert(r)
+		if leaf != nil {
 			p, cause = s.authenticateNode(r, leaf)
 		} else {
 			p, cause = s.authenticate(r)
@@ -48,6 +49,9 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 		switch {
 		case cause == nil:
 		case errors.As(cause, new(authFailure)):
+			if leaf == nil && strings.Contains(pattern, " /v1/workers/") {
+				s.handler.noNodeCert(r, pattern)
+			}
 			s.handler.unauthenticated(w, r, cause.Error(), pattern)
 			return
 		default:

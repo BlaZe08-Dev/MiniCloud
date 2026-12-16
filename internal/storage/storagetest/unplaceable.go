@@ -54,7 +54,7 @@ func (u uCase) advance(t *testing.T, d time.Duration, workers ...string) {
 		if w == "" {
 			continue
 		}
-		if err := u.h.Repo.RecordHeartbeat(context.Background(), w, 0); err != nil {
+		if _, err := u.h.Repo.RecordHeartbeat(context.Background(), w, 0); err != nil {
 			t.Fatalf("RecordHeartbeat(%s): %v", w, err)
 		}
 	}

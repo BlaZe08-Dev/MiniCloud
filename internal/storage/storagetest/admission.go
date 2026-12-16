@@ -150,7 +150,7 @@ func admRefresh(t *testing.T, h PlacementHarness, w string, availMB int64) {
 	if wk.NodeID != nil && availMB >= 0 {
 		placeTelemetry(t, h, *wk.NodeID, availMB*domain.MiB)
 	}
-	if err := h.Repo.RecordHeartbeat(context.Background(), w, 1); err != nil {
+	if _, err := h.Repo.RecordHeartbeat(context.Background(), w, 1); err != nil {
 		t.Fatalf("RecordHeartbeat(%s): %v", w, err)
 	}
 	AssignPoll(t, h.AssignmentHarness, w)

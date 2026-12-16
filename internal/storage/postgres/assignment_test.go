@@ -714,7 +714,7 @@ func TestPostgresRepository_AssignmentPass_ConcurrentMixedOperations(t *testing.
 			defer workersWG.Done()
 			rnd := rand.New(rand.NewSource(int64(wi + 1)))
 			for i := 0; i < 40; i++ {
-				if err := repo.RecordHeartbeat(ctx, id, 0); err != nil {
+				if _, err := repo.RecordHeartbeat(ctx, id, 0); err != nil {
 					fail("heartbeat "+id, err)
 				}
 				if err := repo.RecordPoll(ctx, id); err != nil {

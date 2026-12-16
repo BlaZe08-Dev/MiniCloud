@@ -46,7 +46,9 @@ type Repository interface {
 
 	// Worker operations
 	UpsertWorker(ctx context.Context, worker *domain.Worker) error
-	RecordHeartbeat(ctx context.Context, workerID string, availableSlots int) error
+	// RecordHeartbeat refreshes last_heartbeat_at and sets HEALTHY, except that a DRAINING worker stays
+	// DRAINING (ADR-0026 Section 7.2); draining reports that it is. Unknown: ErrWorkerNotFound.
+	RecordHeartbeat(ctx context.Context, workerID string, availableSlots int) (draining bool, err error)
 	GetWorker(ctx context.Context, id string) (*domain.Worker, error)
 	ListWorkers(ctx context.Context) ([]*domain.Worker, error)
 	ReapStaleWorkers(ctx context.Context, olderThan time.Duration) ([]string, error)
