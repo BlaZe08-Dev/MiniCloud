@@ -485,6 +485,13 @@ func (s *Service) RegisterWorker(ctx context.Context, worker *domain.Worker) err
 // Heartbeat records a worker heartbeat and updates its available capacity.
 // A valid heartbeat from an UNHEALTHY worker restores its status to HEALTHY.
 func (s *Service) Heartbeat(ctx context.Context, workerID string, availableSlots int) error {
+	_, err := s.HeartbeatDraining(ctx, workerID, availableSlots)
+	return err
+}
+
+// HeartbeatDraining is Heartbeat that also reports whether the worker is DRAINING (a heartbeat keeps a
+// drain, ADR-0026 Section 7.2).
+func (s *Service) HeartbeatDraining(ctx context.Context, workerID string, availableSlots int) (bool, error) {
 	return s.repo.RecordHeartbeat(ctx, workerID, availableSlots)
 }
 
@@ -529,9 +536,22 @@ func (s *Service) StartReaper(ctx context.Context, interval time.Duration) {
 
 // PollWork allows an idle worker with capacity to claim an eligible queued job.
 // A poll from an UNHEALTHY worker does not count as liveness and returns ErrWorkerUnhealthy.
+//
+// A DRAINING worker is refused by the same status checks; its poll answers ErrNoQueuedJobs (204) instead
+// of ErrWorkerUnhealthy (ADR-0026 Section 5.2).
 func (s *Service) PollWork(ctx context.Context, workerID string) (*WorkAssignment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	a, err := s.pollLocked(ctx, workerID)
+	if errors.Is(err, domain.ErrWorkerUnhealthy) {
+		if w, gerr := s.repo.GetWorker(ctx, workerID); gerr == nil && w.Status == domain.WorkerStatusDraining {
+			return nil, domain.ErrNoQueuedJobs
+		}
+	}
+	return a, err
+}
+
+func (s *Service) pollLocked(ctx context.Context, workerID string) (*WorkAssignment, error) {
 	if s.policy == domain.DispatchPolicyRoundRobin {
 		return s.pollRoundRobinLocked(ctx, workerID)
 	}

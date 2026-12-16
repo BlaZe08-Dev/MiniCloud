@@ -71,7 +71,7 @@ func addAssignWorker(t *testing.T, repo *storage.InMemoryRepository, clk *assign
 func pollAssign(t *testing.T, repo *storage.InMemoryRepository, clk *assignClock, id string) {
 	t.Helper()
 	ctx := context.Background()
-	if err := repo.RecordHeartbeat(ctx, id, 0); err != nil {
+	if _, err := repo.RecordHeartbeat(ctx, id, 0); err != nil {
 		t.Fatalf("RecordHeartbeat(%s): %v", id, err)
 	}
 	if err := repo.RecordPoll(ctx, id); err != nil {

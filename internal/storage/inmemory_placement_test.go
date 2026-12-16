@@ -257,3 +257,8 @@ func TestConformance_WaitingSince_EverySite(t *testing.T) {
 func TestConformance_UnplaceableColumns_EveryClaimSite(t *testing.T) {
 	storagetest.RunUnplaceableColumnSitesConformance(t, newInMemoryPlacementHarness)
 }
+
+// ADR-0026 Section 7.2 (V3-3b): drain, both repositories.
+func TestConformance_WorkerDrain(t *testing.T) {
+	storagetest.RunWorkerDrainConformance(t, newInMemoryPlacementHarness)
+}

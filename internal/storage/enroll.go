@@ -130,6 +130,11 @@ type NodeAuthRepository interface {
 	// reports that the node had a live pending and no live approved credential. A node without any
 	// credential: domain.ErrNodeNotFound.
 	RevokeNode(ctx context.Context, nodeID string) (wasPending bool, err error)
+	// SetWorkerDraining (ADR-0026 Section 7.2): drain sets the worker DRAINING from any status; undrain
+	// sets a DRAINING worker HEALTHY. The change and its worker.drained or worker.undrained audit row
+	// commit together; a worker already in the target state is unchanged and gets no audit row (the
+	// call is idempotent). Unknown worker: domain.ErrWorkerNotFound.
+	SetWorkerDraining(ctx context.Context, workerID string, drain bool) error
 	// GetWorker is Repository.GetWorker: the API reads a worker's node binding with it (Section 6.5).
 	GetWorker(ctx context.Context, id string) (*domain.Worker, error)
 }

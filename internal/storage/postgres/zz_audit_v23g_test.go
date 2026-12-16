@@ -179,7 +179,7 @@ func TestAudit_V23g_CoordinatorRepeatsAndDrain(t *testing.T) {
 		// FLAKY-6: workers heartbeat as real ones do; with only the setup heartbeat a run longer than
 		// WorkerTimeout (10 s, real clock) made every worker ineligible and stopped the drain early.
 		for _, w := range workers {
-			if err := x.repo.RecordHeartbeat(x.ctx, w, 0); err != nil {
+			if _, err := x.repo.RecordHeartbeat(x.ctx, w, 0); err != nil {
 				t.Fatalf("RecordHeartbeat %s: %v", w, err)
 			}
 			c, err := x.repo.ClaimForPoll(x.ctx, w, x.opts(false))

@@ -484,7 +484,7 @@ func (r *Repository) UpsertWorker(ctx context.Context, worker *domain.Worker) er
 			executes_concurrently = EXCLUDED.executes_concurrently,
 			node_id = EXCLUDED.node_id,
 			checks_resources = EXCLUDED.checks_resources,
-			status = EXCLUDED.status,
+			status = CASE WHEN workers.status = 'DRAINING' THEN 'DRAINING' ELSE EXCLUDED.status END, -- OD-50 B
 			supported_tasks = EXCLUDED.supported_tasks,
 			last_heartbeat_at = CURRENT_TIMESTAMP;
 	`
@@ -504,21 +504,53 @@ func (r *Repository) UpsertWorker(ctx context.Context, worker *domain.Worker) er
 	return nil
 }
 
-// RecordHeartbeat updates a worker's last_heartbeat_at to CURRENT_TIMESTAMP and restores HEALTHY status.
-func (r *Repository) RecordHeartbeat(ctx context.Context, workerID string, _ int) error {
+// RecordHeartbeat updates a worker's last_heartbeat_at to CURRENT_TIMESTAMP and restores HEALTHY status;
+// a DRAINING worker stays DRAINING (ADR-0026 Section 7.2), which the result reports.
+func (r *Repository) RecordHeartbeat(ctx context.Context, workerID string, _ int) (bool, error) {
 	query := `
 		UPDATE workers
-		SET last_heartbeat_at = CURRENT_TIMESTAMP, status = 'HEALTHY'
-		WHERE id = $1;
+		SET last_heartbeat_at = CURRENT_TIMESTAMP,
+		    status = CASE WHEN status = 'DRAINING' THEN 'DRAINING' ELSE 'HEALTHY' END
+		WHERE id = $1
+		RETURNING status = 'DRAINING';
 	`
-	tag, err := r.pool.Exec(ctx, query, workerID)
-	if err != nil {
-		return mapPgError(err)
+	var draining bool
+	if err := r.pool.QueryRow(ctx, query, workerID).Scan(&draining); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, domain.ErrWorkerNotFound
+		}
+		return false, mapPgError(err)
 	}
-	if tag.RowsAffected() == 0 {
-		return domain.ErrWorkerNotFound
-	}
-	return nil
+	return draining, nil
+}
+
+// SetWorkerDraining (ADR-0026 Section 7.2) locks the one workers row, changes its status when it is not
+// already the target, and writes the audit row in the same transaction. It takes no other lock.
+func (r *Repository) SetWorkerDraining(ctx context.Context, workerID string, drain bool) error {
+	return r.inTx(ctx, func(tx pgx.Tx) error {
+		var (
+			status string
+			nodeID *string
+		)
+		if err := tx.QueryRow(ctx, `SELECT status, node_id FROM workers WHERE id = $1 FOR UPDATE;`, workerID).Scan(&status, &nodeID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domain.ErrWorkerNotFound
+			}
+			return mapPgError(err)
+		}
+		draining := status == string(domain.WorkerStatusDraining)
+		if drain == draining {
+			return nil // already in the target state: no change, no audit row
+		}
+		to := domain.WorkerStatusHealthy
+		if drain {
+			to = domain.WorkerStatusDraining
+		}
+		if _, err := tx.Exec(ctx, `UPDATE workers SET status = $2 WHERE id = $1;`, workerID, string(to)); err != nil {
+			return mapPgError(err)
+		}
+		return insertAudit(ctx, tx, storage.WorkerDrainAudit(ctx, workerID, nodeID, drain))
+	})
 }
 
 // GetWorker retrieves a worker by ID with AvailableSlots computed from active attempts.
