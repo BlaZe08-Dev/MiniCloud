@@ -71,6 +71,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-3d | Mixed-fleet test: v1.4.0 and V3-2 workers with the new agent, auth off and on (ADR-0026 Section 11, V3-3 exit criterion) | Claude Code (claude) | Gemini | agent/claude/V3-3d | done |
 | V3-3d-audit | Audit V3-3d mixed-fleet test | Gemini (gemini) | — | agent/gemini/V3-3d-audit | done |
 | V3-3e | V3-3 docs: AM-1 to AM-7, drain/upgrade runbook, ADR-0026 build record, state/roadmap/changelog (docs only) | Gemini | orchestrator review | agent/gemini/V3-3e | in progress |
+| V3-3d-fix1 | `make test-mixed-fleet`: full cleanup on SIGTERM, SIGINT and SIGHUP to the script's PID (F-V3-3d-audit-1) | Claude Code (claude) | Gemini | agent/claude/V3-3d-fix1 | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -306,6 +307,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini (`gemini`). Reviewer: orchestrator review. Branch: `agent/gemini/V3-3e`, based on `origin/main` at `3698389`. Status: in progress.
 - Goal: apply remaining amendments AM-1 to AM-7, add the drain and upgrade runbook to `docs/configuration.md`, add `make test-mixed-fleet` to `AGENTS.md`, record V3-3a–V3-3d PRs and build decisions in ADR-0026, update `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `CHANGELOG.md`.
 - Owned files: `docs/protocol.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/adr/0017-assignment-round-robin.md`, `docs/adr/0024-docker-executor.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0026-node-agent-evolution.md`, `docs/security/test-plan.md`, `docs/configuration.md`, `AGENTS.md`, `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `CHANGELOG.md`, `reports/gemini/V3-3e.md`.
+
+### V3-3d-fix1 — SIGTERM cleanup in `make test-mixed-fleet`
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d-fix1`, based on `origin/main` at `3698389`. Status: in progress.
+- Goal: fix F-V3-3d-audit-1 (`docs/agents/reviews/V3-3d-audit.md`): SIGTERM, SIGINT or SIGHUP to the PID that `make test-mixed-fleet` started runs the full cleanup, and the coordinator and worker processes still do not inherit the heavy lock. No other behaviour change.
+- Owned files: `scripts/test-mixed-fleet.sh`, `docs/testing-postgres.md` (if the text changes), `docs/agents/TASKS.md` (END), `reports/claude/V3-3d-fix1.md`.
 
 ## Done
 
