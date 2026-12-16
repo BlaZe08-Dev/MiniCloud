@@ -9,6 +9,10 @@ import (
 
 const maxWorkerIDLength = 128
 
+// ErrWorkerLockUnsupported is returned by AcquireWorkerLock on platforms that do not
+// implement the worker-ID lock (ADR-0026 Section 6.3, OD-08).
+var ErrWorkerLockUnsupported = errors.New("worker-id lock is not supported on this platform")
+
 // ValidWorkerID reports whether id matches the coordinator's identifier rule
 // ([A-Za-z0-9_-], 1 to 128 bytes), so it is safe to embed in a lock file name.
 func ValidWorkerID(id string) bool {

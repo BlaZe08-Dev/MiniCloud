@@ -5,22 +5,14 @@ package platform
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
 )
 
 func acquireWorkerLock(stateDir, workerID string) (*WorkerLock, error) {
-	if err := os.MkdirAll(stateDir, 0o700); err != nil {
-		return nil, fmt.Errorf("worker id %q state directory %s: %w", workerID, stateDir, err)
-	}
-	dirInfo, err := os.Lstat(stateDir)
-	if err != nil {
-		return nil, fmt.Errorf("worker id %q state directory %s: %w", workerID, stateDir, err)
-	}
-	if dirInfo.Mode()&fs.ModeSymlink != 0 || !dirInfo.IsDir() {
-		return nil, fmt.Errorf("worker id %q state directory %s is not a directory", workerID, stateDir)
+	if err := prepareStateDir(stateDir); err != nil {
+		return nil, fmt.Errorf("worker id %q: %w", workerID, err)
 	}
 	lockPath := filepath.Join(stateDir, "worker-"+workerID+".lock")
 	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)

@@ -8,7 +8,7 @@ import (
 )
 
 func acquireWorkerLock(stateDir, workerID string) (*WorkerLock, error) {
-	return nil, fmt.Errorf("worker-id lock is not supported on %s", runtime.GOOS)
+	return nil, fmt.Errorf("%w: %s", ErrWorkerLockUnsupported, runtime.GOOS)
 }
 
 // Close is a no-op on platforms without worker-id lock support.
