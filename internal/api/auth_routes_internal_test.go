@@ -59,8 +59,8 @@ func TestAuth_EveryRouteNeedsACredential(t *testing.T) {
 	if !slices.Equal(open, want) {
 		t.Fatalf("open routes = %v\nwant %v", open, want)
 	}
-	if len(s.access) != 32 {
-		t.Fatalf("%d routes registered, want 32 (17 existing + 6 V3-2b admin + 5 V3-2c admin + 3 enroll + 1 V3-2f audit); update this walk for a new route", len(s.access))
+	if len(s.access) != 34 {
+		t.Fatalf("%d routes registered, want 34 (17 existing + 6 V3-2b admin + 5 V3-2c admin + 3 enroll + 1 V3-2f audit + 2 V3-3b drain); update this walk for a new route", len(s.access))
 	}
 
 	for pattern, a := range s.access {

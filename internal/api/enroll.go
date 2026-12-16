@@ -314,3 +314,25 @@ func (h *Handler) HandleRevokeNode(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"node_id": nodeID, "state": storage.NodeStateRevoked, "was_pending": wasPending})
 }
+
+// HandleDrainWorker serves POST /v1/admin/workers/{id}/drain and HandleUndrainWorker .../undrain
+// (ADR-0026 Section 7.2): the worker gets no new attempt while drained; running attempts continue.
+func (h *Handler) HandleDrainWorker(w http.ResponseWriter, r *http.Request) {
+	h.setDraining(w, r, true)
+}
+func (h *Handler) HandleUndrainWorker(w http.ResponseWriter, r *http.Request) {
+	h.setDraining(w, r, false)
+}
+
+func (h *Handler) setDraining(w http.ResponseWriter, r *http.Request, drain bool) {
+	id := r.PathValue("id")
+	if !isValidIdentifier(id) {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid worker id")
+		return
+	}
+	if err := h.auth.SetWorkerDraining(r.Context(), id, drain); err != nil {
+		h.writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"worker_id": id, "draining": drain})
+}
