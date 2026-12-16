@@ -606,7 +606,7 @@ The worker treats all 409 Conflict and 403 Forbidden codes as final terminal rej
 ### 6.4 Backwards Compatibility Matrix & Deployment Policy
 
 #### Deployment Rule (Accepted by Owner)
-MiniCloud V1 coordinator and worker binaries **deploy together as a synchronized release**. Running mixed versions across release boundaries is not a supported long-term operating mode.
+Since V3-3 ([ADR-0026](adr/0026-node-agent-evolution.md) Section 5.4, owner OD-48 B), a `v1.4.0` worker is supported against the V3-3 coordinator when `MINICLOUD_AUTH_MODE=off`; when `MINICLOUD_AUTH_MODE=on` it is refused (401 `UNAUTHENTICATED`, no node certificate) with a sampled `warn` diagnostic log line (`"worker request without a node certificate (pre-V3-2 worker?)"`). Mixed-fleet coexistence (`v1.4.0` and V3-2 workers alongside V3-3 agents) is verified by `make test-mixed-fleet` (`scripts/test-mixed-fleet.sh`).
 
 | Client / Worker Combination | Behavior & Compatibility Guarantee |
 |---|---|

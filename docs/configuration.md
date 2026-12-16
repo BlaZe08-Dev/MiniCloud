@@ -103,7 +103,7 @@ Subcommands:
 - `mc get <job_id>`: Displays job status, current attempt ID, timestamps, and execution output.
 - `mc attempts <job_id>`: Lists all attempts recorded for a job, including assigned worker, attempt state, and exit code.
 - `mc workers`: Displays active registered workers, health status, capacity slots, and last heartbeat timestamps.
-- `mc admin worker drain <worker_id> [--wait [--timeout 10m]]` and `mc admin worker undrain <worker_id>` (`MINICLOUD_AUTH_MODE=on` only, admin token; V3-3b, [ADR-0026](adr/0026-node-agent-evolution.md) Section 7.2): a drained worker gets no new attempt while its running attempts finish; the drain survives worker restarts and re-registration until `undrain`. `--wait` then reads `GET /v1/workers` every second until the worker is `DRAINING` with `available_slots == total_slots` and prints `worker drained and idle: <id>`. Exit codes: `0` done, `2` `--timeout` passed first (the drain stays in place; the worker still runs attempts), `1` any other error (unknown worker, the worker was undrained while waiting, bad arguments). The full upgrade runbook is slice V3-3e.
+- `mc admin worker drain <worker_id> [--wait [--timeout 10m]]` and `mc admin worker undrain <worker_id>` (`MINICLOUD_AUTH_MODE=on` only, admin token; V3-3b, [ADR-0026](adr/0026-node-agent-evolution.md) Section 7.2): a drained worker gets no new attempt while its running attempts finish; the drain survives worker restarts and re-registration until `undrain`. `--wait` then reads `GET /v1/workers` every second until the worker is `DRAINING` with `available_slots == total_slots` and prints `worker drained and idle: <id>`. Exit codes: `0` done, `2` `--timeout` passed first (the drain stays in place; the worker still runs attempts), `1` any other error (unknown worker, the worker was undrained while waiting, bad arguments). See [Worker Drain and Upgrade Runbook](#worker-drain-and-upgrade-runbook).
 
 ## HTTP routes (summary)
 
@@ -146,3 +146,19 @@ Security documentation and risk tracking are maintained in [security/findings.md
    - `coordinator admin bootstrap --name <admin-name>` (prints the `mct_` token once; if the only admin token is lost, disable that row in `api_clients` and re-run `admin bootstrap`).
 3. Start `coordinator` with `MINICLOUD_AUTH_MODE=on`, `MINICLOUD_STORAGE_DRIVER=postgres`, and the four TLS/CA file variables.
 4. Create an enrollment token (`mc admin enroll-token create [--node <uuid>] [--expires 1h]`), run `worker enroll --token-file <path> [--display-name <name>] [--force]` on the worker machine, verify the logged SHA-256 fingerprint, and approve with `mc admin node approve <node_id>`.
+
+### Worker Drain and Upgrade Runbook
+With `MINICLOUD_AUTH_MODE=on` ([ADR-0026](adr/0026-node-agent-evolution.md) Section 7.5, owner OD-50 B, OD-51 A):
+
+1. **Drain and wait until idle** (for each worker process on the machine):
+   `mc admin worker drain <worker_id> --wait`
+   The coordinator marks the worker `DRAINING`, stops assigning or dispatching new attempts to it (poll returns `204`), and lets running attempts finish normally.
+2. **Stop the agent** (`SIGTERM` / service stop):
+   Once `--wait` exits `0`, nothing is running, so nothing is cancelled and no managed container exists.
+3. **Replace and start**:
+   Replace `bin/worker` with the new binary and start it with the same `MINICLOUD_WORKER_ID`. The agent re-registers and stays `DRAINING` across the restart (`OD-50 B`).
+4. **Undrain**:
+   `mc admin worker undrain <worker_id>`
+   The coordinator restores the worker to `HEALTHY`, and the agent resumes polling.
+
+**If you skip the drain:** stopping the worker with `SIGTERM` cancels running attempts, the container stop path ([ADR-0024](adr/0024-docker-executor.md) Section 7.4) removes their containers, and the jobs retry after lease expiry. If the worker is killed (`SIGKILL`), any leftover managed containers are removed by the new process's startup reaper (same `MINICLOUD_WORKER_ID`) or by a sibling's deadline reaper ([ADR-0024](adr/0024-docker-executor.md) Section 7.6); V3-3 never re-adopts running containers across a restart (`OD-51 A`).

@@ -58,18 +58,19 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-2g-audit | Audit V3-2g container jobs behind auth, scope, decline restriction, guard replacement, and e2e Docker/SIGKILL | Claude Code (claude) | Gemini | agent/gemini/V3-2g-audit | in progress |
 | V3-2-DOCS-ADDENDUM | Record V3-2g in ADR-0025, ADR-0024, test-plan, configuration, CHANGELOG, PROJECT_STATE, roadmap, and retire old OD-30 C guard citation (docs only) | Gemini | orchestrator review | agent/gemini/V3-2-DOCS-ADDENDUM | in progress |
 | FLAKY-6 | Fix flaky TestAudit_V23g_CoordinatorRepeatsAndDrain and TestWorker_RenewsAtTwoThirds (F-V3-2g-1, F-V3-2g-2) | Claude Code (claude) | Gemini | agent/claude/FLAKY-6 | in progress |
-| V3-3-ADR | Node Agent evolution design, ADR-0026 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-3-ADR | in progress |
-| V3-3-ADR-audit | Audit ADR-0026 Node Agent evolution design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-3-ADR-audit | in progress |
-| V3-3a | Version stamping (G1), worker-ID flock lock (G4), G9 log fix, startup-stop test | Gemini | Claude Code | agent/gemini/V3-3a | in progress |
-| V3-3a-audit | Audit V3-3a (version stamping, worker-ID lock, G9, startup-stop test); findings only | Claude Code (claude) | orchestrator review | agent/claude/V3-3a-audit | in progress |
-| V3-3b | Coordinator drain (storage both repositories, poll 204, heartbeat draining, admin drain/undrain routes, audit, mc admin worker drain/undrain), OD-48 B old-worker diagnostic (ADR-0026 V3-3b) | Claude Code (claude) | Gemini | agent/claude/V3-3b | in progress |
-| V3-3b-audit | Audit V3-3b coordinator drain and old-worker diagnostic | Gemini (gemini) | — | agent/gemini/V3-3b-audit | in progress |
-| V3-3c | Agent drain awareness: heartbeat `draining` stops polling, logs once, resumes on undrain (ADR-0026 V3-3c) | Claude Code (claude) | Gemini | agent/claude/V3-3c | in progress |
-| V3-3c-audit | Audit V3-3c agent drain awareness | Gemini (gemini) | — | agent/gemini/V3-3c-audit | in progress |
-| V3-3c2 | Capability refresh: `container` added or withdrawn without restart, `task_withdrawn` revoke (ADR-0026 Section 8a) | Claude Code (claude) | Gemini | agent/claude/V3-3c2 | in progress |
-| V3-3c2-audit | Audit V3-3c2 capability refresh and `task_withdrawn` revoke | Gemini (gemini) | — | agent/gemini/V3-3c2-audit | in progress |
-| V3-3d | Mixed-fleet test: v1.4.0 and V3-2 workers with the new agent, auth off and on (ADR-0026 Section 11, V3-3 exit criterion) | Claude Code (claude) | Gemini | agent/claude/V3-3d | in progress |
-| V3-3d-audit | Audit V3-3d mixed-fleet test | Gemini (gemini) | — | agent/gemini/V3-3d-audit | in progress |
+| V3-3-ADR | Node Agent evolution design, ADR-0026 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-3-ADR | done |
+| V3-3-ADR-audit | Audit ADR-0026 Node Agent evolution design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-3-ADR-audit | done |
+| V3-3a | Version stamping (G1), worker-ID flock lock (G4), G9 log fix, startup-stop test | Gemini | Claude Code | agent/gemini/V3-3a | done |
+| V3-3a-audit | Audit V3-3a (version stamping, worker-ID lock, G9, startup-stop test); findings only | Claude Code (claude) | orchestrator review | agent/claude/V3-3a-audit | done |
+| V3-3b | Coordinator drain (storage both repositories, poll 204, heartbeat draining, admin drain/undrain routes, audit, mc admin worker drain/undrain), OD-48 B old-worker diagnostic (ADR-0026 V3-3b) | Claude Code (claude) | Gemini | agent/claude/V3-3b | done |
+| V3-3b-audit | Audit V3-3b coordinator drain and old-worker diagnostic | Gemini (gemini) | — | agent/gemini/V3-3b-audit | done |
+| V3-3c | Agent drain awareness: heartbeat `draining` stops polling, logs once, resumes on undrain (ADR-0026 V3-3c) | Claude Code (claude) | Gemini | agent/claude/V3-3c | done |
+| V3-3c-audit | Audit V3-3c agent drain awareness | Gemini (gemini) | — | agent/gemini/V3-3c-audit | done |
+| V3-3c2 | Capability refresh: `container` added or withdrawn without restart, `task_withdrawn` revoke (ADR-0026 Section 8a) | Claude Code (claude) | Gemini | agent/claude/V3-3c2 | done |
+| V3-3c2-audit | Audit V3-3c2 capability refresh and `task_withdrawn` revoke | Gemini (gemini) | — | agent/gemini/V3-3c2-audit | done |
+| V3-3d | Mixed-fleet test: v1.4.0 and V3-2 workers with the new agent, auth off and on (ADR-0026 Section 11, V3-3 exit criterion) | Claude Code (claude) | Gemini | agent/claude/V3-3d | done |
+| V3-3d-audit | Audit V3-3d mixed-fleet test | Gemini (gemini) | — | agent/gemini/V3-3d-audit | done |
+| V3-3e | V3-3 docs: AM-1 to AM-7, drain/upgrade runbook, ADR-0026 build record, state/roadmap/changelog (docs only) | Gemini | orchestrator review | agent/gemini/V3-3e | in progress |
 | V3-3d-fix1 | `make test-mixed-fleet`: full cleanup on SIGTERM, SIGINT and SIGHUP to the script's PID (F-V3-3d-audit-1) | Claude Code (claude) | Gemini | agent/claude/V3-3d-fix1 | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
@@ -241,66 +242,71 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Owned files: `internal/storage/postgres/zz_audit_v23g_test.go`, `internal/worker/enroll_test.go`, `internal/worker/enroll.go` and the storage code test 1 exercises (only if the root cause is there), `docs/agents/TASKS.md` (END only), `reports/claude/FLAKY-6.md`. Fix round 1 (orchestrator decision): `internal/worker/client.go` (F-FLAKY-6-1, cancelled registration) and `internal/worker/container_wiring_test.go`.
 
 ### V3-3-ADR — Node Agent evolution design, ADR-0026 Proposed (docs only)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3-ADR`, based on `origin/main` at `e881a2b`. Status: in progress.
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3-ADR`, based on `origin/main` at `e881a2b`. Status: done (PR #162 `a5d2533`).
 - Goal: design V3-3 (extend the worker runtime, no second daemon, V1 worker protocol compatible; exit: old and new workers coexist): baseline and gaps, agent responsibilities, protocol compatibility, mixed-fleet test plan, identity, lifecycle and drain, telemetry, security, storage, testing, slicing; owner questions OD-20 and OD-47 onward; answer the FLAKY-6 open question on `startNode`. No code, no migration, no other ADR edited.
 - Owned files: `docs/adr/0026-node-agent-evolution.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3-ADR.md`.
 - Fix round 1 (V3-3-ADR-fix1): owner answers of 2026-12-16 recorded (OD-20 A, OD-47 B, OD-48 B, OD-49 A, OD-50 B, OD-51 A), ADR-0026 Accepted; capability refresh designed (Section 8a, slice V3-3c2); V3-3f removed; audit F-1 and F-2 fixed. Merged `origin/agent/gemini/V3-3-ADR-audit` (`046aeea`) and `origin/main` (up to date). Same owned files.
 
 ### V3-3-ADR-audit — Audit ADR-0026 Node Agent evolution design (docs only)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3-ADR-audit`, based on `origin/agent/claude/V3-3-ADR` (`df07c80`) with `origin/main` (`e881a2b`) merged (already up to date). Status: in progress.
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3-ADR-audit`, based on `origin/agent/claude/V3-3-ADR` (`df07c80`) with `origin/main` (`e881a2b`) merged (already up to date). Status: done (PR #162 `a5d2533`).
 - Goal: docs-only audit of ADR-0026 (`docs/adr/0026-node-agent-evolution.md`): verify Sections 1–4 facts and G1–G11 against code (heartbeat reset, startup container reaper, `version.go`, `DRAINING` CHECK, `docs/protocol.md:607`, FLAKY-6 `startNode`), `v1.4.0` worker compatibility (`git show v1.4.0:internal/worker/...`), security/scope/audit (N2), no-migration claim for both repositories, owner questions OD-20 and OD-47..OD-51, slicing, and `make test-docs` / `make gate`.
 - Owned files: `docs/agents/reviews/V3-3-ADR-audit.md`, `docs/agents/TASKS.md` (END only), `reports/gemini/V3-3-ADR-audit.md`.
 
 ### V3-3a — Version stamping (G1), worker-ID flock lock (G4), G9 log fix, startup-stop test
-- Builder: Gemini. Auditor: Claude Code. Branch: `agent/gemini/V3-3a`, based on `origin/main` at `a5d2533`. Status: in progress.
+- Builder: Gemini. Auditor: Claude Code. Branch: `agent/gemini/V3-3a`, based on `origin/main` at `a5d2533`. Status: done (PR #164 `adfbc60`).
 - Goal: implement ADR-0026 Sections 2.3, 5.3, 6.3, 11 (rows 2 and 3), 12 (row V3-3a): stamp `internal/version.Version` in `make build`, acquire exclusive non-blocking `flock` on `<state dir>/worker-<worker_id>.lock` before the container startup reaper when a state directory is in use, skip container self-check quietly on cancelled startup (G9), and add startup-stop, lock, and G9 tests with mutation proofs.
 - Owned files: `Makefile`, `internal/version`, `internal/platform`, `internal/worker`, `cmd/worker` (only if needed), their tests, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3a.md`. No migration.
 
 ### V3-3a-audit — Audit V3-3a (findings only)
-- Auditor: Claude Code. Branch: `agent/claude/V3-3a-audit`, from `origin/agent/gemini/V3-3a` at `fe0ae97`, `origin/main` merged (already up to date). Status: in progress.
+- Auditor: Claude Code. Branch: `agent/claude/V3-3a-audit`, from `origin/agent/gemini/V3-3a` at `fe0ae97`, `origin/main` merged (already up to date). Status: done (PR #164 `adfbc60`).
 - Goal: re-check lock placement, `usesStateDir` vs `nodeStateDir`, `acquireWorkerLock`, the G9 early return, Makefile stamping, the new tests (100x `-race`, mutants), and the gates. No code fixes.
 - Owned files: `docs/agents/reviews/V3-3a-audit.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3a-audit.md`.
 
 ### V3-3b — Coordinator drain and old-worker diagnostic (ADR-0026 V3-3b)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3b`, based on `origin/main` at `a5d2533`. Status: in progress.
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3b`, based on `origin/main` at `a5d2533`. Status: done (PR #163 `c7b5e42`).
 - Goal: ADR-0026 Sections 5.2, 7.2, 9, 11, 12 (row V3-3b), owner answers OD-48 B, OD-49 A, OD-50 B: drain and undrain in both repositories (heartbeat and `UpsertWorker` keep `DRAINING`), drained poll 204, heartbeat `draining: true` only while drained, admin routes `POST /v1/admin/workers/{id}/drain|undrain` (auth on only, audited, idempotent), `mc admin worker drain|undrain [--wait [--timeout]]`, the sampled old-worker diagnostic line; no migration. Runs in parallel with V3-3a (Gemini).
 - Owned files: `internal/storage/**`, `internal/api/**`, `internal/domain` (only if needed), `cmd/mc/**`, `docs/protocol.md`, `docs/configuration.md`, tests, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3b.md`. Also touched: `internal/coordinator/service.go` (poll 204 mapping, `HeartbeatDraining`) and `internal/coordinator/drain_test.go`, see the report.
 
 ### V3-3b-audit — Audit V3-3b coordinator drain and old-worker diagnostic
-- Builder: Gemini (`gemini`). Branch: `agent/gemini/V3-3b-audit`, from `origin/agent/claude/V3-3b` (`75a5d0f`), merged with `origin/main`. Status: in progress.
+- Builder: Gemini (`gemini`). Branch: `agent/gemini/V3-3b-audit`, from `origin/agent/claude/V3-3b` (`75a5d0f`), merged with `origin/main`. Status: done (PR #163 `c7b5e42`).
 - Goal: audit Claude's V3-3b against ADR-0026 Sections 5.2, 7.2, 9, 11, 12 (OD-48 B, OD-49 A, OD-50 B); re-run `TestDrainRacingClaims` 50×, reproduce ≥ 3 mutants (including M19), run `make gate` and `make test-db`.
 - Owned files: `docs/agents/reviews/V3-3b-audit.md`, `docs/agents/TASKS.md` (END only), `reports/gemini/V3-3b-audit.md`.
 
 ### V3-3c — Agent drain awareness (ADR-0026 V3-3c)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3c`, based on `origin/main` at `c7b5e42`. Status: in progress.
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3c`, based on `origin/main` at `c7b5e42`. Status: done (PR #165 `6e2f6c2`).
 - Goal: ADR-0026 Sections 7.3, 7.4, 7.5, 11, 12 (row V3-3c): the worker reads the heartbeat's optional `draining` field; while drained the slot loop waits instead of polling, logs "worker drained by the coordinator; running attempts continue" once and "worker drained and idle; safe to stop" once nothing runs; undrain resumes polling. Running attempts and SIGINT/SIGTERM unchanged. The `docs/configuration.md` upgrade runbook stays with V3-3e (ADR Section 12).
 - Owned files: `internal/worker/**` (not the `Run` lock block), tests, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3c.md`.
 
 ### V3-3c-audit — Audit V3-3c agent drain awareness
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3c-audit`, from `origin/agent/claude/V3-3c` (`21281ea`), merged `origin/main` (`fdb6e70`). Status: in progress.
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3c-audit`, from `origin/agent/claude/V3-3c` (`21281ea`), merged `origin/main` (`fdb6e70`). Status: done (PR #165 `6e2f6c2`).
 - Goal: audit V3-3c against ADR-0026 Sections 7.3, 7.4, 11, 12: `sendHeartbeat` decoding, `waitUndrained` deadlock/SIGTERM safety, log lines, running attempts untouched, restart-while-drained window, `TestDocker_Lifecycle_AgentDrain`, 2+ mutants, count explanation (`1195` vs `414`, `65` vs `41`), and full gates. Findings only, no code fixes.
 - Owned files: `docs/agents/reviews/V3-3c-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3c-audit.md`.
 
 ### V3-3c2 — Capability refresh without restart (ADR-0026 V3-3c2)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3c2`, stacked on `origin/agent/claude/V3-3c` at `21281ea` (merge main after V3-3a and V3-3c merge). Status: in progress.
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3c2`, stacked on `origin/agent/claude/V3-3c` at `21281ea` (merge main after V3-3a and V3-3c merge). Status: done (PR #166 `24cb3e3`).
 - Goal: ADR-0026 Section 8a, Section 11 capability-refresh rows, Section 12 row V3-3c2 (owner OD-47 B): refresh check without the startup reaper (except the never-advertised first pass), `MINICLOUD_WORKER_CONTAINER_RECHECK_INTERVAL` (5 min, 30 s to 1 h, placeholders), `advertised` state with hysteresis (add after one pass, withdraw after two failures, placeholder), re-registration only on change, revoke predicate `task_withdrawn` without a lapse in both repositories. No migration, no audit row; ADR amendments (AM-7) and the rest of `docs/configuration.md` stay with V3-3e.
 - Owned files: `internal/executor/container/**`, `internal/worker/**` (not the `Run` lock block), `internal/config/**`, `internal/storage/**` (revoke predicate and conformance cases), tests, `docs/configuration.md` (one setting row), `docs/agents/TASKS.md` (END only), `reports/claude/V3-3c2.md`.
 - Fix round 1 (V3-3c2-fix1): F-V3-3c2-audit-1 fixed (conformance case: a non-HEALTHY worker without the reserved task is revoked `worker_unhealthy`, no lapse, both repositories; order-swap mutant fails in both). Test only, no production change. Merged `origin/agent/gemini/V3-3c2-audit` (`e3323a2`, includes `origin/main` `adfbc60`). The audit doc citation `715-790` was corrected to `715-789` so that `TestCitations` passes. Same owned files.
 
 ### V3-3c2-audit — Audit V3-3c2 capability refresh and `task_withdrawn` revoke
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3c2-audit`, from `origin/agent/claude/V3-3c2` (`424afec`), merged `origin/main` (`302ac86`). Status: in progress.
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3c2-audit`, from `origin/agent/claude/V3-3c2` (`424afec`), merged `origin/main` (`302ac86`). Status: done (PR #166 `24cb3e3`).
 - Goal: audit V3-3c2 (`git diff origin/agent/claude/V3-3c...origin/agent/claude/V3-3c2`) against ADR-0026 Section 8a and Section 11 capability rows: reaper safety, registry/reaper lifecycle, hysteresis and `accepted` tracking, goroutine lifecycle, config validation, revoke predicate in both repositories, Docker test deviation, renamed log line, `AdvertisedTasks` note, 3+ mutants, and full gates. Findings only, no code fixes.
 - Owned files: `docs/agents/reviews/V3-3c2-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3c2-audit.md`.
 
 ### V3-3d — Mixed-fleet test, the V3-3 exit criterion (ADR-0026 V3-3d)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d`, based on `origin/main` at `24cb3e3`. Status: in progress.
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d`, based on `origin/main` at `24cb3e3`. Status: done (PR #167 `3698389`).
 - Goal: ADR-0026 Section 11 "Mixed-fleet test" (steps 1 to 5), Section 5.4, Section 12 row V3-3d, owner OD-48 B: `scripts/test-mixed-fleet.sh` and `make test-mixed-fleet` with real binaries. Auth off: `v1.4.0` worker with the new agent, SIGKILL and retry. Auth on: V3-2 worker (`e881a2b`) with the new agent, drain and undrain, `v1.4.0` worker refused with the diagnostic line. Positive controls: `go version -m` revisions, and a coordinator with a deliberate heartbeat break that must fail the run. No Go production code change; ADR amendments stay with V3-3e.
 - Owned files: `scripts/test-mixed-fleet.sh`, `Makefile` (new target only), `docs/testing-postgres.md` (one section), `docs/agents/TASKS.md` (END only), `reports/claude/V3-3d.md`.
 
 ### V3-3d-audit — Audit V3-3d mixed-fleet test
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3d-audit`, from `origin/agent/claude/V3-3d` (`dd03cab`). Status: in progress.
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3d-audit`, from `origin/agent/claude/V3-3d` (`dd03cab`). Status: done (PR #167 `3698389`).
 - Goal: audit V3-3d (`scripts/test-mixed-fleet.sh`, `Makefile`, `docs/testing-postgres.md`) against ADR-0026 Section 11 "Mixed-fleet test" and Section 5.4: two full `make test-mixed-fleet` runs, control (a) and control (b), soundness of `stays_healthy`, deviations, safety/cleanup/input checks, database-role note, and `make gate`. Findings only, no code fixes.
 - Owned files: `docs/agents/reviews/V3-3d-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3d-audit.md`.
+
+### V3-3e — V3-3 docs (ADR-0026 Section 12 row V3-3e, Section 14 AM-1 to AM-7)
+- Builder: Gemini (`gemini`). Reviewer: orchestrator review. Branch: `agent/gemini/V3-3e`, based on `origin/main` at `3698389`. Status: in progress.
+- Goal: apply remaining amendments AM-1 to AM-7, add the drain and upgrade runbook to `docs/configuration.md`, add `make test-mixed-fleet` to `AGENTS.md`, record V3-3a–V3-3d PRs and build decisions in ADR-0026, update `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `CHANGELOG.md`.
+- Owned files: `docs/protocol.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/adr/0017-assignment-round-robin.md`, `docs/adr/0024-docker-executor.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0026-node-agent-evolution.md`, `docs/security/test-plan.md`, `docs/configuration.md`, `AGENTS.md`, `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `CHANGELOG.md`, `reports/gemini/V3-3e.md`.
 
 ### V3-3d-fix1 — SIGTERM cleanup in `make test-mixed-fleet`
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d-fix1`, based on `origin/main` at `3698389`. Status: in progress.
