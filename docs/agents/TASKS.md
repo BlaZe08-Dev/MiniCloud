@@ -70,6 +70,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-3c2-audit | Audit V3-3c2 capability refresh and `task_withdrawn` revoke | Gemini (gemini) | — | agent/gemini/V3-3c2-audit | in progress |
 | V3-3d | Mixed-fleet test: v1.4.0 and V3-2 workers with the new agent, auth off and on (ADR-0026 Section 11, V3-3 exit criterion) | Claude Code (claude) | Gemini | agent/claude/V3-3d | in progress |
 | V3-3d-audit | Audit V3-3d mixed-fleet test | Gemini (gemini) | — | agent/gemini/V3-3d-audit | in progress |
+| V3-3d-fix1 | `make test-mixed-fleet`: full cleanup on SIGTERM, SIGINT and SIGHUP to the script's PID (F-V3-3d-audit-1) | Claude Code (claude) | Gemini | agent/claude/V3-3d-fix1 | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -300,6 +301,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3d-audit`, from `origin/agent/claude/V3-3d` (`dd03cab`). Status: in progress.
 - Goal: audit V3-3d (`scripts/test-mixed-fleet.sh`, `Makefile`, `docs/testing-postgres.md`) against ADR-0026 Section 11 "Mixed-fleet test" and Section 5.4: two full `make test-mixed-fleet` runs, control (a) and control (b), soundness of `stays_healthy`, deviations, safety/cleanup/input checks, database-role note, and `make gate`. Findings only, no code fixes.
 - Owned files: `docs/agents/reviews/V3-3d-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3d-audit.md`.
+
+### V3-3d-fix1 — SIGTERM cleanup in `make test-mixed-fleet`
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d-fix1`, based on `origin/main` at `3698389`. Status: in progress.
+- Goal: fix F-V3-3d-audit-1 (`docs/agents/reviews/V3-3d-audit.md`): SIGTERM, SIGINT or SIGHUP to the PID that `make test-mixed-fleet` started runs the full cleanup, and the coordinator and worker processes still do not inherit the heavy lock. No other behaviour change.
+- Owned files: `scripts/test-mixed-fleet.sh`, `docs/testing-postgres.md` (if the text changes), `docs/agents/TASKS.md` (END), `reports/claude/V3-3d-fix1.md`.
 
 ## Done
 
