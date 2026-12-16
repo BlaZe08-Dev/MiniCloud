@@ -61,7 +61,7 @@ func nodeStateDir(cfg *config.WorkerConfig) (string, error) {
 	}
 	d, err := platform.DefaultStateDir()
 	if err != nil {
-		return "", fmt.Errorf("no node state directory can be resolved (set MINICLOUD_NODE_STATE_DIR): %w", err)
+		return "", fmt.Errorf("no node state directory can be resolved: %w", err)
 	}
 	return d, nil
 }
