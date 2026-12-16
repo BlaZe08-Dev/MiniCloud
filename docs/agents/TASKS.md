@@ -60,6 +60,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | FLAKY-6 | Fix flaky TestAudit_V23g_CoordinatorRepeatsAndDrain and TestWorker_RenewsAtTwoThirds (F-V3-2g-1, F-V3-2g-2) | Claude Code (claude) | Gemini | agent/claude/FLAKY-6 | in progress |
 | V3-3-ADR | Node Agent evolution design, ADR-0026 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-3-ADR | in progress |
 | V3-3-ADR-audit | Audit ADR-0026 Node Agent evolution design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-3-ADR-audit | in progress |
+| V3-3a | Version stamping (G1), worker-ID flock lock (G4), G9 log fix, startup-stop test | Gemini | Claude Code | agent/gemini/V3-3a | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -239,6 +240,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3-ADR-audit`, based on `origin/agent/claude/V3-3-ADR` (`df07c80`) with `origin/main` (`e881a2b`) merged (already up to date). Status: in progress.
 - Goal: docs-only audit of ADR-0026 (`docs/adr/0026-node-agent-evolution.md`): verify Sections 1–4 facts and G1–G11 against code (heartbeat reset, startup container reaper, `version.go`, `DRAINING` CHECK, `docs/protocol.md:607`, FLAKY-6 `startNode`), `v1.4.0` worker compatibility (`git show v1.4.0:internal/worker/...`), security/scope/audit (N2), no-migration claim for both repositories, owner questions OD-20 and OD-47..OD-51, slicing, and `make test-docs` / `make gate`.
 - Owned files: `docs/agents/reviews/V3-3-ADR-audit.md`, `docs/agents/TASKS.md` (END only), `reports/gemini/V3-3-ADR-audit.md`.
+
+### V3-3a — Version stamping (G1), worker-ID flock lock (G4), G9 log fix, startup-stop test
+- Builder: Gemini. Auditor: Claude Code. Branch: `agent/gemini/V3-3a`, based on `origin/main` at `a5d2533`. Status: in progress.
+- Goal: implement ADR-0026 Sections 2.3, 5.3, 6.3, 11 (rows 2 and 3), 12 (row V3-3a): stamp `internal/version.Version` in `make build`, acquire exclusive non-blocking `flock` on `<state dir>/worker-<worker_id>.lock` before the container startup reaper when a state directory is in use, skip container self-check quietly on cancelled startup (G9), and add startup-stop, lock, and G9 tests with mutation proofs.
+- Owned files: `Makefile`, `internal/version`, `internal/platform`, `internal/worker`, `cmd/worker` (only if needed), their tests, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3a.md`. No migration.
 
 ## Done
 
