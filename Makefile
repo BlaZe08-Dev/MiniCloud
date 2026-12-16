@@ -1,4 +1,4 @@
-.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-stress test-compat test-docker bench bench-db
+.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-stress test-compat test-mixed-fleet test-docker bench bench-db
 
 BIN_DIR := bin
 MINICLOUD_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo v1.4.0)
@@ -203,6 +203,13 @@ COMPAT_TAG ?= v1.3.0
 test-compat: export COMPAT_TAG := $(COMPAT_TAG)
 test-compat: go-version
 	./scripts/test-compat.sh "$$COMPAT_TAG"
+
+# Mixed fleet (ADR-0026 Section 11, V3-3d): a v1.4.0 worker, a V3-2 worker and this tree's agent against
+# this tree's coordinator, auth off and on, with drain, SIGKILL and two positive controls; about 1
+# minute. Heavy: the script takes ~/.minicloud-heavy.lock itself, so do NOT wrap it in flock. Not part
+# of test-db; skips when MINICLOUD_TEST_DATABASE_URL is unset (export it, as for test-compat).
+test-mixed-fleet: go-version
+	./scripts/test-mixed-fleet.sh
 
 # DANGEROUS: runs the tests that stop and start the SHARED minicloud-postgres container.
 # Never part of test-db or any default target. Requires CONFIRM=minicloud-postgres.
