@@ -151,6 +151,16 @@ type Agent struct {
 	// to the full count; work received, a failed poll or WORKER_UNHEALTHY clears it.
 	repollsLeft atomic.Int32
 
+	// Agent-side drain (ADR-0026 Section 7.3). drainMu guards drainOn and resume: resume is open
+	// while the coordinator reports the worker drained and closed when it stops. attemptEnded wakes
+	// the waiting poll loop after an attempt ends (buffer 1, send never blocks). onDrainWait, when
+	// set, is called each time the poll loop is about to block on the drain (tests only).
+	drainMu      sync.Mutex
+	drainOn      bool
+	resume       chan struct{}
+	attemptEnded chan struct{}
+	onDrainWait  func()
+
 	// Node reporting (node.go). nodeAttached is the node ID register() sends while the worker is
 	// attached to a node, nil otherwise; the node goroutine sets it, register() reads it. nodeWake
 	// tells the node goroutine that register() lost the node (D5). newProbe is a test seam.
@@ -212,13 +222,14 @@ func (a *Agent) idleSleep(ctx context.Context) {
 // NewAgent constructs a new Worker Agent.
 func NewAgent(cfg *config.WorkerConfig, registry *executor.Registry) *Agent {
 	return &Agent{
-		cfg:      cfg,
-		registry: registry,
-		clock:    realClock{},
-		nodeWake: make(chan struct{}, 1),
-		newProbe: platform.NewProbe,
-		checked:  map[string]checkRecord{},
-		now:      time.Now,
+		cfg:          cfg,
+		registry:     registry,
+		clock:        realClock{},
+		nodeWake:     make(chan struct{}, 1),
+		newProbe:     platform.NewProbe,
+		attemptEnded: make(chan struct{}, 1),
+		checked:      map[string]checkRecord{},
+		now:          time.Now,
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
@@ -323,7 +334,7 @@ func (a *Agent) Run(ctx context.Context) (err error) {
 	var attempts sync.WaitGroup
 
 	for {
-		if !a.acquireSlot(ctx, sem) {
+		if !a.acquireSlot(ctx, sem) || !a.waitUndrained(ctx, sem) {
 			slog.Info("worker agent shutting down", "worker_id", a.cfg.WorkerID)
 			a.drain(&attempts)
 			return nil
@@ -437,6 +448,10 @@ func (a *Agent) runAttempt(ctx context.Context, sem chan struct{}, attempts *syn
 				"job_id", asg.JobID, "attempt_id", asg.AttemptID, "panic_type", fmt.Sprintf("%T", p))
 		}
 		a.running.Add(-1)
+		select { // wake a poll loop waiting on a drain so it can see the running count reach 0
+		case a.attemptEnded <- struct{}{}:
+		default:
+		}
 		<-sem
 		if a.onAttemptDone != nil {
 			a.onAttemptDone()
@@ -444,6 +459,54 @@ func (a *Agent) runAttempt(ctx context.Context, sem chan struct{}, attempts *syn
 		attempts.Done()
 	}()
 	a.ExecuteAndReport(ctx, asg)
+}
+
+// setDraining records the heartbeat's draining field (ADR-0026 Section 7.3) and logs each change once.
+func (a *Agent) setDraining(on bool) {
+	a.drainMu.Lock()
+	defer a.drainMu.Unlock()
+	if on == a.drainOn {
+		return
+	}
+	a.drainOn = on
+	if on {
+		a.resume = make(chan struct{})
+		slog.Info("worker drained by the coordinator; running attempts continue", "worker_id", a.cfg.WorkerID)
+		return
+	}
+	close(a.resume)
+	slog.Info("worker undrained by the coordinator; polling resumes", "worker_id", a.cfg.WorkerID)
+}
+
+// waitUndrained blocks the poll loop, holding its slot token, while the worker is drained: no poll
+// is sent. Once nothing runs it logs "safe to stop", once per drain. Only this loop starts attempts,
+// so while it waits the running count can only fall. It returns false, having released the token,
+// when ctx ends.
+func (a *Agent) waitUndrained(ctx context.Context, sem chan struct{}) bool {
+	idleLogged := false
+	for {
+		a.drainMu.Lock()
+		on, resume := a.drainOn, a.resume
+		a.drainMu.Unlock()
+		if !on {
+			return true
+		}
+		if !idleLogged && a.running.Load() == 0 {
+			idleLogged = true
+			slog.Info("worker drained and idle; safe to stop", "worker_id", a.cfg.WorkerID)
+		}
+		if a.onDrainWait != nil {
+			a.onDrainWait()
+		}
+		select {
+		case <-resume:
+			idleLogged = false // a later drain logs again, even one that starts before this loop wakes
+		case <-a.attemptEnded:
+		case <-ctx.Done():
+			<-sem
+			return false
+		}
+	}
 }
 
 // drain waits for the running attempts after shutdown (ADR-0019 Section 2.5). They were cancelled
@@ -574,6 +637,14 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("heartbeat returned status %d", resp.StatusCode)
+	}
+	// ADR-0026 Section 7.3: the key is absent (false) unless an admin drained the worker. A body that
+	// does not parse leaves the drain state as it was.
+	var body struct {
+		Draining bool `json:"draining"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, MaxPollResponseBytes)).Decode(&body) == nil {
+		a.setDraining(body.Draining)
 	}
 	return nil
 }
