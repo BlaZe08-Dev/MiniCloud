@@ -43,6 +43,11 @@ func ContainerTask(cfg *config.WorkerConfig, nodeCert bool) *container.Task {
 // so it never waits for ctx. Otherwise the worker runs its in-process tasks only, as before.
 func (a *Agent) startContainer(ctx context.Context, nodeReporting bool) (wait func()) {
 	wait = func() {}
+	// G9 (ADR-0026 Section 2.3): a stop during startup must not log a misleading container
+	// self-check warning when the context is already cancelled.
+	if ctx.Err() != nil {
+		return wait
+	}
 	t := ContainerTask(a.cfg, a.nodeCert.Load() != nil)
 	if t == nil {
 		if a.cfg.ContainerEnabled {
