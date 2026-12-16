@@ -402,7 +402,7 @@ Why the claim is a single transaction that uses the existing dispatch core: it i
 ### 3.4 When the assigned worker dies or deregisters
 
 - **Dies (heartbeats stop).** The reaper marks it `UNHEALTHY` (C10). The next pass revokes its reservations at once (`JOB_ASSIGNMENT_REVOKED`), **without** incrementing lapses. The job is then reassigned to a healthy worker. A dead worker does not push a job toward fallback. If the pass itself is dead, the revoke does not happen; the job then waits for the age arm or for a healthy poller (Section 3.2, FS-21).
-- **Deregisters.** There is no deregistration API (C9). If one is added, it must set `UNHEALTHY` or a new terminal status, and the same revoke path applies. Q11: no `DRAINING` path in V1.
+- **Deregisters.** There is no deregistration API (C9). If one is added, it must set `UNHEALTHY` or a new terminal status, and the same revoke path applies. Q11: no `DRAINING` path in V1; V3-3 defines it (ADR-0026 Section 7.2).
 - **Slow (heartbeats fine, no poll).** The window lapses and the lapse is counted. This is the case the lapse counter exists for.
 
 ### 3.5 Late accept after reassignment (stale token handling)
@@ -842,7 +842,7 @@ The orchestrator answered every question in revision 1 (R7). The answers below a
 | **Q8** | `chk_jobs_state` omits `REJECTED` (C7). Fix in `000005`, or in a separate task? | Separate task. | **Separate task.** | Section 7 follow-up. |
 | **Q9** | Must V1 support several coordinators? | Not for V1. | **No multi-coordinator claim in V1.** | Section 4.2, D11. |
 | **Q10** | Expose assignment fields on `GET /v1/jobs/{job_id}`, and the `policy` field on poll? | Yes, both additive. | **Yes, expose the additive fields.** | Section 5.1. See remaining question R-a on the fourth field. |
-| **Q11** | Should `DRAINING` be given a code path in this work? | No. | **No `DRAINING` path in V1.** | Section 3.4. |
+| **Q11** | Should `DRAINING` be given a code path in this work? | No. | **No `DRAINING` path in V1; V3-3 defines it (ADR-0026 Section 7.2).** | Section 3.4. |
 
 ### 8.2 Remaining questions raised by revision 1
 
