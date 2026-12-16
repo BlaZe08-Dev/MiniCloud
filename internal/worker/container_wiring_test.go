@@ -2,6 +2,7 @@ package worker_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
@@ -106,4 +107,41 @@ func TestWorker_ContainerTaskBuiltOnlyWithMTLSAndSetting(t *testing.T) {
 			t.Fatalf("supported tasks %v, want %v", tasks, base)
 		}
 	})
+}
+
+// TestWorker_RunCancelledDuringRegistrationReturnsNil (FLAKY-6): a stop that lands while the worker
+// registration is in flight is a clean shutdown, as during waitApproved and the poll loop: Run returns
+// nil, not the registration's "context canceled". The coordinator holds the registration open until
+// the request is cancelled, so the stop always lands there.
+func TestWorker_RunCancelledDuringRegistrationReturnsNil(t *testing.T) {
+	entered, stop := make(chan struct{}, 1), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/workers/register" {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			select { // held until the client gives up, or the test ends
+			case <-r.Context().Done():
+			case <-stop:
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(stop) }) // runs before srv.Close
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- worker.NewAgent(&config.WorkerConfig{WorkerID: "w1", CoordinatorURL: srv.URL, TotalSlots: 1,
+			HeartbeatInterval: time.Second}, executor.NewRegistry()).Run(ctx)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the worker never sent its registration")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run stopped during registration = %v, want nil", err)
+	}
 }

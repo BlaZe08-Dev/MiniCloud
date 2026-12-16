@@ -176,10 +176,17 @@ func TestAudit_V23g_CoordinatorRepeatsAndDrain(t *testing.T) {
 			break
 		}
 		// Workers poll and claim their reservations (and finish/free slots if needed, 3*12=36 slots > 30).
+		// FLAKY-6: workers heartbeat as real ones do; with only the setup heartbeat a run longer than
+		// WorkerTimeout (10 s, real clock) made every worker ineligible and stopped the drain early.
 		for _, w := range workers {
+			if err := x.repo.RecordHeartbeat(x.ctx, w, 0); err != nil {
+				t.Fatalf("RecordHeartbeat %s: %v", w, err)
+			}
 			c, err := x.repo.ClaimForPoll(x.ctx, w, x.opts(false))
 			if err == nil && c != nil {
 				claimed++
+			} else if err != nil && !errors.Is(err, domain.ErrNoQueuedJobs) {
+				t.Fatalf("pass %d: ClaimForPoll %s: %v", passes, w, err)
 			}
 		}
 		if passes > zeroCount+5 {
