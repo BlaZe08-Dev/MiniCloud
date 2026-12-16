@@ -13,6 +13,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -228,8 +229,7 @@ func NewAgent(cfg *config.WorkerConfig, registry *executor.Registry) *Agent {
 
 func (a *Agent) usesStateDir() bool {
 	return a.cfg.NodeReportingEnabled ||
-		strings.HasPrefix(strings.ToLower(a.cfg.CoordinatorURL), "https://") ||
-		a.cfg.ContainerEnabled
+		strings.HasPrefix(strings.ToLower(a.cfg.CoordinatorURL), "https://")
 }
 
 // Run executes the worker lifecycle: register, start heartbeats, and poll for work.
@@ -260,11 +260,15 @@ func (a *Agent) Run(ctx context.Context) (err error) {
 			if a.cfg.NodeReportingEnabled {
 				return fmt.Errorf("MINICLOUD_NODE_REPORTING_ENABLED is true but %w", err)
 			}
-			return err
+			return fmt.Errorf("MINICLOUD_COORDINATOR_URL uses https but %w", err)
 		}
 		lock, err := platform.AcquireWorkerLock(dir, a.cfg.WorkerID)
 		if err != nil {
-			return err
+			if errors.Is(err, platform.ErrWorkerLockUnsupported) {
+				slog.Warn(fmt.Sprintf("worker-ID lock not supported on %s; duplicate worker IDs on this machine are not detected", runtime.GOOS))
+			} else {
+				return err
+			}
 		}
 		defer lock.Close()
 	}
