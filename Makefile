@@ -1,15 +1,17 @@
 .PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-stress test-compat test-docker bench bench-db
 
 BIN_DIR := bin
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo v1.4.0)
+BUILD_LDFLAGS := -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=$(VERSION)
 
 all: fmt vet build test-race
 
 build:
 	@mkdir -p $(BIN_DIR)
-	go build -o $(BIN_DIR)/coordinator ./cmd/coordinator
-	go build -o $(BIN_DIR)/worker ./cmd/worker
-	go build -o $(BIN_DIR)/mc ./cmd/mc
-	go build -o $(BIN_DIR)/migrate ./cmd/migrate
+	go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/coordinator ./cmd/coordinator
+	go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/worker ./cmd/worker
+	go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/mc ./cmd/mc
+	go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/migrate ./cmd/migrate
 	@echo "Build complete. Executables located in $(BIN_DIR)/"
 
 # -p 1: ./... runs the PostgreSQL, faultinject and abuse packages as parallel test processes. When
