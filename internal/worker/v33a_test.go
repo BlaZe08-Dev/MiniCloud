@@ -171,12 +171,34 @@ func TestWorker_G9_CancelledStartDoesNotLogSelfCheckFailure(t *testing.T) {
 		cfg.NodeReportingEnabled = true
 		containerSettings(t, cfg, true)
 
-		// Cancel right before Run starts (or during startup): startContainer sees ctx.Err() != nil.
+		entered, stop := make(chan struct{}, 1), make(chan struct{})
+		orig := srv.Config.Handler
+		srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/nodes/register" {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+				<-stop
+				return
+			}
+			orig.ServeHTTP(w, r)
+		})
+		t.Cleanup(func() { close(stop) })
+
 		logs := logCapture(t)
 		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- worker.NewAgent(cfg, executor.NewRegistry()).Run(ctx) }()
+
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("worker did not reach /v1/nodes/register")
+		}
 		cancel()
 
-		if err := worker.NewAgent(cfg, executor.NewRegistry()).Run(ctx); err != nil {
+		if err := <-done; err != nil {
 			t.Fatalf("Run = %v, want nil", err)
 		}
 		if got := logs(); strings.Contains(got, wantLine) {
