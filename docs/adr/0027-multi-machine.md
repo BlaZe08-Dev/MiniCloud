@@ -2,14 +2,15 @@
 
 ## Status
 
-**Proposed (2026-12-16).** Task V3-4-ADR (branch `agent/claude/V3-4-ADR`, based on `origin/main` at `690879b`). Builder: Claude Code. Auditor: Gemini.
+**Accepted (2026-12-17; owner answers to OD-52 to OD-56 and on machine 2's readiness recorded in Section 14; design only, not implemented).** Task V3-4-ADR (branch `agent/claude/V3-4-ADR`, based on `origin/main` at `690879b`), fix round 1 V3-4-ADR-fix1 (audit `docs/agents/reviews/V3-4-ADR-audit.md`). Builder: Claude Code. Auditor: Gemini.
 
-Design only. No Go code, no migration, no setting and no test ships with this ADR. It edits no other document: every change elsewhere is listed as AM-n (Section 13) and applied by the slice that implements it. Owner questions are OD-52 to OD-56 (Section 14); OD-51 is the last number used on main.
+Design only. No Go code, no migration, no setting and no test ships with this ADR. It edits no other document: every change elsewhere is listed as AM-n (Section 13) and applied by the slice that implements it. Owner questions are OD-52 to OD-56 (Section 14). Accepted covers the owner's answers and the decisions they fix; every design detail still labelled [Proposed] stays a proposal the implementing slice may refine, and the items in Section 15 stay open.
 
 Builds on [ADR 0012](0012-security-and-adversarial-testing-workflow.md) (fault evidence), [ADR 0014](0014-lease-model-and-expiry.md) (leases, grace), [ADR 0019](0019-worker-concurrency-semantics.md) (slots, shutdown), [ADR 0022](0022-node-capability-model.md) (node identity, telemetry), [ADR 0023](0023-resource-aware-placement.md) (placement, decline), [ADR 0024](0024-docker-executor.md) (container task), [ADR 0025](0025-authentication-and-transport-security.md) (mTLS, enrollment, `on`) and [ADR 0026](0026-node-agent-evolution.md) (drain, upgrade).
 
 ### Labels
 
+- **[Decided: owner OD-n]** or **[Decided: owner, 2026-12-17]**: an owner answer recorded in Section 14.
 - **[Decided: source]**: an accepted ADR, the roadmap, `AGENTS.md`, an owner answer, or merged code at `690879b` (confirmed by code reading unless marked otherwise).
 - **[Proposed]**: this ADR's design choice; the implementing slice may refine it and records any change in its report.
 - **[Proposed; placeholder]**: a number chosen for the design, not measured.
@@ -25,8 +26,8 @@ The only measurements in this ADR are those marked [Executed: probe]. Every othe
 - V3-4 is "Multi-machine networking and network fault tests"; its exit criterion is "partitions and reconnects tested" [Decided: `docs/roadmap.md` V3-4 row]. Its precondition, V3-1 and V3-2 passed, is met [Decided: `docs/roadmap.md` V3-1 and V3-2 rows].
 - No multi-machine claim may be made before mTLS and token authentication are validated with negative vectors [Decided: `docs/roadmap.md` section 6 item 3]. Those vectors are recorded as executed in `docs/security/test-plan.md` Section 3.2; its "Network Partition / Split-Brain" row is still "designed, not executed".
 - **Machine 1** is the owner's Zorin OS laptop: coordinator, PostgreSQL and the agents' worktrees [Decided: ADR-0024 Section 1.2 records the machine].
-- **Machine 2** is the owner's old Linux Mint laptop, intended as a worker [Decided: owner, task V3-4-ADR]. No committed document describes it, so its Mint release, CPU, memory, glibc, cgroup version and Wi-Fi are unknown here, and its readiness is not confirmed.
-- Tailscale's package repository is configured on machine 1 [Decided: owner, task V3-4-ADR, as a fact]. No committed document mentions Tailscale, and using it is not decided (OD-52).
+- **Machine 2** is the owner's old Linux Mint laptop, intended as a worker [Decided: owner, task V3-4-ADR]. No committed document describes it, so its Mint release, CPU, memory, glibc, cgroup version and Wi-Fi are unknown here, and its readiness is not confirmed. The owner expects it on 2026-12-18 [Decided: owner, 2026-12-17, as an expectation].
+- Tailscale's package repository is configured on machine 1 [Decided: owner, task V3-4-ADR, as a fact]. No committed document mentions Tailscale, and it is not used in V3-4 [Decided: owner OD-52].
 
 ## 2. Baseline
 
@@ -106,7 +107,7 @@ machine 1 (Zorin)                              machine 2 (Mint)
 
 - One coordinator. A second one stays out of scope because grace state is per process (SEC-028).
 - Port 8443 is an example; `MINICLOUD_HTTP_ADDR` sets it.
-- A worker on machine 1 is optional. It uses the same `https://` URL and its own enrollment.
+- A worker on machine 1 is optional. It has its own enrollment and connects to the same LAN address, because the coordinator listens on that address only (Section 3.2). Its URL may use the IP address, which the certificate also carries, so machine 1 needs no hosts-file entry. It therefore loses its connection too when machine 1's Wi-Fi is off (Section 9.2, T4).
 - No new setting, route or migration is needed for the topology.
 
 ### 3.2 Bind address
@@ -115,7 +116,7 @@ machine 1 (Zorin)                              machine 2 (Mint)
 
 ### 3.3 How the worker finds the coordinator
 
-[Proposed] The certificate must contain exactly the host used in `MINICLOUD_COORDINATOR_URL`. The choice is OD-52:
+[Proposed] The certificate must contain exactly the host used in `MINICLOUD_COORDINATOR_URL`. [Decided: owner OD-52 A and B] The first two rows are used together: the router reserves machine 1's address, and machine 2 reaches it as `mc-coord` through its hosts file. The other rows are kept for comparison:
 
 | Way | Example URL | Certificate `--host` | If machine 1's address changes |
 |---|---|---|---|
@@ -148,7 +149,7 @@ Denial of service from the same network remains possible. The firewall rule narr
 
 [Proposed]
 
-1. **Firewall on machine 1 (the owner runs it; needs root and machine 2's address).** Allow only machine 2 to reach the port, for example `sudo ufw allow from 192.168.1.30 to any port 8443 proto tcp`, with incoming traffic denied by default. The runbook first shows how to read the current rules and how to undo the change.
+1. **Firewall on machine 1 (the owner runs it; needs root and machine 2's address).** Allow only machine 2 to reach the port (its address should be reserved in the router as well, because the rule names it), for example `sudo ufw allow from 192.168.1.30 to any port 8443 proto tcp`, with incoming traffic denied by default. The runbook first shows how to read the current rules and how to undo the change.
 2. **PostgreSQL stays on `127.0.0.1`.** No step ever gives machine 2 a database URL. The two-machine run proves it: a connection from machine 2 to port 5433 must fail.
 3. **What is copied to machine 2:** the worker binary, `ca.crt` and a short-lived enrollment token file with mode 0600. **Never** `ca.key`, the server key, an API token or `.env`.
 4. **Issue the token for one node, expiring in 1 hour**, and compare the fingerprint shown on both machines before approving (ADR-0025 Section 6.2).
@@ -213,15 +214,15 @@ Defaults used below: lease 30 s, renewal every 10 s, sweep every 5 s, heartbeat 
 | In-test proxy on loopback (`tests/internal/sectest/proxy.go`) | no | Medium (G4) | None | All automated tests |
 | Real processes with `SIGKILL`, `SIGSTOP`, `SIGCONT` | no | High for crash, low for sleep | None; only processes the test started | F3, part of F6 |
 | Turning Wi-Fi off and on, or suspending, by hand | no | High | That laptop is offline until it is turned on again | Two-machine run |
-| `nft` or `iptables` drop rule on machine 2 | **yes** | Highest, and scriptable | A wrong rule can cut the machine off | Only if OD-54 B |
+| `nft` or `iptables` drop rule on machine 2 | **yes** | Highest, and scriptable | A wrong rule can cut the machine off | Not used (OD-54 A) |
 | `tc netem` | **yes** | Highest for delay and loss | As above | Not proposed |
 
 [Proposed]
 
 - **One machine first.** Protocol behaviour is proven by repeatable tests on loopback. The two-machine run then confirms what loopback cannot show: a real network stack, two clocks and real suspend.
 - **No network change on machine 1 by any agent or script**, at any time. The firewall rule of Section 4.3 is the owner's.
-- **Which side loses Wi-Fi matters.** With Wi-Fi off on machine 2, its worker gets immediate errors while the coordinator sees silence. With Wi-Fi off on machine 1, the worker sees the silence [Inferred]. The run does both.
-- If OD-54 B is chosen, the rule matches only the coordinator's address and port, sits in its own table, and is removed by a timer started **before** it is applied.
+- **Which side loses Wi-Fi matters.** With Wi-Fi off on machine 2, its worker gets immediate errors while the coordinator sees silence. With Wi-Fi off on machine 1, machine 2's worker sees the silence, but machine 1 normally loses its LAN address, so a worker on machine 1 is cut off as well [Inferred]. The run does both.
+- **Faults on machine 2 are made by hand, without root** [Decided: owner OD-54 A]. No `nft` rule is written.
 
 ## 8. Operating machine 2
 
@@ -229,13 +230,13 @@ All of this section is [Proposed] and **needs machine 2**, except writing the ru
 
 ### 8.1 Install
 
-1. **Check** (read-only): Mint release, `uname -m`, `ldd --version`, `timedatectl`, free disk, and that `env | grep -i proxy` is empty (G11). For containers also the preflight in `docs/runbooks/mcworker-rootless-docker.md` Step 1.
+1. **Check** (read-only): Mint release, `uname -m`, `ldd --version`, `timedatectl`, free disk, and that `env | grep -i proxy` is empty (G11). For containers (later, OD-53) also the preflight in `docs/runbooks/mcworker-rootless-docker.md` Step 1.
 2. **Build on machine 1** with `CGO_ENABLED=0`, which gives a statically linked worker [Executed: probe] and removes the glibc requirement (G8). V3-4c adds a `make` target for it; `make build` does not change.
 3. **Copy** the files listed in Section 4.3 item 3 by USB stick or `scp`, and compare SHA-256 sums. Machine 2 needs no Go toolchain and no checkout.
-4. **Containers only (OD-53):** runbook Steps 1 to 7 on machine 2, not Steps 8 to 10. The worker then runs as `mcworker`, the only account that can reach that Docker socket (ADR-0024 Section 10.3).
+4. **Containers only, not in the first setup** [Decided: owner OD-53 A]: runbook Steps 1 to 7 on machine 2, not Steps 8 to 10. The worker then runs as `mcworker`, the only account that can reach that Docker socket (ADR-0024 Section 10.3).
 5. **Settings:** `MINICLOUD_COORDINATOR_URL`, `MINICLOUD_CA_FILE`, and an explicit `MINICLOUD_WORKER_ID` such as `mint-1`. Without an ID the name changes at every start (`cmd/worker/main.go:99`), so drain and container cleanup cannot follow it.
 6. **Enroll and approve:** `mc admin enroll-token create` on machine 1, `worker enroll` on machine 2, compare fingerprints, `mc admin node approve`.
-7. **Start** by hand or as a service (OD-56).
+7. **Start** by hand for the two-machine run, after the network is up (G12). A systemd service follows once that run has passed [Decided: owner OD-56 C]. A revoked worker and a failed first registration both exit with status 1 (`cmd/worker/main.go:124`), so the unit cannot tell them apart by exit code: it must limit restarts, and wait between them long enough for the network to come up.
 8. **Smoke test:** `mc workers` shows `mint-1` `HEALTHY`, and one job runs on it.
 
 ### 8.2 Upgrade
@@ -278,16 +279,26 @@ Each partition test also checks that the proxy really carried traffic before the
 | T1 Enroll, approve, run a job | The job's attempt belongs to a node ID different from machine 1's | Before approval the job stays `QUEUED` |
 | T2 Wi-Fi off on machine 2 for less than the lease | Attempt 1 `COMPLETED` | The worker is seen `UNHEALTHY` during the cut |
 | T3 Wi-Fi off on machine 2 for longer than the lease | Attempt 1 `LOST`, the job finishes on another worker, one result | The same job without a cut finishes on attempt 1 |
-| T4 Wi-Fi off on machine 1 for longer than the lease | As T3, from the worker's point of view | As T3 |
+| T4 Wi-Fi off on machine 1 for longer than the lease | **Both** workers are cut off. During the cut: attempt 1 `LOST`, the job waits in the queue, no attempt 2. After Wi-Fi is back: machine 2's worker aborts attempt 1 on the 409, attempt 2 runs on **either** worker and is `COMPLETED`, one result | The script records that the LAN address was gone during the cut; the same job without a cut finishes on attempt 1 |
 | T5 Coordinator killed while machine 2 is cut off | As F3 | A job on the machine 1 worker, whose link is not cut, commits on attempt 1 after the same restart |
 | T6 Suspend machine 2, then machine 1 | As F6 and F7 | Wall time of the gap is recorded on both machines |
-| T7 Address change (only with a name, OD-52) | Worker recovers without a restart | Before the hosts-file change it stays disconnected |
+| T7 Address change (machine 2 uses the name, OD-52) | Worker recovers without a restart | Before the hosts-file change it stays disconnected |
 | T8 Drain, upgrade, undrain | ADR-0026 Section 7.5 sequence | No attempt is given to the drained worker |
 | T9 Revoke the node | Worker stops with the rejection error | The same worker finishes a job just before the revoke |
 
-T3 needs a second worker, which runs on machine 1. If OD-53 B is chosen, T1 and T3 are repeated with a container job.
+T3 needs a second worker, which runs on machine 1. All steps use in-process tasks [Decided: owner OD-53 A].
 
-**Exit criterion.** "Partitions and reconnects tested" is met when Section 9.1 passes under `make test-security` **and** T0 to T5 have one recorded passing run with real output. Until then the claim is limited to "partitions and reconnects tested on one machine over mTLS". Whether the owner accepts that narrower claim if machine 2 never becomes ready is in Section 15.
+**Notes for V3-4d on T4** (audit finding F-1) [Inferred; the run must confirm them]:
+
+- Turning Wi-Fi off normally removes machine 1's LAN address, so the machine 1 worker cannot take over during the cut as it does in T3. The script must not wait for attempt 2 before it asks for Wi-Fi to be turned on again.
+- Giving the machine 1 worker a loopback URL was considered and rejected: the coordinator listens on the LAN address only (Section 3.2), so this would need a `0.0.0.0` bind that the real setup does not have.
+- The script reads the database over `127.0.0.1`, so it can check the cut while it lasts. `mc` uses the LAN address and cannot.
+- If the address stays during the cut, the step is not a valid T4: the machine 1 worker can finish the job, as in T3. The script reports this instead of passing.
+- The router reservation should bring the same address back, and the coordinator's open listener should then work without a restart. If a restart is needed, record it as a finding.
+
+T7 must force a change that the reservation normally prevents: the owner changes the reservation, restarts the coordinator with the new bind address, edits the hosts file on machine 2, and puts everything back afterwards.
+
+**Exit criterion.** "Partitions and reconnects tested" is met when Section 9.1 passes under `make test-security` **and** T0 to T5 have one recorded passing run with real output. Until then the claim is limited to "partitions and reconnects tested on one machine over mTLS". That narrower claim does not close V3-4: V3-4 waits for the real two-machine run [Decided: owner, 2026-12-17].
 
 ## 10. Storage and compatibility
 
@@ -297,15 +308,17 @@ T3 needs a second worker, which runs on machine 1. If OD-53 B is chosen, T1 and 
 
 [Proposed] Each slice is one build plus one audit, with `make gate` green at every merge. The audit goes to the agent that did not build the slice.
 
-| Slice | Content | Needs machine 2 | Needs an answer first |
+All owner questions are answered (Section 14), so no slice waits for one.
+
+| Slice | Content | Needs machine 2 | Needs first |
 |---|---|---|---|
 | V3-4a | Renewal loop fix for G1 and G2, two unit tests | no | — |
 | V3-4b | One-machine fault tests over mTLS (Section 9.1), list and fault-plan entries | no | — |
-| V3-4c | Static worker build target; runbook for a remote worker (Sections 4.3, 5.3 item 2 and 8), with a service unit if OD-56 B | no to write it | OD-52, OD-53, OD-56 |
-| V3-4d | Two-machine script, the recorded run, and corrections to the runbook from that run | **yes** | OD-54; V3-4b and V3-4c merged |
-| V3-4e | Amendments of Section 13, build record in this ADR, state and roadmap | no | OD-55; V3-4d merged |
+| V3-4c | Static worker build target; runbook for a remote worker (Sections 4.3, 5.3 item 2 and 8), for in-process tasks and a start by hand | no to write it | — (OD-52, OD-53, OD-56 answered) |
+| V3-4d | Two-machine script, the recorded run, and corrections to the runbook from that run | **yes** | V3-4b and V3-4c merged (OD-54 answered) |
+| V3-4e | systemd unit for the worker (OD-56 C) with a short test: starts at boot, recovers when the network is late, does not restart forever after a revoke. Amendments of Section 13, build record in this ADR, state and roadmap | **yes**, for the unit test | V3-4d merged with a passing run (OD-55 answered) |
 
-V3-4a and V3-4b can start as soon as this ADR is accepted. V3-4a comes first because V3-4b keeps workers running against it. The script in V3-4d can be written and checked for syntax without machine 2, but must not be reported as executed.
+V3-4a, V3-4b and V3-4c can start now. V3-4a comes first because V3-4b keeps workers running against it. The script in V3-4d can be written and checked for syntax without machine 2, but must not be reported as executed.
 
 ## 12. Consequences
 
@@ -330,7 +343,7 @@ V3-4a and V3-4b can start as soon as this ADR is accepted. V3-4a comes first bec
 
 ## 14. Owner questions
 
-None of these is decided here.
+The owner answered every question below on 2026-12-17. The options are kept as they were asked; the answer follows each recommendation.
 
 ### OD-52: How machine 2 reaches machine 1
 
@@ -341,6 +354,8 @@ None of these is decided here.
 
 Recommendation: **B**, together with the router reservation if it is easy. It has no third party and the cheapest recovery. Changing to C later needs only a new certificate and URL.
 
+**Owner answer, 2026-12-17: A and B together.** The router reserves machine 1's address, and machine 2 uses the hosts-file name `mc-coord` (Section 3.3).
+
 ### OD-53: What machine 2 runs first
 
 - **A. In-process tasks only, containers later.** Example: machine 2 runs the built-in `sleep` and hash tasks under an ordinary account. Consequences: no Docker setup on an unknown old laptop; network faults are tested without Docker as a second cause of failure; container jobs on machine 2 stay unproven.
@@ -349,6 +364,8 @@ Recommendation: **B**, together with the router reservation if it is easy. It ha
 
 Recommendation: **A**. The exit criterion is about the network, and containers are already proven on machine 1.
 
+**Owner answer, 2026-12-17: A.** In-process tasks only on machine 2 at first; containers later.
+
 ### OD-54: Which fault methods are allowed on machine 2
 
 - **A. By hand only, no root.** Example: the script prints "turn Wi-Fi off on machine 2 now" and waits. Consequences: no risk to the machine's configuration; timing is accurate to a few seconds; needs a person present.
@@ -356,6 +373,8 @@ Recommendation: **A**. The exit criterion is about the network, and containers a
 - **C. A userspace proxy on machine 2.** Example: the worker connects to a small local proxy that can stop forwarding. Consequences: no root and exact timing, but it repeats the one-machine test and its limits (G4), and needs a new program.
 
 Recommendation: **A**. Exact timing is already covered by the automated tests.
+
+**Owner answer, 2026-12-17: A.** Faults by hand on machine 2, no root.
 
 ### OD-55: Container images on several machines
 
@@ -367,6 +386,18 @@ Matters only once a second node runs containers.
 
 Recommendation: **A**. The decline path already handles the mistake safely.
 
+**Owner answer, 2026-12-17: A.** The same images on every container node, by procedure.
+
+**How big B would be** (the owner asked). [Proposed: future work, no decision; an estimate from code reading, nothing was built.] Medium: two slices, each with its own audit, roughly 300 to 500 lines of production code and 600 to 1000 lines of tests.
+
+- **Worker:** check every allowlisted image. Today the self-check stops at the first one present (`internal/executor/container/selfcheck.go:95`), so a node that lacks one image still advertises `container`. The worker must also register again when its list changes.
+- **Protocol:** one optional, bounded list in worker registration. A worker that does not send it keeps today's behaviour.
+- **Database:** one migration, for the images of a worker and for the image of a job. The job's image is inside the payload, which is stored as bytes, so SQL cannot filter on it today.
+- **Scheduling, the largest part:** the same rule in at least six PostgreSQL statements and seven in-memory checks that filter on `supported_tasks` today, in both dispatch modes, plus a reason to show when no node has the image.
+- **For comparison:** V3-3c2 (capability refresh, PR #166) added 625 lines in 13 files, tests included, with no migration and no new placement rule.
+
+B is worth its cost only if container nodes must hold different images.
+
 ### OD-56: How the worker starts on machine 2
 
 - **A. By hand in a terminal.** Example: the owner runs the worker before a test. Consequences: simplest and visible; after a reboot nothing runs, and starting before the network is up makes it exit (G12).
@@ -375,10 +406,19 @@ Recommendation: **A**. The decline path already handles the mistake safely.
 
 Recommendation: **C**.
 
+**Owner answer, 2026-12-17: C.** By hand for the tests; a systemd service after the two-machine run passes (slice V3-4e).
+
+### If machine 2 is never ready
+
+Asked in Section 15 of the proposed version: does V3-4 close with the claim "tested on one machine over mTLS", or wait?
+
+**Owner answer, 2026-12-17: wait.** V3-4 stays open until the real two-machine run has passed (Section 9.2). Machine 2 is expected on 2026-12-18.
+
 ## 15. What this ADR could not decide
 
-- **Every OD above.**
-- **Whether machine 2 is usable:** its glibc, cgroup version, Wi-Fi and clock battery are unknown. If it is never ready, V3-4d cannot run, and the owner must decide whether V3-4 closes with the one-machine claim or waits.
+[Open] The owner questions are answered (Section 14). These items stay open:
+
+- **Whether machine 2 is usable:** its glibc, cgroup version, Wi-Fi and clock battery are unknown. Until it is ready, V3-4d cannot run and V3-4 stays open.
 - **Real numbers:** round-trip time, recovery time after healing, and loss on the owner's Wi-Fi. They exist only after V3-4d.
 - **How timers behave across a real suspend on either laptop.** G1, F6 and F7 rest on documented Linux behaviour and were not run.
 - **Whether `off` survives, or the default changes.** ADR-0025 Section 12 leaves it until V3-4 exists. This ADR keeps both as they are.
