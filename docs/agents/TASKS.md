@@ -74,6 +74,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-3d-fix1 | `make test-mixed-fleet`: full cleanup on SIGTERM, SIGINT and SIGHUP to the script's PID (F-V3-3d-audit-1) | Claude Code (claude) | Gemini | agent/claude/V3-3d-fix1 | in progress |
 | V3-4-ADR | Multi-machine networking and network fault tests design, ADR-0027 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-4-ADR | in progress |
 | V3-4-ADR-audit | Audit ADR-0027 multi-machine networking and network fault tests design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-4-ADR-audit | done |
+| V3-4c | Static worker build target (`build-worker-static`) and remote-worker runbook (`docs/runbooks/remote-worker.md`, AM-4) | Gemini (gemini) | Claude | agent/gemini/V3-4c | done |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -327,6 +328,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 ### V3-4-ADR-fix1 — Owner answers OD-52 to OD-56 and audit finding F-1 (docs only)
 - Builder: Claude Code (`claude`). Branch: `agent/claude/V3-4-ADR`, merged `origin/agent/gemini/V3-4-ADR-audit` (`30f8067`). Status: done; ADR-0027 Accepted (2026-12-17). Owned files: `docs/adr/0027-multi-machine.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4-ADR.md` (section "Fix round 1").
+
+### V3-4c — Static worker build + remote-worker runbook
+- Builder: Gemini (`gemini`). Auditor: Claude. Branch: `agent/gemini/V3-4c`, based on `origin/main` at `415e83c`. Status: done.
+- Goal: add `build-worker-static` (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`) to `Makefile`, write `docs/runbooks/remote-worker.md` (ADR-0027 Sections 3, 4.3, 5.3 item 2, 8; OD-52 A+B, OD-53 A, OD-56 C), and apply AM-4 in `docs/configuration.md`.
+- Owned files: `Makefile` (`build-worker-static`), `docs/runbooks/remote-worker.md`, `docs/configuration.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4c.md`.
 
 ## Done
 
