@@ -229,7 +229,10 @@ func TestWorker_TLSTransport(t *testing.T) {
 
 	// A node certificate from the CA, as enrollment writes it.
 	iss, _ := pki.NewIssuer(ca.CertPEM, ca.KeyPEM, now)
-	nodeDir := t.TempDir()
+	nodeDir := filepath.Join(t.TempDir(), "node")
+	if err := os.Mkdir(nodeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	key, csr, _ := pki.NewNodeKey("11111111-1111-4111-8111-111111111111")
 	nc, err := iss.IssueNode(csr, "11111111-1111-4111-8111-111111111111", now)
 	if err != nil {
@@ -259,7 +262,7 @@ func TestWorker_TLSTransport(t *testing.T) {
 	}{
 		{config.WorkerConfig{CoordinatorURL: srv.URL, NodeStateDir: nodeDir}, "MINICLOUD_CA_FILE"},
 		{config.WorkerConfig{CoordinatorURL: "http://127.0.0.1:1", CAFile: caF.Cert}, "not https"},
-		{config.WorkerConfig{CoordinatorURL: srv.URL, CAFile: caF.Cert, NodeStateDir: t.TempDir()}, "worker enroll"},
+		{config.WorkerConfig{CoordinatorURL: srv.URL, CAFile: caF.Cert, NodeStateDir: filepath.Join(t.TempDir(), "unenrolled")}, "worker enroll"},
 	} {
 		if err := run(&tc.cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: err = %v, want %q", tc.cfg, err, tc.want)
