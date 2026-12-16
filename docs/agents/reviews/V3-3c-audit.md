@@ -14,7 +14,7 @@ V3-3c implements agent-side drain awareness per ADR-0026 Sections 7.3, 7.4, 11, 
 | `make gate` passes | `flock ~/.minicloud-heavy.lock make gate` | `PASS 1044 SKIP 259 FAIL 0`, `DB COVERAGE OK: 807 database skips, each in exactly one target`, `GATE PASSED` (1044 vs 1034 due to merged `origin/main` V3-3a tests) | yes |
 | `make test-db` passes | `flock ~/.minicloud-heavy.lock make test-db` | `EXIT=0`, `414` top-level PASS / `1195` total PASS lines (incl. subtests), `0` SKIP, `0` FAIL (`internal/storage/postgres 375.200s`, `internal/coordinator 8.359s`, `tests/integration 32.614s`, `tests/review 1.742s`) | yes |
 | `make test-docker` passes | `make test-docker` (not in flock) | `EXIT=0`, `41` top-level PASS / `65` total PASS lines (incl. subtests), `0` SKIP, `0` FAIL | yes |
-| Mutant M1: ignore `draining` field | `sed` `_ = body.Draining` in `internal/worker/client.go`, `go test -race -count=1 -run '^TestDrain' ./internal/worker/` | `FAIL` `TestDrain_StopsPollingAndResumes` (`drain_test.go:163`: polled, `polls=3`) and `TestDrain_HeartbeatBody` (`drain_test.go:229`: `draining=false, want true`) | yes |
+| Mutant M1: ignore `draining` field | `sed` `_ = body.Draining` in `internal/worker/client.go`, `go test -race -count=1 -run '^(TestDrain_StopsPollingAndResumes\|TestDrain_HeartbeatBody)$' ./internal/worker/` | `FAIL` `TestDrain_StopsPollingAndResumes` (`drain_test.go:163`: polled, `polls=3`) and `TestDrain_HeartbeatBody` (`drain_test.go:229`: `draining=false, want true`) | yes |
 | Mutant M4: `attemptEnded` does not wake | `sed` `case <-make(chan struct{}):` in `internal/worker/client.go`, `go test -race -count=1 -run '^TestDrain_StopsPollingAndResumes$' ./internal/worker/` | `FAIL` `TestDrain_StopsPollingAndResumes` (`drain_test.go:168`: `timed out waiting for the drain wait`) | yes |
 
 ## Count explanation (`1195` vs `411–414` and `65` vs `41`)
@@ -40,7 +40,7 @@ None.
 
 ## Attacks attempted that did NOT find issues
 
-- Ignored `draining` field (M1) and dropped `attemptEnded` wakeup (M4), both caught by `TestDrain_*`.
+- Ignored `draining` field (M1) and dropped `attemptEnded` wakeup (M4), both caught by `TestDrain_StopsPollingAndResumes` and `TestDrain_HeartbeatBody`.
 - Checked `waitUndrained` slot token release on `ctx.Done()` for deadlock; token is released before returning `false`.
 - Checked restart-while-drained window against `UpsertWorker` and `Service.PollWork`; coordinator refuses assignment and returns 204.
 
