@@ -58,6 +58,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-2g-audit | Audit V3-2g container jobs behind auth, scope, decline restriction, guard replacement, and e2e Docker/SIGKILL | Claude Code (claude) | Gemini | agent/gemini/V3-2g-audit | in progress |
 | V3-2-DOCS-ADDENDUM | Record V3-2g in ADR-0025, ADR-0024, test-plan, configuration, CHANGELOG, PROJECT_STATE, roadmap, and retire old OD-30 C guard citation (docs only) | Gemini | orchestrator review | agent/gemini/V3-2-DOCS-ADDENDUM | in progress |
 | FLAKY-6 | Fix flaky TestAudit_V23g_CoordinatorRepeatsAndDrain and TestWorker_RenewsAtTwoThirds (F-V3-2g-1, F-V3-2g-2) | Claude Code (claude) | Gemini | agent/claude/FLAKY-6 | in progress |
+| V3-3-ADR | Node Agent evolution design, ADR-0026 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-3-ADR | in progress |
+| V3-3-ADR-audit | Audit ADR-0026 Node Agent evolution design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-3-ADR-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -226,6 +228,17 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/FLAKY-6`, based on `origin/main` at `06a5e69`. Status: in progress.
 - Goal: reproduce each failure, find the root cause with evidence, fix it in the test or the code under test (no retries, longer sleeps or larger timeouts), then show 50+ consecutive passes in the failing conditions.
 - Owned files: `internal/storage/postgres/zz_audit_v23g_test.go`, `internal/worker/enroll_test.go`, `internal/worker/enroll.go` and the storage code test 1 exercises (only if the root cause is there), `docs/agents/TASKS.md` (END only), `reports/claude/FLAKY-6.md`. Fix round 1 (orchestrator decision): `internal/worker/client.go` (F-FLAKY-6-1, cancelled registration) and `internal/worker/container_wiring_test.go`.
+
+### V3-3-ADR — Node Agent evolution design, ADR-0026 Proposed (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3-ADR`, based on `origin/main` at `e881a2b`. Status: in progress.
+- Goal: design V3-3 (extend the worker runtime, no second daemon, V1 worker protocol compatible; exit: old and new workers coexist): baseline and gaps, agent responsibilities, protocol compatibility, mixed-fleet test plan, identity, lifecycle and drain, telemetry, security, storage, testing, slicing; owner questions OD-20 and OD-47 onward; answer the FLAKY-6 open question on `startNode`. No code, no migration, no other ADR edited.
+- Owned files: `docs/adr/0026-node-agent-evolution.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3-ADR.md`.
+- Fix round 1 (V3-3-ADR-fix1): owner answers of 2026-12-16 recorded (OD-20 A, OD-47 B, OD-48 B, OD-49 A, OD-50 B, OD-51 A), ADR-0026 Accepted; capability refresh designed (Section 8a, slice V3-3c2); V3-3f removed; audit F-1 and F-2 fixed. Merged `origin/agent/gemini/V3-3-ADR-audit` (`046aeea`) and `origin/main` (up to date). Same owned files.
+
+### V3-3-ADR-audit — Audit ADR-0026 Node Agent evolution design (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3-ADR-audit`, based on `origin/agent/claude/V3-3-ADR` (`df07c80`) with `origin/main` (`e881a2b`) merged (already up to date). Status: in progress.
+- Goal: docs-only audit of ADR-0026 (`docs/adr/0026-node-agent-evolution.md`): verify Sections 1–4 facts and G1–G11 against code (heartbeat reset, startup container reaper, `version.go`, `DRAINING` CHECK, `docs/protocol.md:607`, FLAKY-6 `startNode`), `v1.4.0` worker compatibility (`git show v1.4.0:internal/worker/...`), security/scope/audit (N2), no-migration claim for both repositories, owner questions OD-20 and OD-47..OD-51, slicing, and `make test-docs` / `make gate`.
+- Owned files: `docs/agents/reviews/V3-3-ADR-audit.md`, `docs/agents/TASKS.md` (END only), `reports/gemini/V3-3-ADR-audit.md`.
 
 ## Done
 
