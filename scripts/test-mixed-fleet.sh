@@ -11,7 +11,7 @@
 #      new-2 is drained and undrained with mc; the <old-tag> worker is refused with the OD-48 B log line;
 #   4. control (b): step 2 again with a coordinator whose heartbeat answers 400 to an unknown worker
 #      version (patched in the throwaway worktree only) must FAIL. MIXED_FLEET_BREAK=1 runs only that.
-#   5. cleanup, also on failure: processes, schemas, worktree, temp directory.
+#   5. cleanup, also on failure, SIGINT, SIGTERM and SIGHUP: processes, schemas, worktree, temp directory.
 # Differences from the ADR text: (i) the kill and drain steps use the built-in sleep task, because an
 # echo attempt ends too fast to be caught running; (ii) a successful attempt is stored as COMPLETED
 # (SUCCEEDED is the job state), so "no two SUCCEEDED attempts" is checked on COMPLETED; (iii) the
@@ -48,10 +48,16 @@ DB=$(printf '%s\n' "$URL" | sed -E 's#^.*/([^/?]+)([?].*)?$#\1#')
 OLD_COMMIT=$(git rev-parse -q --verify "refs/tags/$OLD_TAG^{commit}") || { echo "test-mixed-fleet: unknown tag $OLD_TAG" >&2; exit 1; }
 V32_COMMIT=$(git rev-parse -q --verify "$V32^{commit}") || { echo "test-mixed-fleet: unknown commit $V32" >&2; exit 1; }
 
-# -o: the lock stays with flock, so no process started below can keep holding it.
+# The lock is on fd 9 of this shell, not in a flock parent: a signal to the PID that make started must
+# reach the traps below, and a flock parent dies of it without passing it on. The coordinators and
+# workers are started with 9>&-, so none of them can keep holding the lock.
 if [ -z "${MIXED_FLEET_LOCKED:-}" ]; then
   echo "== waiting for ~/.minicloud-heavy.lock"
-  MIXED_FLEET_LOCKED=1 exec flock -o "$HOME/.minicloud-heavy.lock" "./scripts/$(basename "$0")" "$OLD_TAG" "$V32"
+  exec 9>>"$HOME/.minicloud-heavy.lock"
+  flock 9 & LOCK_PID=$! # in the background: bash runs a trap during wait, but not during a foreground command
+  trap 'kill "$LOCK_PID" 2>/dev/null || true; exit 130' INT TERM HUP
+  wait "$LOCK_PID"
+  SECONDS=0 # the time printed at the end excludes the wait
 fi
 BREAK=${MIXED_FLEET_BREAK:-}
 # The processes below see only the settings given to them here.
@@ -82,7 +88,7 @@ stop_all() {
 }
 cleanup() {
   local s
-  trap '' INT TERM # a second Ctrl-C must not cut the cleanup short
+  trap '' INT TERM HUP # a second signal must not cut the cleanup short
   stop_all
   for s in "${SCHEMAS[@]}"; do
     SURL=$URL db "DROP SCHEMA IF EXISTS $s CASCADE" || echo "WARNING: schema $DB.$s was not dropped" >&2
@@ -91,7 +97,7 @@ cleanup() {
   rm -rf "$WT" "$TMP"
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP # runs when the current foreground command ends
 
 fail() {
   echo "FAIL $STEP: $*"
@@ -109,7 +115,7 @@ wait_for() { # wait_for <seconds> <what> <command...>
     sleep 0.1
   done
 }
-start() { local n=$1; shift; "$@" > "$TMP/$n.log" 2>&1 & PID[$n]=$!; } # start <name> <command...>
+start() { local n=$1; shift; "$@" > "$TMP/$n.log" 2>&1 9>&- & PID[$n]=$!; } # start <name> <command...>
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 
 # ---- requests: CURL holds the per-mode options (CA and the token header file with auth on)
@@ -387,7 +393,7 @@ DIAG='worker request without a node certificate (pre-V3-2 worker?)'
 if grep -qF "$DIAG" "$TMP/coordinator-on.log"; then fail "the diagnostic line is there before the old worker starts"; fi
 rc=0
 HOME="$TMP/home" SSL_CERT_FILE="$PKI/ca.crt" MINICLOUD_WORKER_ID=old-2 MINICLOUD_COORDINATOR_URL="$CURL_URL" \
-  timeout -k 5 20 "$BIN/worker-old" > "$TMP/old-2.log" 2>&1 || rc=$?
+  timeout -k 5 20 "$BIN/worker-old" > "$TMP/old-2.log" 2>&1 9>&- || rc=$?
 [ "$rc" != 124 ] && [ "$rc" != 137 ] || fail "old-2 was still running after 20 s"
 [ "$rc" != 0 ] || fail "old-2 exited 0"
 echo "   old-2 exit code $rc: $(tail -1 "$TMP/old-2.log")"
@@ -405,7 +411,7 @@ STEP="control-b"
 echo "== control (b): the off step against a coordinator that refuses unknown worker versions"
 rc=0
 MIXED_FLEET_BREAK=1 MIXED_FLEET_LOCKED=1 MINICLOUD_TEST_DATABASE_URL="$URL" \
-  "./scripts/$(basename "$0")" "$OLD_TAG" "$V32" > "$TMP/control-b.out" 2>&1 || rc=$?
+  "./scripts/$(basename "$0")" "$OLD_TAG" "$V32" > "$TMP/control-b.out" 2>&1 9>&- || rc=$?
 sed -n '/deliberate break/,/^-- go version/p;/^FAIL/p;/^PASS/p' "$TMP/control-b.out" | grep -v '^-- go version' | sed 's/^/   | /'
 echo "   exit code $rc"
 [ "$rc" = 1 ] && grep -q '^FAIL off: old-1 is not HEALTHY after the worker timeout' "$TMP/control-b.out" ||

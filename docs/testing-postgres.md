@@ -217,4 +217,5 @@ throwaway worktree under `~/mc-mut-claude`, and checks with `go version -m` whic
 It skips (exit 0) when `MINICLOUD_TEST_DATABASE_URL` is not exported, and otherwise follows the `make test-db` guard,
 except that the shared `minicloud_test` is refused even with `ALLOW_SHARED_DB=1`. Each auth mode uses its own schema,
 dropped afterwards. The run takes about one minute and is heavy: the script takes `~/.minicloud-heavy.lock` itself, so
-never wrap it in `flock`. Not part of any default target.
+never wrap it in `flock`. Not part of any default target. SIGINT, SIGTERM or SIGHUP to the
+script's PID runs the same cleanup as a normal exit, once the command it is running ends; SIGKILL does not.
