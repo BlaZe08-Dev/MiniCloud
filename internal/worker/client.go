@@ -132,6 +132,8 @@ type Agent struct {
 	nodeCert atomic.Pointer[tls.Certificate]
 	// maxLease is the longest lease advertised in an assignment, for the container deadline reaper.
 	maxLease maxLeaseSeconds
+	// advertised is whether supportedTasks lists container (container.go runContainer, ADR-0026 Section 8a.4).
+	advertised atomic.Bool
 	// rejected is set when the coordinator answers 401 to the node certificate; stopRun then ends Run,
 	// which returns ErrNodeRejected (enroll.go rejectWatch). stopRun is set by Run before any request.
 	rejected atomic.Bool

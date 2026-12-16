@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/BlaZe08-Dev/MiniCloud/internal/executor/container"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/platform"
 )
@@ -128,4 +129,14 @@ func DrainingForTest(a *Agent) bool {
 	a.drainMu.Lock()
 	defer a.drainMu.Unlock()
 	return a.drainOn
+}
+
+// StartContainerForTest runs the container startup check and capability refresh (runContainer) for
+// task with check as the self-check; nil check means the real one with node reporting on. It returns
+// the function that stops and waits for the refresh and the deadline reaper.
+func StartContainerForTest(ctx context.Context, a *Agent, task *container.Task, check func(ctx context.Context, full bool) error) func() {
+	if check == nil {
+		check = containerCheck(task, true)
+	}
+	return a.runContainer(ctx, task, check)
 }
