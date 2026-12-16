@@ -86,3 +86,50 @@ Security review:
 - Threats designed (ADR Section 9, N1 to N5): admin-token drain DoS (drain cancels nothing, so it is reversible); a node clearing its own drain (no node route writes status); worker-ID reuse to reap containers (local lock); old worker in `on` (fails closed); a forgotten drain.
 - Not tested: everything (design only; evidence label for each design claim is "designed, not executed"; code facts are "confirmed by code reading").
 - Findings: none against shipped code beyond the gaps above. G4 is the most significant: inferred, not reproduced. Proposed severity is minor, because it needs two processes misconfigured with the same `MINICLOUD_WORKER_ID` on one machine under one OS account.
+
+## Fix round 1 (V3-3-ADR-fix1)
+
+Branch `agent/claude/V3-3-ADR`. Merged `origin/agent/gemini/V3-3-ADR-audit` (fast-forward to `046aeea`), then `origin/main` (already up to date). Docs only, no Go code.
+
+What changed in `docs/adr/0026-node-agent-evolution.md`:
+- Status **Accepted** (2026-12-16). Owner answers recorded in Section 15 as "Owner answer, 2026-12-16", by meaning: OD-20 A (one identity per process, several processes per machine), OD-47 B (minimal scope plus capability refresh without restart), OD-48 B (old workers refused in `on`, plus a diagnostic log line), OD-49 A (coordinator-side drain, admin command, `on` only), OD-50 B (drain survives re-registration; only `undrain` clears it), OD-51 A (drain first, no adoption). Every section that said "depends on OD-n" or "unless OD-n B" now cites the answer as `[Decided: owner OD-n]`. New label `[Decided: owner OD-n]`. Section 16 still lists the open items (OD-07 closure via AM-2, OD-25, G5 cost, `off` after V3-4, the new placeholder numbers).
+- Section 3.2: capability refresh (G6) moved from "Later" to "V3-3". G6 row points to Section 8a and slice V3-3c2.
+- New **Section 8a, capability refresh** (Proposed unless it cites code):
+  - Hazard found (confirmed by code reading): `SelfCheck` calls `ReapStartup` as item 8 (`internal/executor/container/selfcheck.go:95`), which removes every managed container with this worker ID (`internal/executor/container/reaper.go:82`, `:98`). Re-running `SelfCheck` as-is on a timer would remove the agent's own running containers. The refresh therefore runs items 1 to 7 only. The one exception is the first passing check of a process that has never advertised `container`, because no container attempt of that process can exist yet.
+  - Timer `MINICLOUD_WORKER_CONTAINER_RECHECK_INTERVAL`: default 5 min, 30 s to 1 h (placeholder). Read only with the container task enabled.
+  - Re-registers through the existing `POST /v1/workers/register` (an upsert that replaces `supported_tasks`), only when the result changes. Adding takes one passing check; withdrawing takes two failing checks in a row (placeholder). No new route; an additive route is rejected, with the reasons in the ADR.
+  - Withdraw while a container attempt runs: safe, confirmed by code reading. Renew, commit and decline never read `supported_tasks` or worker status. Task support is checked only when an attempt is created. The claim locks the worker row `FOR UPDATE` (`internal/storage/postgres/assignment.go:1085`), so a poll and the re-registration are serialized. The agent keeps the task in its registry, so an attempt that a racing poll still delivers runs or declines as today. So **no new owner question**.
+  - One non-safety gap: an open reservation of a `container` job is not revoked by `assignRevoke` (`assignment.go:188`, in memory `inmemory_assignment.go:133`) and would lapse with a counted lapse. Proposed: revoke it uncounted with `reason: "task_withdrawn"`.
+  - Interactions: a drained worker that regains `container` stays drained (the `UpsertWorker` `CASE`, so V3-3c2 depends on V3-3b). Also covered: the worker-ID lock, `off` (no container task, so no refresh) and `on`. Old workers are unaffected: their responses do not change. Logs are defined; no audit row is written.
+  - Tests: unit with a fake checker and the fake clock; config; `make test-db` conformance; and a `make test-docker` positive control. That control goes through the T1 wrapper and does not touch the `mcworker` daemon. It points `DockerPath` at a symlink in the test's temp directory, which it removes and recreates. A mutant that reaps on every refresh must kill the running `sleep` container.
+- Security: old-worker diagnostic log line (OD-48 B), following the ADR-0025 Section 9.1 authentication-failure log rule; threats N6 (the refresh reaps its own containers) and N7 (re-registration churn).
+- Slices: V3-3c2 added (capability refresh); V3-3f removed. Order: V3-3a ∥ V3-3b, then V3-3c and V3-3c2, then V3-3d, then V3-3e. AM-7 added (ADR-0024 Section 8.1, last paragraph).
+- Audit F-1: Section 2.3 now quotes "container self-check failed; not advertising the container task" at `internal/executor/container/selfcheck.go:162`.
+- Audit F-2: the V3-3b slice row notes that `internal/api/auth_routes_internal_test.go:62-63` counts routes (32 becomes 34).
+
+`docs/agents/TASKS.md`: a fix-round line in the V3-3-ADR entry.
+
+New owner questions: none. The two new numbers (refresh interval and bounds; withdraw after two failures) are labelled [Proposed; placeholder].
+
+Evidence (executed):
+- `make test-docs`:
+```
+go test ./tests/docs
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.810s
+```
+- `make gate` (tail):
+```
+ok:     make test-docs
+ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+ok:     DB COVERAGE OK: 799 database skips, each in exactly one target
+PASS 1024 SKIP 258 FAIL 0
+-- tail of .gate.log
+PASS
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/review	2.147s
+?   	github.com/BlaZe08-Dev/MiniCloud/tests/stress	[no test files]
+== scripts/check-db-coverage.sh .gate.log
+DB COVERAGE OK: 799 database skips, each in exactly one target
+GATE PASSED (258 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+exit=0
+```
+- Every test in Section 8a and Section 11 is a planned test (designed, not executed). `make test-db` and `make test-docker` were not run: no code changed.
