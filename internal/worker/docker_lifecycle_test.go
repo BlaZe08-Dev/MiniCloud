@@ -152,6 +152,8 @@ type lcCoord struct {
 	declines []map[string]any
 	renews   int
 	queue    []*coordinator.WorkAssignment
+	draining bool // heartbeat answers "draining":true, as a V3-3b coordinator does for a drained worker
+	polls    int
 }
 
 func (c *lcCoord) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -178,8 +180,13 @@ func (c *lcCoord) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case strings.HasSuffix(p, "/decline"):
 		c.declines = append(c.declines, m)
+	case strings.HasSuffix(p, "/heartbeat"):
+		if c.draining {
+			_, _ = w.Write([]byte(`{"draining":true,"status":"ACK"}`))
+		}
 	case strings.HasSuffix(p, "/poll"):
-		if len(c.queue) == 0 {
+		c.polls++
+		if len(c.queue) == 0 || c.draining { // a drained worker's poll is 204 (V3-3b)
 			w.WriteHeader(http.StatusNoContent)
 			break
 		}
@@ -388,6 +395,78 @@ func TestDocker_Lifecycle_Drain(t *testing.T) {
 	}
 	if lcExists("mc-"+a1.AttemptID) || lcExists("mc-"+a2.AttemptID) {
 		t.Fatal("a container survived the drain")
+	}
+}
+
+// TestDocker_Lifecycle_AgentDrain (ADR-0026 Sections 7.3 to 7.5, V3-3c): a drain reported by the
+// heartbeat while sleep 4 runs leaves the container alone; the attempt commits with exit 0, the agent
+// sends no poll after the drain (the fake answers a drained poll 204 as V3-3b does, so the counter is
+// the check), and the stop afterwards finds no container. Control (drained=false): the same
+// attempt stopped mid-run is cancelled, its container removed, and no successful result is reported,
+// so the coordinator retries the job after the lease ends (ADR-0014).
+func TestDocker_Lifecycle_AgentDrain(t *testing.T) {
+	for _, drained := range []bool{true, false} {
+		t.Run(fmt.Sprintf("drained=%v", drained), func(t *testing.T) {
+			r := newLCRig(t, lcTask(t, lcWorkerID, "", ""), 2)
+			noLeftAtEnd(t)
+			a := lcAsg(lcName(fmt.Sprintf("lc-agentdrain-%v", drained)), 120, "sleep", "4")
+			queued := lcAsg(lcName(fmt.Sprintf("lc-agentdrain-q-%v", drained)), 120, "sleep", "300")
+			rmAtEnd(t, a)
+			rmAtEnd(t, queued)
+			r.coord.queue = []*coordinator.WorkAssignment{a}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- r.agent.Run(ctx) }()
+			lcWaitUntil(t, "the container running", time.Minute, func() bool { return lcRunning("mc-" + a.AttemptID) })
+
+			if drained {
+				r.coord.mu.Lock()
+				r.coord.draining = true
+				r.coord.mu.Unlock()
+				if err := worker.SendHeartbeatForTest(ctx, r.agent); err != nil {
+					t.Fatalf("heartbeat: %v", err)
+				}
+				r.coord.mu.Lock()
+				r.coord.queue = append(r.coord.queue, queued)
+				pollsAtDrain := r.coord.polls
+				r.coord.mu.Unlock()
+				lcWaitUntil(t, "the result", time.Minute, func() bool { res, _, _ := r.coord.snapshot(); return len(res) > 0 })
+				lcWaitUntil(t, "the slot freed", 10*time.Second, func() bool { return worker.RunningForTest(r.agent) == 0 })
+				results, declines, renews := r.coord.snapshot()
+				r.coord.mu.Lock()
+				polls, left := r.coord.polls, len(r.coord.queue)
+				r.coord.mu.Unlock()
+				t.Logf("drained: results %v, declines %v, renews %d, polls at drain %d, polls now %d, queue %d", results, declines, renews, pollsAtDrain, polls, left)
+				if len(results) != 1 || len(declines) != 0 || results[0]["error"] != "" || results[0]["exit_code"] != float64(0) {
+					t.Fatalf("want one clean result (exit 0, no error), got results %v declines %v", results, declines)
+				}
+				// The loop may have had one poll in flight when the drain arrived; none after that.
+				if polls > pollsAtDrain+1 || left != 1 || lcExists("mc-"+queued.AttemptID) {
+					t.Fatalf("the drained worker took work: polls %d (at drain %d), queue %d", polls, pollsAtDrain, left)
+				}
+			}
+
+			cancel()
+			select {
+			case err := <-done:
+				t.Logf("Run returned %v", err)
+			case <-time.After(container.DefaultStopBudget + 10*time.Second):
+				t.Fatal("Run did not return after the stop")
+			}
+			if lcExists("mc-" + a.AttemptID) {
+				t.Fatal("a container survived the stop")
+			}
+			if !drained {
+				results, declines, _ := r.coord.snapshot()
+				t.Logf("not drained, stopped mid-run: results %v, declines %v", results, declines)
+				for _, res := range results {
+					if res["error"] == "" {
+						t.Fatalf("an attempt stopped mid-run reported success: %v", res)
+					}
+				}
+			}
+		})
 	}
 }
 

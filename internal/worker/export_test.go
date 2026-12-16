@@ -119,3 +119,13 @@ func RenewNodeCertForTest(ctx context.Context, a *Agent) error { return a.renewN
 
 // NodeCertSerialForTest is the serial of the certificate the agent uses.
 func NodeCertSerialForTest(a *Agent) string { return pki.CertSerial(a.nodeCert.Load().Leaf) }
+
+// SetDrainWaitHook sets the hook called each time the poll loop is about to block on a drain.
+func SetDrainWaitHook(a *Agent, f func()) { a.onDrainWait = f }
+
+// DrainingForTest reports whether the agent holds the coordinator's drain flag.
+func DrainingForTest(a *Agent) bool {
+	a.drainMu.Lock()
+	defer a.drainMu.Unlock()
+	return a.drainOn
+}
