@@ -13,6 +13,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -225,6 +226,12 @@ func NewAgent(cfg *config.WorkerConfig, registry *executor.Registry) *Agent {
 	}
 }
 
+func (a *Agent) usesStateDir() bool {
+	return a.cfg.NodeReportingEnabled ||
+		strings.HasPrefix(strings.ToLower(a.cfg.CoordinatorURL), "https://") ||
+		a.cfg.ContainerEnabled
+}
+
 // Run executes the worker lifecycle: register, start heartbeats, and poll for work.
 // Run runs the agent until ctx ends. With mTLS, a 401 to the node certificate on any call (the
 // credential was rejected, revoked or expired) stops it and Run returns ErrNodeRejected.
@@ -244,6 +251,23 @@ func (a *Agent) Run(ctx context.Context) (err error) {
 		"coordinator_url", a.cfg.CoordinatorURL,
 		"slots", a.cfg.TotalSlots,
 	)
+
+	// Local worker-ID lock (ADR-0026 Section 6.3): when a state directory is in use, hold an
+	// exclusive non-blocking flock for the life of the process before any container startup reaper.
+	if a.usesStateDir() {
+		dir, err := nodeStateDir(a.cfg)
+		if err != nil {
+			if a.cfg.NodeReportingEnabled {
+				return fmt.Errorf("MINICLOUD_NODE_REPORTING_ENABLED is true but %w", err)
+			}
+			return err
+		}
+		lock, err := platform.AcquireWorkerLock(dir, a.cfg.WorkerID)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+	}
 
 	// TLS and node identity (ADR-0025 V3-2c): with an https URL the node certificate is the
 	// credential, and nothing is registered or polled until the coordinator has approved it.
