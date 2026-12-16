@@ -3,6 +3,7 @@ package storagetest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
@@ -65,6 +66,108 @@ func RunWorkerDrainConformance(t *testing.T, newHarness func(t *testing.T) Place
 	t.Run("PassRevokesWithoutLapse", func(t *testing.T) { runDrainPassRevokes(t, newHarness(t)) })
 	t.Run("AdmissionSkips", func(t *testing.T) { runDrainAdmissionSkips(t, newHarness(t)) })
 	t.Run("RunningAttemptsContinue", func(t *testing.T) { runDrainRunningAttempts(t, newHarness(t)) })
+	for _, keep := range []bool{false, true} {
+		t.Run(fmt.Sprintf("TaskWithdrawn/keep=%v", keep), func(t *testing.T) { runTaskWithdrawn(t, newHarness(t), keep) })
+	}
+	t.Run("DrainedRegainsTaskStaysDraining", func(t *testing.T) { runDrainedRegainsTask(t, newHarness(t)) })
+}
+
+// withdrawTask is the task the capability refresh withdraws (ADR-0026 Section 8a.5).
+const withdrawTask = "container"
+
+// reregisterTasks re-registers w_1 as a refreshed worker does: the same row, a new task list.
+func reregisterTasks(t *testing.T, h PlacementHarness, tasks ...string) {
+	t.Helper()
+	if err := h.Repo.UpsertWorker(context.Background(), &domain.Worker{ID: "w_1", Version: "v1.0.0", TotalSlots: 2,
+		Status: domain.WorkerStatusHealthy, SupportedTasks: tasks, LastHeartbeatAt: h.Now(t), ExecutesConcurrently: true}); err != nil {
+		t.Fatalf("UpsertWorker: %v", err)
+	}
+}
+
+// A worker holding a reserved container job and running a container attempt re-registers without
+// container: the next pass revokes the reservation with task_withdrawn and no lapse, its claim returns
+// no container job, and the running attempt renews and commits. Control (keep): re-registering with
+// container kept leaves the reservation and the worker claims the job.
+func runTaskWithdrawn(t *testing.T, h PlacementHarness, keep bool) {
+	ctx := context.Background()
+	ar := h.assignRepo(t)
+	reregisterTasks(t, h, placeTask, withdrawTask) // 2 slots, concurrent: one running, one reserved
+	AssignSubmit(t, h.AssignmentHarness, "job_run", withdrawTask)
+	_, run, err := h.Repo.DispatchNextJob(ctx, "w_1")
+	if err != nil {
+		t.Fatalf("control: DispatchNextJob: %v", err)
+	}
+	AssignPoll(t, h.AssignmentHarness, "w_1")
+	AssignSubmit(t, h.AssignmentHarness, "job_1", withdrawTask)
+	AssignRunPass(t, h.AssignmentHarness)
+	if w := AssignJob(t, h.AssignmentHarness, "job_1").AssignedWorkerID; w == nil || *w != "w_1" {
+		t.Fatalf("control: job_1 not reserved to w_1: %v", w)
+	}
+
+	if keep {
+		reregisterTasks(t, h, placeTask, withdrawTask)
+	} else {
+		reregisterTasks(t, h, placeTask)
+	}
+	res := AssignRunPass(t, h.AssignmentHarness)
+	got := AssignJob(t, h.AssignmentHarness, "job_1")
+	if keep {
+		if res.Revoked != 0 || got.AssignedWorkerID == nil {
+			t.Fatalf("control: reservation revoked although the task is kept: %+v assigned=%v", res, got.AssignedWorkerID)
+		}
+		c, err := ar.ClaimForPoll(ctx, "w_1", AssignTestClaimOpts(false))
+		if err != nil || c.Job == nil || c.Job.ID != "job_1" {
+			t.Fatalf("control: w_1 keeping container could not claim job_1: claim %+v err %v", c, err)
+		}
+	} else {
+		if res.Revoked != 1 || res.Lapsed != 0 || got.AssignedWorkerID != nil || got.AssignmentLapses != 0 {
+			t.Fatalf("withdrawn task: want one revoke without a lapse, got %+v assigned=%v lapses=%d",
+				res, got.AssignedWorkerID, got.AssignmentLapses)
+		}
+		evs, err := h.Repo.ListEventsByJob(ctx, "job_1")
+		if err != nil {
+			t.Fatalf("ListEventsByJob: %v", err)
+		}
+		revoked := 0
+		for _, e := range evs {
+			if e.EventType == domain.JobEventAssignmentRevoked && e.Details["reason"] == "task_withdrawn" && e.Details["worker_id"] == "w_1" {
+				revoked++
+			}
+			if e.EventType == domain.JobEventAssignmentLapsed {
+				t.Fatalf("withdrawn task recorded a lapse event: %+v", e)
+			}
+		}
+		if revoked != 1 {
+			t.Fatalf("want one assignment_revoked {reason: task_withdrawn}, events %+v", evs)
+		}
+		for _, age := range []bool{false, true} {
+			if c, err := ar.ClaimForPoll(ctx, "w_1", AssignTestClaimOpts(age)); err == nil && c.Job != nil && c.Job.TaskType == withdrawTask {
+				t.Fatalf("claim (age arm %v) returned a container job after the withdrawal: %+v", age, c.Job)
+			}
+		}
+	}
+
+	// The running container attempt is not tied to the task list (Section 8a.5).
+	if _, err := h.Repo.RenewLease(ctx, run.JobID, run.ID, run.LeaseToken, "w_1"); err != nil {
+		t.Fatalf("RenewLease of the running attempt: %v", err)
+	}
+	j, err := h.Repo.CommitAttempt(ctx, run.JobID, run.ID, run.LeaseToken, "w_1", domain.AttemptOutcome{ExitCode: 0}, conformanceBackoff(0))
+	if err != nil || j.State != domain.StateSucceeded {
+		t.Fatalf("CommitAttempt of the running attempt: job %+v err %v", j, err)
+	}
+}
+
+// A DRAINING worker that re-registers with container regained stays DRAINING (OD-50 B, Section 8a.6).
+func runDrainedRegainsTask(t *testing.T, h PlacementHarness) {
+	reregisterTasks(t, h, placeTask)
+	setDrain(t, h, "w_1", true)
+	reregisterTasks(t, h, placeTask, withdrawTask)
+	if s := workerStatus(t, h, "w_1"); s != domain.WorkerStatusDraining {
+		t.Fatalf("drained worker regaining container: status %s, want DRAINING", s)
+	}
+	if wk, _ := h.Repo.GetWorker(context.Background(), "w_1"); !wk.SupportsTask(withdrawTask) {
+		t.Fatalf("re-registration did not update the task list: %v", wk.SupportedTasks)
+	}
 }
 
 // Drain sets DRAINING and writes one worker.drained row with the node; a second drain changes nothing
