@@ -414,7 +414,7 @@ The default for `mc admin client create` without `--scopes` is `jobs:submit jobs
 
 | Event | Where |
 |---|---|
-| `client.created`, `client.disabled`, `token.created`, `token.revoked`, `enroll_token.created`, `enroll_token.revoked`, `node.enrolled`, `node.approved` (actor, node ID, fingerprint), `node.renewed`, `node.revoked`, `admin.bootstrap` | `audit_events` |
+| `client.created`, `client.disabled`, `token.created`, `token.revoked`, `enroll_token.created`, `enroll_token.revoked`, `node.enrolled`, `node.approved` (actor, node ID, fingerprint), `node.renewed`, `node.revoked`, `admin.bootstrap`, `worker.drained`, `worker.undrained` (V3-3b, ADR-0026 Section 7.2) | `audit_events` |
 | `container.submitted` (who, job ID, image digest) | `audit_events` |
 | Job submit and cancel | the existing `JOB_SUBMITTED` and cancel events in `job_events`, with `details.actor_client_id` added (no second copy) |
 | Authentication failure (cause class, route, remote address) | log only, at most one line per cause per interval [Proposed; placeholder: 10 s] with a count |

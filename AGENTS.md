@@ -184,11 +184,10 @@ correction. Do not silently choose one.
   at once: `flock ~/.minicloud-heavy.lock <command>`. Take the lock per command, never
   around a batch or a script.
 - **Heavy (lock required):** `make test-db`, `make test-security`, `make test-stress`,
-  `make test-compat`, `make test-docker`, `make bench`, `make bench-db`, any `go test` with `-count` above 20,
+  `make test-compat`, `make test-docker`, `make test-mixed-fleet`, `make bench`, `make bench-db`, any `go test` with `-count` above 20,
   and any timing measurement.
-- **`make test-docker` (AM-3):** heavy target; takes `~/.minicloud-heavy.lock` itself (one
-  lock hold per binary — do **not** wrap `make test-docker` in `flock`, or it deadlocks).
-  Runs as `mcworker` through the T1 wrapper (`/usr/local/libexec/minicloud/mc-test-as-mcworker`);
+- **`make test-docker` (AM-3) and `make test-mixed-fleet` (V3-3d):** heavy targets; each takes `~/.minicloud-heavy.lock` itself (do **not** wrap either in `flock`, or it deadlocks).
+  `make test-docker` holds one lock per binary and runs as `mcworker` through the T1 wrapper (`/usr/local/libexec/minicloud/mc-test-as-mcworker`);
   agents may run it without a password (OD-36 A). Never run `make test-docker` concurrently
   with an image pull into the `mcworker` daemon.
 - **Not heavy (no lock):** editing, `go build`, `go vet`, single-package `go test`,

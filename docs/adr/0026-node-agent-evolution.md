@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted (2026-12-16; owner answers to OD-20 and OD-47 to OD-51 recorded in Section 15; design only, not implemented).** Task V3-3-ADR (branch `agent/claude/V3-3-ADR`, based on `origin/main` at `e881a2b`), fix round 1 V3-3-ADR-fix1 (audit `docs/agents/reviews/V3-3-ADR-audit.md`). Builder: Claude Code. Auditor: Gemini.
+**Accepted (2026-12-16; owner answers to OD-20 and OD-47 to OD-51 recorded in Section 15; implemented 2026-12-16 in V3-3a to V3-3d, PRs #163–#167; docs closed in V3-3e).** Task V3-3-ADR (branch `agent/claude/V3-3-ADR`, based on `origin/main` at `e881a2b`), fix round 1 V3-3-ADR-fix1 (audit `docs/agents/reviews/V3-3-ADR-audit.md`). Builder: Claude Code. Auditor: Gemini.
 
 Design only. No Go code, no migration, no setting and no test ships with this ADR. It changes no other ADR and no other document: every change to an accepted ADR, `docs/protocol.md`, `docs/post-v1/` or `docs/security/` is listed as AM-n (Section 14) and applied by the slice that implements it. The owner answered OD-20 (existing) and OD-47 to OD-51 (new) on 2026-12-16 (Section 15). Accepted covers those answers and the decisions they fix; every design detail still labelled [Proposed] stays a proposal the implementing slice may refine, and the items in Section 16 stay open.
 
@@ -371,6 +371,21 @@ All tests below are planned tests (designed, not executed).
 | V3-3e | docs: AM-1 to AM-7, `docs/configuration.md` drain and upgrade runbook and the recheck setting | Gemini | orchestrator review |
 
 The owner answers of 2026-12-16 unblock every slice. Order: V3-3a and V3-3b can run in parallel; V3-3c and V3-3c2 need V3-3b (the heartbeat field and the `UpsertWorker` `CASE` that keeps a refreshed drained worker drained); V3-3d needs V3-3b and V3-3c for its `on` drain step (its `off` half can start earlier); V3-3e last.
+
+### Build record and orchestrator decisions (V3-3e)
+
+- **Merged slices:**
+  - **V3-3a** (PR #164 `adfbc60`): version stamping in `make build`, worker-ID lock (`internal/platform/workerlock_linux.go`), startup-stop test, and G9 log fix.
+  - **V3-3b** (PR #163 `c7b5e42`): coordinator drain, storage (`SetWorkerDraining`, heartbeat `draining`, `UpsertWorker` `CASE`), poll `204`, admin routes (`on` only), audit events, `mc admin worker drain/undrain [--wait]`, and OD-48 B old-worker diagnostic log.
+  - **V3-3c** (PR #165 `6e2f6c2`): agent drain awareness (`internal/worker/`).
+  - **V3-3c2** (PR #166 `24cb3e3`): capability refresh without restart (`MINICLOUD_WORKER_CONTAINER_RECHECK_INTERVAL`), hysteresis, `task_withdrawn` revoke predicate, and `make test-docker` positive control.
+  - **V3-3d** (PR #167 `3698389`): `scripts/test-mixed-fleet.sh` and `make test-mixed-fleet` (executed with real output).
+- **Orchestrator decisions during the build:**
+  - **Builder swap for V3-3a:** Gemini built V3-3a (`reports/gemini/V3-3a.md`) and Claude Code audited it (`reports/claude/V3-3a-audit.md`) instead of the table's initial assignment.
+  - **F-2 and F-3 from V3-3a audit (`reports/gemini/V3-3a.md`):** `Agent.usesStateDir` was scoped to `NodeReportingEnabled || https` (so an `http` worker with `ContainerEnabled=true` does not require a state directory), and non-Linux `acquireWorkerLock` (`internal/platform/workerlock_other.go`) returns `ErrWorkerLockUnsupported` so `Agent.Run` logs a `warn` instead of failing startup.
+  - **`task_withdrawn` without lapse:** V3-3c2 (`internal/storage/storagetest/drain.go`, PR #166) revokes reserved jobs on capability withdrawal with reason `task_withdrawn` without incrementing the job's lapse counter.
+  - **Placeholder numbers kept as `[Proposed; placeholder]`:** `MINICLOUD_WORKER_CONTAINER_RECHECK_INTERVAL` default `5m`, bounds `30s`–`1h`, and withdrawal after `2` consecutive failures (V3-3c2, PR #166).
+  - **Mixed-fleet script (`scripts/test-mixed-fleet.sh`, PR #167, `reports/claude/V3-3d.md`):** uses `sleep` jobs for the SIGKILL and drain/undrain steps (since `echo` finishes too fast to catch running), checks `COMPLETED` attempt state, verifies both workers remain `HEALTHY` 5 s after the 40-job batch (needed for positive control (b)), and uses short coordinator timings (lease 6 s, worker timeout 3 s, heartbeat 500 ms) rather than defaults.
 
 ## 13. Consequences
 
