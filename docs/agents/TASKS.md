@@ -69,6 +69,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-3c2 | Capability refresh: `container` added or withdrawn without restart, `task_withdrawn` revoke (ADR-0026 Section 8a) | Claude Code (claude) | Gemini | agent/claude/V3-3c2 | in progress |
 | V3-3c2-audit | Audit V3-3c2 capability refresh and `task_withdrawn` revoke | Gemini (gemini) | — | agent/gemini/V3-3c2-audit | in progress |
 | V3-3d | Mixed-fleet test: v1.4.0 and V3-2 workers with the new agent, auth off and on (ADR-0026 Section 11, V3-3 exit criterion) | Claude Code (claude) | Gemini | agent/claude/V3-3d | in progress |
+| V3-3d-audit | Audit V3-3d mixed-fleet test | Gemini (gemini) | — | agent/gemini/V3-3d-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -294,6 +295,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d`, based on `origin/main` at `24cb3e3`. Status: in progress.
 - Goal: ADR-0026 Section 11 "Mixed-fleet test" (steps 1 to 5), Section 5.4, Section 12 row V3-3d, owner OD-48 B: `scripts/test-mixed-fleet.sh` and `make test-mixed-fleet` with real binaries. Auth off: `v1.4.0` worker with the new agent, SIGKILL and retry. Auth on: V3-2 worker (`e881a2b`) with the new agent, drain and undrain, `v1.4.0` worker refused with the diagnostic line. Positive controls: `go version -m` revisions, and a coordinator with a deliberate heartbeat break that must fail the run. No Go production code change; ADR amendments stay with V3-3e.
 - Owned files: `scripts/test-mixed-fleet.sh`, `Makefile` (new target only), `docs/testing-postgres.md` (one section), `docs/agents/TASKS.md` (END only), `reports/claude/V3-3d.md`.
+
+### V3-3d-audit — Audit V3-3d mixed-fleet test
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3d-audit`, from `origin/agent/claude/V3-3d` (`dd03cab`). Status: in progress.
+- Goal: audit V3-3d (`scripts/test-mixed-fleet.sh`, `Makefile`, `docs/testing-postgres.md`) against ADR-0026 Section 11 "Mixed-fleet test" and Section 5.4: two full `make test-mixed-fleet` runs, control (a) and control (b), soundness of `stays_healthy`, deviations, safety/cleanup/input checks, database-role note, and `make gate`. Findings only, no code fixes.
+- Owned files: `docs/agents/reviews/V3-3d-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3d-audit.md`.
 
 ## Done
 
