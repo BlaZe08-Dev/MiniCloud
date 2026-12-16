@@ -29,6 +29,16 @@ const (
 // setting to skip any item, the rootless check included (item 5). Item 8, the startup reaper sweep,
 // runs before item 7, so a canary left by a worker killed during an earlier self-check is removed.
 func (t *Task) SelfCheck(ctx context.Context, nodeReporting bool) error {
+	return t.selfCheck(ctx, nodeReporting, true)
+}
+
+// Recheck is the capability refresh check (ADR-0026 Section 8a.2): items 1 to 7 without item 8, the
+// startup reaper, which would remove the containers of this worker's running attempts.
+func (t *Task) Recheck(ctx context.Context, nodeReporting bool) error {
+	return t.selfCheck(ctx, nodeReporting, false)
+}
+
+func (t *Task) selfCheck(ctx context.Context, nodeReporting, reap bool) error {
 	// Item 1 (and the Section 6.4 configuration the CLI needs).
 	if err := t.Config.configErr(); err != nil {
 		return fmt.Errorf("self-check config: %w", err)
@@ -92,8 +102,10 @@ func (t *Task) SelfCheck(ctx context.Context, nodeReporting bool) error {
 		return errors.New("self-check: no allowlisted image is present")
 	}
 	// Item 8, before item 7.
-	if _, err := t.ReapStartup(ctx); err != nil {
-		return fmt.Errorf("self-check: %w", err)
+	if reap {
+		if _, err := t.ReapStartup(ctx); err != nil {
+			return fmt.Errorf("self-check: %w", err)
+		}
 	}
 	// Item 7.
 	return t.canary(ctx, image)

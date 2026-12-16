@@ -158,3 +158,16 @@ func TestAdvertisedTasks(t *testing.T) {
 		t.Fatalf("base changed: %v", base)
 	}
 }
+
+// TestRecheck_SkipsStartupReaper (ADR-0026 Section 8a.2): the refresh check runs items 1 to 7 and never
+// the startup reaper (no "ps" listing), which would remove a running attempt's container.
+func TestRecheck_SkipsStartupReaper(t *testing.T) {
+	f := newFake(t, passingSelfCheck(t))
+	if err := (&Task{Config: f.cfg}).Recheck(context.Background(), true); err != nil {
+		t.Fatalf("Recheck: %v", err)
+	}
+	want := []string{"version", "info", "image inspect", "create", "inspect", "start", "inspect", "rm"}
+	if got := f.keys(); !slices.Equal(got, want) {
+		t.Fatalf("calls %v, want %v (no startup reaper)", got, want)
+	}
+}
