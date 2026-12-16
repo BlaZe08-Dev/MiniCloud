@@ -62,6 +62,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-3-ADR-audit | Audit ADR-0026 Node Agent evolution design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-3-ADR-audit | in progress |
 | V3-3b | Coordinator drain (storage both repositories, poll 204, heartbeat draining, admin drain/undrain routes, audit, mc admin worker drain/undrain), OD-48 B old-worker diagnostic (ADR-0026 V3-3b) | Claude Code (claude) | Gemini | agent/claude/V3-3b | in progress |
 | V3-3b-audit | Audit V3-3b coordinator drain and old-worker diagnostic | Gemini (gemini) | — | agent/gemini/V3-3b-audit | in progress |
+| V3-3c | Agent drain awareness: heartbeat `draining` stops polling, logs once, resumes on undrain (ADR-0026 V3-3c) | Claude Code (claude) | Gemini | agent/claude/V3-3c | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -251,6 +252,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini (`gemini`). Branch: `agent/gemini/V3-3b-audit`, from `origin/agent/claude/V3-3b` (`75a5d0f`), merged with `origin/main`. Status: in progress.
 - Goal: audit Claude's V3-3b against ADR-0026 Sections 5.2, 7.2, 9, 11, 12 (OD-48 B, OD-49 A, OD-50 B); re-run `TestDrainRacingClaims` 50×, reproduce ≥ 3 mutants (including M19), run `make gate` and `make test-db`.
 - Owned files: `docs/agents/reviews/V3-3b-audit.md`, `docs/agents/TASKS.md` (END only), `reports/gemini/V3-3b-audit.md`.
+
+### V3-3c — Agent drain awareness (ADR-0026 V3-3c)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3c`, based on `origin/main` at `c7b5e42`. Status: in progress.
+- Goal: ADR-0026 Sections 7.3, 7.4, 7.5, 11, 12 (row V3-3c): the worker reads the heartbeat's optional `draining` field; while drained the slot loop waits instead of polling, logs "worker drained by the coordinator; running attempts continue" once and "worker drained and idle; safe to stop" once nothing runs; undrain resumes polling. Running attempts and SIGINT/SIGTERM unchanged. The `docs/configuration.md` upgrade runbook stays with V3-3e (ADR Section 12).
+- Owned files: `internal/worker/**` (not the `Run` lock block), tests, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3c.md`.
 
 ## Done
 
