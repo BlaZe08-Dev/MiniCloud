@@ -102,6 +102,7 @@ Subcommands:
 - `mc get <job_id>`: Displays job status, current attempt ID, timestamps, and execution output.
 - `mc attempts <job_id>`: Lists all attempts recorded for a job, including assigned worker, attempt state, and exit code.
 - `mc workers`: Displays active registered workers, health status, capacity slots, and last heartbeat timestamps.
+- `mc admin worker drain <worker_id> [--wait [--timeout 10m]]` and `mc admin worker undrain <worker_id>` (`MINICLOUD_AUTH_MODE=on` only, admin token; V3-3b, [ADR-0026](adr/0026-node-agent-evolution.md) Section 7.2): a drained worker gets no new attempt while its running attempts finish; the drain survives worker restarts and re-registration until `undrain`. `--wait` then reads `GET /v1/workers` every second until the worker is `DRAINING` with `available_slots == total_slots` and prints `worker drained and idle: <id>`. Exit codes: `0` done, `2` `--timeout` passed first (the drain stays in place; the worker still runs attempts), `1` any other error (unknown worker, the worker was undrained while waiting, bad arguments). The full upgrade runbook is slice V3-3e.
 
 ## HTTP routes (summary)
 
@@ -124,6 +125,7 @@ The HTTP API is implemented in `internal/api` and fully specified in [protocol.m
 - `POST /v1/jobs/{id}/attempts/{attempt_id}/result` - Report completion or failure of an assigned attempt.
 - `POST /v1/jobs/{id}/attempts/{attempt_id}/renew` - Renew an active attempt lease and receive cancellation notifications.
 - `GET /v1/workers` - Operator endpoint listing registered workers.
+- `POST /v1/admin/workers/{id}/drain`, `POST /v1/admin/workers/{id}/undrain` - Drain or undrain a worker (`MINICLOUD_AUTH_MODE=on` only, `admin` scope, audited; [protocol.md](protocol.md) Section 9.2). A drained worker's poll answers 204 and its heartbeat response carries `"draining": true`.
 
 ### Node Routes (V2-1, local-only)
 - `POST /v1/nodes/register` - Register or update a node and its hardware/capability manifest.
