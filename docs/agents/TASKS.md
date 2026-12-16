@@ -61,6 +61,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-3-ADR | Node Agent evolution design, ADR-0026 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-3-ADR | in progress |
 | V3-3-ADR-audit | Audit ADR-0026 Node Agent evolution design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-3-ADR-audit | in progress |
 | V3-3a | Version stamping (G1), worker-ID flock lock (G4), G9 log fix, startup-stop test | Gemini | Claude Code | agent/gemini/V3-3a | in progress |
+| V3-3a-audit | Audit V3-3a (version stamping, worker-ID lock, G9, startup-stop test); findings only | Claude Code (claude) | orchestrator review | agent/claude/V3-3a-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -245,6 +246,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini. Auditor: Claude Code. Branch: `agent/gemini/V3-3a`, based on `origin/main` at `a5d2533`. Status: in progress.
 - Goal: implement ADR-0026 Sections 2.3, 5.3, 6.3, 11 (rows 2 and 3), 12 (row V3-3a): stamp `internal/version.Version` in `make build`, acquire exclusive non-blocking `flock` on `<state dir>/worker-<worker_id>.lock` before the container startup reaper when a state directory is in use, skip container self-check quietly on cancelled startup (G9), and add startup-stop, lock, and G9 tests with mutation proofs.
 - Owned files: `Makefile`, `internal/version`, `internal/platform`, `internal/worker`, `cmd/worker` (only if needed), their tests, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3a.md`. No migration.
+
+### V3-3a-audit — Audit V3-3a (findings only)
+- Auditor: Claude Code. Branch: `agent/claude/V3-3a-audit`, from `origin/agent/gemini/V3-3a` at `fe0ae97`, `origin/main` merged (already up to date). Status: in progress.
+- Goal: re-check lock placement, `usesStateDir` vs `nodeStateDir`, `acquireWorkerLock`, the G9 early return, Makefile stamping, the new tests (100x `-race`, mutants), and the gates. No code fixes.
+- Owned files: `docs/agents/reviews/V3-3a-audit.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3a-audit.md`.
 
 ## Done
 
