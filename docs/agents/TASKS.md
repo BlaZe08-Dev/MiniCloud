@@ -62,6 +62,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-3-ADR-audit | Audit ADR-0026 Node Agent evolution design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-3-ADR-audit | in progress |
 | V3-3a | Version stamping (G1), worker-ID flock lock (G4), G9 log fix, startup-stop test | Gemini | Claude Code | agent/gemini/V3-3a | in progress |
 | V3-3a-audit | Audit V3-3a (version stamping, worker-ID lock, G9, startup-stop test); findings only | Claude Code (claude) | orchestrator review | agent/claude/V3-3a-audit | in progress |
+| V3-3b | Coordinator drain (storage both repositories, poll 204, heartbeat draining, admin drain/undrain routes, audit, mc admin worker drain/undrain), OD-48 B old-worker diagnostic (ADR-0026 V3-3b) | Claude Code (claude) | Gemini | agent/claude/V3-3b | in progress |
+| V3-3b-audit | Audit V3-3b coordinator drain and old-worker diagnostic | Gemini (gemini) | — | agent/gemini/V3-3b-audit | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -251,6 +253,16 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Auditor: Claude Code. Branch: `agent/claude/V3-3a-audit`, from `origin/agent/gemini/V3-3a` at `fe0ae97`, `origin/main` merged (already up to date). Status: in progress.
 - Goal: re-check lock placement, `usesStateDir` vs `nodeStateDir`, `acquireWorkerLock`, the G9 early return, Makefile stamping, the new tests (100x `-race`, mutants), and the gates. No code fixes.
 - Owned files: `docs/agents/reviews/V3-3a-audit.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3a-audit.md`.
+
+### V3-3b — Coordinator drain and old-worker diagnostic (ADR-0026 V3-3b)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3b`, based on `origin/main` at `a5d2533`. Status: in progress.
+- Goal: ADR-0026 Sections 5.2, 7.2, 9, 11, 12 (row V3-3b), owner answers OD-48 B, OD-49 A, OD-50 B: drain and undrain in both repositories (heartbeat and `UpsertWorker` keep `DRAINING`), drained poll 204, heartbeat `draining: true` only while drained, admin routes `POST /v1/admin/workers/{id}/drain|undrain` (auth on only, audited, idempotent), `mc admin worker drain|undrain [--wait [--timeout]]`, the sampled old-worker diagnostic line; no migration. Runs in parallel with V3-3a (Gemini).
+- Owned files: `internal/storage/**`, `internal/api/**`, `internal/domain` (only if needed), `cmd/mc/**`, `docs/protocol.md`, `docs/configuration.md`, tests, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3b.md`. Also touched: `internal/coordinator/service.go` (poll 204 mapping, `HeartbeatDraining`) and `internal/coordinator/drain_test.go`, see the report.
+
+### V3-3b-audit — Audit V3-3b coordinator drain and old-worker diagnostic
+- Builder: Gemini (`gemini`). Branch: `agent/gemini/V3-3b-audit`, from `origin/agent/claude/V3-3b` (`75a5d0f`), merged with `origin/main`. Status: in progress.
+- Goal: audit Claude's V3-3b against ADR-0026 Sections 5.2, 7.2, 9, 11, 12 (OD-48 B, OD-49 A, OD-50 B); re-run `TestDrainRacingClaims` 50×, reproduce ≥ 3 mutants (including M19), run `make gate` and `make test-db`.
+- Owned files: `docs/agents/reviews/V3-3b-audit.md`, `docs/agents/TASKS.md` (END only), `reports/gemini/V3-3b-audit.md`.
 
 ## Done
 

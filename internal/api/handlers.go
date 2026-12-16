@@ -587,12 +587,16 @@ func (h *Handler) HandleWorkerHeartbeat(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := h.coord.Heartbeat(r.Context(), workerID, req.AvailableSlots); err != nil {
+	draining, err := h.coord.HeartbeatDraining(r.Context(), workerID, req.AvailableSlots)
+	if err != nil {
 		status, code, msg := mapDomainErrorToHTTP(err)
 		writeError(w, status, code, msg)
 		return
 	}
-
+	if draining { // ADR-0026 Section 5.2: the field is absent otherwise, so the V1 body is unchanged
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ACK", "draining": true})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ACK"})
 }
 

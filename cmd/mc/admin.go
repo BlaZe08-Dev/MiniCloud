@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -26,6 +27,8 @@ const adminUsage = `Usage:
   mc admin node list
   mc admin node approve <node_id> [--fingerprint sha256:... [--yes]]
   mc admin node revoke <node_id>
+  mc admin worker drain <worker_id> [--wait [--timeout 10m]]
+  mc admin worker undrain <worker_id>
   mc admin audit [--since 24h] [--limit 100]`
 
 // maxTokenExpiry is storage.MaxTokenExpiry (OD-42 A); the coordinator enforces it too.
@@ -78,6 +81,10 @@ func handleAdmin(args []string) {
 		}
 	case "node approve":
 		err = adminNodeApprove(args[2:])
+	case "worker drain":
+		err = adminWorkerDrain(args[2:])
+	case "worker undrain":
+		err = adminPost(args[2:], "/v1/admin/workers/%s/undrain", "worker undrained")
 	case "node revoke":
 		err = adminPost(args[2:], "/v1/admin/nodes/%s/revoke", "node revoked")
 	default:
@@ -87,6 +94,10 @@ func handleAdmin(args []string) {
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
+		if errors.Is(err, errDrainWaitTimeout) {
+			exitFunc(exitDrainWaitTimeout)
+			return
+		}
 		exitFunc(1)
 	}
 }
@@ -239,4 +250,66 @@ func adminAudit(args []string) error {
 			details, _ := json.Marshal(m["details"])
 			return []any{m["at"], m["event"], fmt.Sprint(m["actor_kind"], ":", m["actor_id"]), m["target"], string(details)}
 		})
+}
+
+// exitDrainWaitTimeout is the exit code of `worker drain --wait` when --timeout passes first: the drain
+// itself is in place, the worker still runs attempts (any other failure exits 1).
+const exitDrainWaitTimeout = 2
+
+var errDrainWaitTimeout = errors.New("timed out waiting for the worker to become idle; the drain stays in place")
+
+// drainPollInterval is how often `worker drain --wait` reads GET /v1/workers.
+var drainPollInterval = time.Second
+
+// adminWorkerDrain drains a worker (ADR-0026 Section 7.2). With --wait it then reads GET /v1/workers
+// until the worker is DRAINING with available_slots == total_slots (no running attempt) or --timeout.
+func adminWorkerDrain(args []string) error {
+	fs := flag.NewFlagSet("admin worker drain", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	wait := fs.Bool("wait", false, "wait until the worker runs no attempt")
+	timeout := fs.Duration("timeout", 10*time.Minute, "with --wait: give up after this long (exit 2)")
+	if len(args) < 1 || strings.HasPrefix(args[0], "-") {
+		return fmt.Errorf("exactly one id is required\n%s", adminUsage)
+	}
+	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || *timeout <= 0 {
+		return fmt.Errorf("bad arguments\n%s", adminUsage)
+	}
+	id := args[0]
+	if err := adminPost([]string{id}, "/v1/admin/workers/%s/drain", "worker drained"); err != nil || !*wait {
+		return err
+	}
+	deadline := time.Now().Add(*timeout)
+	for {
+		out, err := adminDo("GET", "/v1/workers", nil)
+		if err != nil {
+			return err
+		}
+		var res struct {
+			Workers []struct {
+				ID             string `json:"id"`
+				Status         string `json:"status"`
+				TotalSlots     int    `json:"total_slots"`
+				AvailableSlots int    `json:"available_slots"`
+			} `json:"workers"`
+		}
+		if err := json.Unmarshal(out, &res); err != nil {
+			return fmt.Errorf("unexpected reply from the coordinator")
+		}
+		for _, w := range res.Workers {
+			if w.ID != id {
+				continue
+			}
+			if w.Status != "DRAINING" {
+				return fmt.Errorf("worker %s is %s, no longer draining (undrained by someone else?)", id, sanitize(w.Status))
+			}
+			if w.AvailableSlots == w.TotalSlots {
+				fmt.Fprintf(stdout, "worker drained and idle: %s\n", id)
+				return nil
+			}
+		}
+		if !time.Now().Before(deadline) {
+			return errDrainWaitTimeout
+		}
+		time.Sleep(min(drainPollInterval, time.Until(deadline)))
+	}
 }

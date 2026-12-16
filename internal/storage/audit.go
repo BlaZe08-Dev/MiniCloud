@@ -27,6 +27,8 @@ const (
 	AuditNodeRenewed        = "node.renewed"
 	AuditNodeRevoked        = "node.revoked"
 	AuditContainerSubmitted = "container.submitted"
+	AuditWorkerDrained      = "worker.drained"   // ADR-0026 Section 7.2
+	AuditWorkerUndrained    = "worker.undrained" // ADR-0026 Section 7.2
 )
 
 const (
@@ -146,4 +148,16 @@ func ContainerAudit(ctx context.Context, job *domain.Job) *AuditEvent {
 	}
 	_ = json.Unmarshal(job.Payload, &p) // the executor validates the payload; "" when it names no image
 	return NewAuditEvent(ctx, AuditContainerSubmitted, job.ID, map[string]any{"image": p.Image})
+}
+
+// WorkerDrainAudit is the worker.drained or worker.undrained event: the worker, and its node when known.
+func WorkerDrainAudit(ctx context.Context, workerID string, nodeID *string, drain bool) *AuditEvent {
+	event, details := AuditWorkerUndrained, map[string]any{}
+	if drain {
+		event = AuditWorkerDrained
+	}
+	if nodeID != nil {
+		details["node_id"] = *nodeID
+	}
+	return NewAuditEvent(ctx, event, workerID, details)
 }

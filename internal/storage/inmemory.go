@@ -368,6 +368,9 @@ func (r *InMemoryRepository) UpsertWorker(ctx context.Context, worker *domain.Wo
 	if existing, exists := r.workers[worker.ID]; exists {
 		copied.RegisteredAt = existing.RegisteredAt
 		copied.LastPollAt = existing.LastPollAt
+		if existing.Status == domain.WorkerStatusDraining {
+			copied.Status = domain.WorkerStatusDraining // only undrain clears a drain (ADR-0026 OD-50 B)
+		}
 	} else if copied.RegisteredAt.IsZero() {
 		copied.RegisteredAt = time.Now().UTC()
 	}
@@ -396,9 +399,25 @@ func (r *InMemoryRepository) GetWorker(ctx context.Context, id string) (*domain.
 }
 
 // RecordHeartbeat atomically updates a worker's last heartbeat time using the repository clock
-// and restores HEALTHY status.
+// and restores HEALTHY status, except that DRAINING stays DRAINING (ADR-0026 Section 7.2).
 // AvailableSlots is dynamically derived from RUNNING/PENDING attempts, matching docs/schema.md.
-func (r *InMemoryRepository) RecordHeartbeat(ctx context.Context, workerID string, _ int) error {
+func (r *InMemoryRepository) RecordHeartbeat(ctx context.Context, workerID string, _ int) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	w, exists := r.workers[workerID]
+	if !exists {
+		return false, domain.ErrWorkerNotFound
+	}
+	w.LastHeartbeatAt = r.clock.Now()
+	if w.Status != domain.WorkerStatusDraining {
+		w.Status = domain.WorkerStatusHealthy
+	}
+	return w.Status == domain.WorkerStatusDraining, nil
+}
+
+// SetWorkerDraining is the in-memory twin of the PostgreSQL drain (ADR-0026 Section 7.2).
+func (r *InMemoryRepository) SetWorkerDraining(ctx context.Context, workerID string, drain bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -406,8 +425,15 @@ func (r *InMemoryRepository) RecordHeartbeat(ctx context.Context, workerID strin
 	if !exists {
 		return domain.ErrWorkerNotFound
 	}
-	w.LastHeartbeatAt = r.clock.Now()
-	w.Status = domain.WorkerStatusHealthy
+	switch {
+	case drain && w.Status != domain.WorkerStatusDraining:
+		w.Status = domain.WorkerStatusDraining
+	case !drain && w.Status == domain.WorkerStatusDraining:
+		w.Status = domain.WorkerStatusHealthy
+	default:
+		return nil // already in the target state: no change, no audit row
+	}
+	r.auditLocked(WorkerDrainAudit(ctx, workerID, w.NodeID, drain))
 	return nil
 }
 

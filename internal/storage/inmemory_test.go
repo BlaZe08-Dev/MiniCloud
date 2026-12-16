@@ -488,7 +488,7 @@ func TestInMemoryRepository_DynamicAvailableSlots(t *testing.T) {
 	}
 
 	// Check 2: RecordHeartbeat with dummy slots does not override computed capacity
-	if err := repo.RecordHeartbeat(ctx, "w_dynamic", 50); err != nil {
+	if _, err := repo.RecordHeartbeat(ctx, "w_dynamic", 50); err != nil {
 		t.Fatalf("RecordHeartbeat failed: %v", err)
 	}
 	w, _ = repo.GetWorker(ctx, "w_dynamic")

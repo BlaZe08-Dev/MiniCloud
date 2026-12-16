@@ -449,7 +449,7 @@ func TestPostgresRepository_Concurrency_MixedOperationsStress(t *testing.T) {
 					if iter%2 == 0 {
 						_, _ = repo.ReapStaleWorkers(ctx, 1*time.Millisecond)
 					} else {
-						_ = repo.RecordHeartbeat(ctx, targetWorkerID, 2)
+						_, _ = repo.RecordHeartbeat(ctx, targetWorkerID, 2)
 					}
 				case 6, 7: // RenewLease / force a lease to have passed (stands in for waiting 30s)
 					var candidate activeAttemptInfo

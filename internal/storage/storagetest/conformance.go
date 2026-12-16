@@ -413,7 +413,7 @@ func RunRepositoryConformanceTests(t *testing.T, repoFactory func(t *testing.T) 
 		}
 
 		// Record heartbeat restores HEALTHY status
-		if err := repo.RecordHeartbeat(ctx, "w_reap", 1); err != nil {
+		if _, err := repo.RecordHeartbeat(ctx, "w_reap", 1); err != nil {
 			t.Fatalf("RecordHeartbeat failed: %v", err)
 		}
 		wAfter, err := repo.GetWorker(ctx, "w_reap")
