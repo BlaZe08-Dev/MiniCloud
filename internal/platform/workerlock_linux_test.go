@@ -28,8 +28,7 @@ func TestWorkerLock_ChildHelper(t *testing.T) {
 	}
 	defer lock.Close()
 	fmt.Println("LOCKED")
-	// Wait until parent closes stdin, then exit without calling Close explicitly if killed,
-	// or exit normally to verify kernel release on process exit.
+	// Stay blocked holding the lock until killed by the parent (SIGKILL).
 	_, _ = io.ReadAll(os.Stdin)
 }
 
@@ -106,6 +105,9 @@ func TestAcquireWorkerLock_Linux_ChildProcessExit(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_ = stdin.Close()
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
 		_ = cmd.Wait()
 	})
 
@@ -118,14 +120,34 @@ func TestAcquireWorkerLock_Linux_ChildProcessExit(t *testing.T) {
 		t.Fatal("AcquireWorkerLock(w-child) succeeded while child holds lock")
 	}
 
-	_ = stdin.Close()
-	if err := cmd.Wait(); err != nil {
-		t.Fatalf("child exited with error: %v", err)
+	// Kill the child with SIGKILL so defer lock.Close() never runs; the kernel must release the flock.
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatalf("cmd.Process.Kill: %v", err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("killed child exited with nil error, want non-nil signal error")
 	}
 
 	lock, err := platform.AcquireWorkerLock(dir, "w-child")
 	if err != nil {
-		t.Fatalf("AcquireWorkerLock(w-child) after child exit: %v", err)
+		t.Fatalf("AcquireWorkerLock(w-child) after SIGKILL: %v", err)
 	}
 	_ = lock.Close()
+}
+
+func TestAcquireWorkerLock_Linux_RefusesGroupOrWorldPermissions(t *testing.T) {
+	for _, mode := range []os.FileMode{0o755, 0o750, 0o705, 0o770, 0o777} {
+		dir := filepath.Join(t.TempDir(), fmt.Sprintf("state-%04o", mode))
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatalf("Mkdir: %v", err)
+		}
+		if err := os.Chmod(dir, mode); err != nil {
+			t.Fatalf("Chmod(%04o): %v", mode, err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+		if _, err := platform.AcquireWorkerLock(dir, "w-perm"); err == nil {
+			t.Fatalf("AcquireWorkerLock succeeded on %04o state dir, want error", mode)
+		}
+	}
 }
