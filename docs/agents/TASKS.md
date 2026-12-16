@@ -73,6 +73,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-3e | V3-3 docs: AM-1 to AM-7, drain/upgrade runbook, ADR-0026 build record, state/roadmap/changelog (docs only) | Gemini | orchestrator review | agent/gemini/V3-3e | in progress |
 | V3-3d-fix1 | `make test-mixed-fleet`: full cleanup on SIGTERM, SIGINT and SIGHUP to the script's PID (F-V3-3d-audit-1) | Claude Code (claude) | Gemini | agent/claude/V3-3d-fix1 | in progress |
 | V3-4-ADR | Multi-machine networking and network fault tests design, ADR-0027 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-4-ADR | in progress |
+| V3-4-ADR-audit | Audit ADR-0027 multi-machine networking and network fault tests design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-4-ADR-audit | done |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -318,6 +319,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4-ADR`, based on `origin/main` at `690879b`. Status: in progress.
 - Goal: design V3-4 (exit: partitions and reconnects tested): baseline and gaps, topology, security, clocks, network faults, fault injection, machine 2 operations, testing plan, slicing; owner questions OD-52 to OD-56. Steps that need the second laptop are marked "needs machine 2". No code, no migration, no other document edited.
 - Owned files: `docs/adr/0027-multi-machine.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-4-ADR.md`.
+
+### V3-4-ADR-audit — Audit ADR-0027 multi-machine networking and network fault tests design (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-4-ADR-audit`, from `origin/agent/claude/V3-4-ADR` (`15d5fd5`), merged `origin/main` (`690879b`). Status: done.
+- Goal: docs-only audit of ADR-0027 (`docs/adr/0027-multi-machine.md`): verify baseline and G-list (G1/G2 cert renewal, G8/G9 static vs cgo build, G5 2 s TLS handshake, OD-40 A `off` refusal), security/SANs, faults T0–T9 and one-machine `FaultProxy` (G4), OD-52 to OD-56 and "machine 2 never ready" question, slicing, and `make gate` / `make test-docs`. Findings only, no ADR edits.
+- Owned files: `docs/agents/reviews/V3-4-ADR-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4-ADR-audit.md`.
 
 ## Done
 
