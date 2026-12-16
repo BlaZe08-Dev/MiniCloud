@@ -190,11 +190,21 @@ type WorkerConfig struct {
 	// DockerPath: MINICLOUD_WORKER_DOCKER_PATH, an absolute clean path (default /usr/bin/docker).
 	// DockerHost: MINICLOUD_WORKER_DOCKER_HOST, required, unix:///<absolute socket path>.
 	// ContainerImages: MINICLOUD_WORKER_CONTAINER_IMAGES, required comma-separated digest allowlist.
-	ContainerEnabled bool
-	DockerPath       string
-	DockerHost       string
-	ContainerImages  []string
+	// ContainerRecheckInterval: MINICLOUD_WORKER_CONTAINER_RECHECK_INTERVAL, the capability refresh
+	// period (ADR-0026 Section 8a.3), default 5 min, 30 s to 1 h.
+	ContainerEnabled         bool
+	DockerPath               string
+	DockerHost               string
+	ContainerImages          []string
+	ContainerRecheckInterval time.Duration
 }
+
+// DefaultContainerRecheckInterval and its bounds (ADR-0026 Section 8a.3) [placeholders, not measured].
+const (
+	DefaultContainerRecheckInterval = 5 * time.Minute
+	MinContainerRecheckInterval     = 30 * time.Second
+	MaxContainerRecheckInterval     = time.Hour
+)
 
 // DefaultDockerPath is the default MINICLOUD_WORKER_DOCKER_PATH (the docker-ce apt package).
 const DefaultDockerPath = "/usr/bin/docker"
@@ -232,7 +242,17 @@ func loadWorkerContainer(cfg *WorkerConfig) error {
 		return fmt.Errorf("MINICLOUD_WORKER_DOCKER_HOST must be unix://<absolute socket path> of the rootless daemon (got %q)", cfg.DockerHost)
 	}
 	cfg.ContainerImages, err = imageList("MINICLOUD_WORKER_CONTAINER_IMAGES")
-	return err
+	if err != nil {
+		return err
+	}
+	const key = "MINICLOUD_WORKER_CONTAINER_RECHECK_INTERVAL"
+	if cfg.ContainerRecheckInterval, err = getDurationEnv(key, DefaultContainerRecheckInterval); err != nil {
+		return err
+	}
+	if cfg.ContainerRecheckInterval < MinContainerRecheckInterval || cfg.ContainerRecheckInterval > MaxContainerRecheckInterval {
+		return fmt.Errorf("%s must be between 30s and 1h (got %v)", key, cfg.ContainerRecheckInterval)
+	}
+	return nil
 }
 
 // LoadCoordinatorConfig loads and validates configuration from environment variables.
