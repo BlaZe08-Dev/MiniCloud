@@ -376,6 +376,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: audit `scripts/test-two-machine.sh` before the owner runs it on real laptops: safety, owner instructions, `--dry-run` / `--self-test` / `bash -n`, 5 meaningfulness checks, timing consistency, signal cleanup, and `make gate`.
 - Owned files: `docs/agents/reviews/V3-4d-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4d-audit.md`.
 
+### V3-4b-fix1 — Fix round 1 for V3-4b one-machine mTLS network fault tests
+- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4b`, merged `origin/agent/claude/V3-4b-audit` (`d67bb45`) and `origin/main` (`41bfb9f`). Status: done; F-1 to F-9 fixed, 20x `-race` pass, 6 mutant proofs pass, `make test-security` and `make gate` pass.
+- Owned files: `tests/faultinject/tls_realproc_test.go`, `tests/faultinject/realproc_test.go`, `docs/fault-injection-plan.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4b-fix1.md`.
+
 ## Done
 
 | ID | Title | Merged in |
