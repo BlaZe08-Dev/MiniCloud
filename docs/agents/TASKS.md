@@ -76,6 +76,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-4-ADR-audit | Audit ADR-0027 multi-machine networking and network fault tests design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-4-ADR-audit | done |
 | V3-4c | Static worker build target (`build-worker-static`) and remote-worker runbook (`docs/runbooks/remote-worker.md`, AM-4) | Gemini (gemini) | Claude | agent/gemini/V3-4c | done |
 | V3-4c-audit | Audit V3-4c static worker build and remote-worker runbook (findings only) | Claude Code (claude) | orchestrator | agent/claude/V3-4c-audit | done |
+| V3-4c-fix1 | Fix the remote-worker runbook and static worker output name (F-1 to F-9 of V3-4c-audit) | Claude Code (claude) | orchestrator | agent/claude/V3-4c-fix1 | done |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -338,6 +339,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 ### V3-4c-audit — Audit of the static worker build and remote-worker runbook
 - Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-4c-audit`, based on `origin/agent/gemini/V3-4c` at `6880373`. Status: done; CHANGES REQUIRED (2 major, both in runbook Step 6; 7 minor).
 - Owned files: `docs/agents/reviews/V3-4c-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4c-audit.md`.
+
+### V3-4c-fix1 — Remote-worker runbook fixes
+- Builder: Claude Code (`claude`). Reviewer: orchestrator. Branch: `agent/claude/V3-4c-fix1`, based on `origin/agent/claude/V3-4c-audit` at `b19da47`. Status: done; F-1 to F-9 fixed, static worker is now `bin/worker-static`.
+- Owned files: `docs/runbooks/remote-worker.md`, `Makefile` (F-9 only), `docs/agents/TASKS.md` (END), `reports/claude/V3-4c-fix1.md`.
 
 ## Done
 
