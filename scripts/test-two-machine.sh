@@ -320,7 +320,7 @@ step_T1() {
   tell "On the Mint laptop run: bash ~/minicloud-test/m2.sh enroll" \
     "then:                    bash ~/minicloud-test/m2.sh start      (leave this one running)"
   answer "Press Enter here when the worker says 'node pending approval'."
-  wait_for 60 "a node named $W2 waits for approval" has_pending_node
+  wait_for 300 "a node named $W2 waits for approval" has_pending_node
   JOB='<job>'
   if [ -z "$DRY" ]; then
     read -r node fp <<< "$(pending_node)"
