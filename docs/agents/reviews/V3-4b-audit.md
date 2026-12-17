@@ -11,7 +11,7 @@ Machine: AMD Ryzen 7 7445HS, 14 GiB RAM, go1.27.4, `-race`. Database: `minicloud
 | Claim | Result | Match |
 |---|---|---|
 | 20 runs, no flake | `top PASS 140 SKIP 0 FAIL 0`, incl. subtests `PASS 340 FAIL 0`, `1775.448s`, exit 0 | yes |
-| `make test-security` | exit 0; `PASS 91 SKIP 0 FAIL 0`, incl. subtests 257; all seven `TestFault_TLS_*` passed | yes |
+| `make test-security` | exit 0; `PASS 91 SKIP 0 FAIL 0`, incl. subtests 257; all seven new tests passed | yes |
 | `make test-db` | exit 0; `PASS 414 SKIP 0 FAIL 0`, incl. subtests 1200 | yes |
 | `make gate` | `GATE PASSED`; `PASS 1056 SKIP 261 FAIL 0`, incl. subtests 3338 / 824 / 0; the seven tests compile and skip | yes |
 | `InsecureSkipVerify` mutant fails `TestFault_TLS_ServerNameChange` | fails at line 607 | yes |
