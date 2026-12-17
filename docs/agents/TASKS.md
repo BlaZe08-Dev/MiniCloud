@@ -360,6 +360,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Reviewer: orchestrator. Branch: `agent/claude/V3-4c-fix1`, based on `origin/agent/claude/V3-4c-audit` at `b19da47`. Status: done; F-1 to F-9 fixed, static worker is now `bin/worker-static`.
 - Owned files: `docs/runbooks/remote-worker.md`, `Makefile` (F-9 only), `docs/agents/TASKS.md` (END), `reports/claude/V3-4c-fix1.md`.
 
+### V3-4b-audit — Audit of the one-machine mTLS network fault tests
+- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-4b-audit`, from `origin/agent/gemini/V3-4b` (`d32c2a7`), merged `origin/main` (`ca494c6`). Status: done; CHANGES REQUIRED (2 major, 7 minor; tests only, no production bug).
+- Owned files: `docs/agents/reviews/V3-4b-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4b-audit.md`.
+
 ## Done
 
 | ID | Title | Merged in |
