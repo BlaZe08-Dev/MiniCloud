@@ -75,6 +75,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-4-ADR | Multi-machine networking and network fault tests design, ADR-0027 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-4-ADR | in progress |
 | V3-4-ADR-audit | Audit ADR-0027 multi-machine networking and network fault tests design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-4-ADR-audit | done |
 | V3-4c | Static worker build target (`build-worker-static`) and remote-worker runbook (`docs/runbooks/remote-worker.md`, AM-4) | Gemini (gemini) | Claude | agent/gemini/V3-4c | done |
+| V3-4c-audit | Audit V3-4c static worker build and remote-worker runbook (findings only) | Claude Code (claude) | orchestrator | agent/claude/V3-4c-audit | done |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -333,6 +334,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini (`gemini`). Auditor: Claude. Branch: `agent/gemini/V3-4c`, based on `origin/main` at `415e83c`. Status: done.
 - Goal: add `build-worker-static` (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`) to `Makefile`, write `docs/runbooks/remote-worker.md` (ADR-0027 Sections 3, 4.3, 5.3 item 2, 8; OD-52 A+B, OD-53 A, OD-56 C), and apply AM-4 in `docs/configuration.md`.
 - Owned files: `Makefile` (`build-worker-static`), `docs/runbooks/remote-worker.md`, `docs/configuration.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4c.md`.
+
+### V3-4c-audit — Audit of the static worker build and remote-worker runbook
+- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-4c-audit`, based on `origin/agent/gemini/V3-4c` at `6880373`. Status: done; CHANGES REQUIRED (2 major, both in runbook Step 6; 7 minor).
+- Owned files: `docs/agents/reviews/V3-4c-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4c-audit.md`.
 
 ## Done
 
