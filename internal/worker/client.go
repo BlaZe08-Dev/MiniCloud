@@ -175,7 +175,8 @@ type Agent struct {
 	// Final memory check (resource_check.go, ADR-0023 Section 7.5). checkProbe is a second probe used
 	// only for resource checks (nil with node reporting off); checkMu guards it and checked, the
 	// attempts of this worker that passed the check and have not ended. probeBusy is true while a
-	// probe call is in flight (a call abandoned at its timeout included). now is a test seam.
+	// probe call is in flight (a call abandoned at its timeout included). now is a test seam, also read
+	// by certRenewLoop (enroll.go).
 	checkMu    sync.Mutex
 	checkProbe platform.Probe
 	checked    map[string]checkRecord
