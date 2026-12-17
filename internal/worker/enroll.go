@@ -164,6 +164,7 @@ func (a *Agent) waitApproved(ctx context.Context) error {
 			}
 		default:
 			slog.Warn("enrollment status check failed; retrying", "status", status, "err", err)
+			a.logIfCertExpired()
 		}
 		a.pollSleep(ctx, ComputeBackoffWithJitter(failures, pendingStatusBase, PendingStatusMaxBackoff))
 		if ctx.Err() != nil {
@@ -177,33 +178,46 @@ func renewAt(leaf *x509.Certificate) time.Time {
 	return leaf.NotBefore.Add(leaf.NotAfter.Sub(leaf.NotBefore) * 2 / 3)
 }
 
-// renewRetryMax caps the wait between failed renewal attempts.
+// renewRetryMax caps every wait of certRenewLoop and is also its floor after a success (ADR-0027
+// Section 5.3). One hour: a timer does not advance while the machine sleeps, so a worker that slept past
+// the renewal point renews within an hour of being awake, small against the 30 days left at that point;
+// and a worker whose clock runs far ahead sends at most one successful renewal an hour.
 const renewRetryMax = time.Hour
 
 // certRenewLoop renews the node certificate when two thirds of its lifetime has passed (Section 4.5): a
 // new key, POST /v1/enroll/renew with the current approved certificate, then the new key (0600) and
-// certificate are written and used for new connections. A failure is retried with backoff (1 s to
-// 1 h); the old certificate stays valid until it expires or is revoked.
+// certificate are written and used for new connections. The due time is checked against the wall clock
+// after every wait, and no wait exceeds renewRetryMax. A failure is retried with backoff; the old
+// certificate stays valid until it expires or is revoked.
 func (a *Agent) certRenewLoop(ctx context.Context) {
 	failures := 0
 	for {
-		d := time.Until(renewAt(a.nodeCert.Load().Leaf))
-		if failures > 0 {
-			d = ComputeBackoffWithJitter(failures, time.Second, renewRetryMax)
-		}
-		t := a.clock.NewTimer(max(d, 0))
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return
-		case <-t.C():
-		}
-		if err := a.renewNodeCert(ctx); err != nil {
+		wait := renewRetryMax // also the floor after a successful renewal
+		if due := renewAt(a.nodeCert.Load().Leaf).Sub(a.now()); due > 0 {
+			failures = 0
+			wait = min(due, renewRetryMax)
+		} else if err := a.renewNodeCert(ctx); err != nil {
 			failures++
+			wait = ComputeBackoffWithJitter(failures, time.Second, renewRetryMax)
 			slog.Warn("node certificate renewal failed; retrying", "err", err)
-			continue
+			a.logIfCertExpired()
+		} else {
+			failures = 0
 		}
-		failures = 0
+		a.pollSleep(ctx, wait)
+		if ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+// logIfCertExpired tells the owner what to do when a call failed and the node certificate has expired:
+// the TLS handshake then refuses it, so no 401 ever stops the worker (ADR-0027 Section 2.4 G1). The
+// worker keeps retrying because only the coordinator's clock decides expiry; this one may be wrong.
+func (a *Agent) logIfCertExpired() {
+	if notAfter := a.nodeCert.Load().Leaf.NotAfter; a.now().After(notAfter) {
+		slog.Error("node certificate has expired by this machine's clock; if the clock is right, retrying cannot succeed: "+
+			"stop the worker and enroll the node again: worker enroll --force --token-file <file>", "not_after", notAfter)
 	}
 }
 

@@ -71,7 +71,8 @@ func SetCheckProbeForTest(a *Agent, p platform.Probe) {
 	a.checkProbe = p
 }
 
-// SetNowForTest replaces the clock that stamps an assignment's receipt time (call before work).
+// SetNowForTest replaces the wall clock that stamps an assignment's receipt time and decides when the
+// node certificate is due for renewal (call before work).
 func SetNowForTest(a *Agent, now func() time.Time) { a.now = now }
 
 // CheckedForTest is the number of attempts recorded as having passed the check and not ended.
@@ -117,6 +118,9 @@ func SetupTLSForTest(a *Agent) error { return a.setupTLS() }
 
 // RenewNodeCertForTest renews the node certificate once.
 func RenewNodeCertForTest(ctx context.Context, a *Agent) error { return a.renewNodeCert(ctx) }
+
+// CertRenewLoopForTest runs the renewal loop until ctx ends.
+func CertRenewLoopForTest(ctx context.Context, a *Agent) { a.certRenewLoop(ctx) }
 
 // NodeCertSerialForTest is the serial of the certificate the agent uses.
 func NodeCertSerialForTest(a *Agent) string { return pki.CertSerial(a.nodeCert.Load().Leaf) }

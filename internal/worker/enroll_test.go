@@ -30,6 +30,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/worker"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/worker/workertest"
 )
 
 // authCoordinator is the real api.Server with auth on and enrollment on, behind the production
@@ -408,6 +409,125 @@ func TestWorker_RunWaitsForRenewal(t *testing.T) {
 	}
 }
 
+// renewLoopRig runs only the renewal loop of an approved node whose certificate was issued age ago.
+// Timers (clk) and the wall clock (ahead, added to the start time) move separately, as across a suspend.
+type renewLoopRig struct {
+	srv   *httptest.Server
+	repo  *storage.InMemoryRepository
+	clk   *workertest.FakeClock
+	ahead atomic.Int64 // time.Duration
+}
+
+func startRenewLoop(t *testing.T, age, ahead time.Duration) *renewLoopRig {
+	t.Helper()
+	srv, repo, caFile, iss := authCoordinator(t)
+	cfg, _ := approvedNodeOnDisk(t, srv.URL, caFile, repo, iss, age)
+	start := time.Now()
+	r := &renewLoopRig{srv: srv, repo: repo, clk: workertest.NewFakeClock(start)}
+	r.ahead.Store(int64(ahead))
+	a := worker.NewAgent(cfg, executor.NewRegistry())
+	a.SetClock(r.clk)
+	worker.SetNowForTest(a, func() time.Time { return start.Add(time.Duration(r.ahead.Load())) })
+	if err := worker.SetupTLSForTest(a); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); worker.CertRenewLoopForTest(ctx, a) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return r
+}
+
+// wantCreds waits for the loop's n-th wait, then checks the number of credentials the coordinator issued.
+func (r *renewLoopRig) wantCreds(t *testing.T, wait, creds int) {
+	t.Helper()
+	waitUntil(t, "the loop's next wait", func() bool { return len(r.clk.Requested()) >= wait })
+	if cs, err := r.repo.ListNodeCredentials(context.Background()); err != nil || len(cs) != creds {
+		t.Fatalf("at wait %d: %d credentials (err %v), want %d", wait, len(cs), err, creds)
+	}
+}
+
+// TestWorker_CertRenew_ClockJump (ADR-0027 G1): the wall clock jumps past the renewal point while the
+// loop's timer does not advance, as across a suspend; the loop renews within one more hour of timer time.
+// Control: an hour with no jump renews nothing.
+func TestWorker_CertRenew_ClockJump(t *testing.T) {
+	r := startRenewLoop(t, 0, 0)
+	r.wantCreds(t, 1, 1)
+	r.ahead.Store(int64(time.Hour))
+	r.clk.Advance(time.Hour)
+	r.wantCreds(t, 2, 1)
+
+	r.ahead.Store(int64(61 * 24 * time.Hour))
+	r.clk.Advance(time.Hour)
+	r.wantCreds(t, 3, 2)
+}
+
+// TestWorker_CertRenew_NoHotLoop (ADR-0027 G2): on a worker 70 days ahead every fresh certificate already
+// looks due. It renews once, then not again for an hour. Control: after that hour it does renew.
+func TestWorker_CertRenew_NoHotLoop(t *testing.T) {
+	r := startRenewLoop(t, 0, 70*24*time.Hour)
+	r.wantCreds(t, 1, 2)
+	r.clk.Advance(time.Hour - time.Second)
+	if r.clk.Pending() != 1 {
+		t.Fatal("the wait after a successful renewal ended before one hour")
+	}
+	r.wantCreds(t, 1, 2)
+	r.clk.Advance(time.Second)
+	r.wantCreds(t, 2, 3)
+}
+
+const expiredLine = "node certificate has expired"
+
+// TestWorker_CertRenew_Expired (ADR-0027 G1): when the certificate has expired, each failed renewal logs
+// an error that tells the owner to enroll again, and the loop keeps retrying. Control: a renewal that
+// fails with an unexpired certificate logs no such line.
+func TestWorker_CertRenew_Expired(t *testing.T) {
+	for _, tc := range []struct {
+		age     time.Duration
+		expired bool
+	}{{61 * 24 * time.Hour, false}, {91 * 24 * time.Hour, true}} {
+		logs := logCapture(t)
+		r := startRenewLoop(t, tc.age, 0)
+		if !tc.expired {
+			waitUntil(t, "the first renewal", func() bool { return len(r.clk.Requested()) == 1 })
+			r.srv.Close()
+			r.ahead.Store(int64(61 * 24 * time.Hour)) // the renewed certificate is due, not expired
+			r.clk.Advance(time.Hour)
+		}
+		waitUntil(t, "a failed renewal", func() bool { return strings.Contains(logs(), "renewal failed") && r.clk.Pending() == 1 })
+		before := len(r.clk.Requested())
+		r.clk.Advance(time.Minute)
+		waitUntil(t, "a retry", func() bool { return len(r.clk.Requested()) > before })
+		out := logs()
+		if failed, n := strings.Count(out, "renewal failed"), strings.Count(out, expiredLine); failed != 2 || n != map[bool]int{true: 2}[tc.expired] {
+			t.Fatalf("expired=%v: %d failures, %d expired lines:\n%s", tc.expired, failed, n, out)
+		}
+		if tc.expired && !strings.Contains(out, "worker enroll --force --token-file") {
+			t.Fatalf("the expired line does not say how to enroll again:\n%s", out)
+		}
+	}
+}
+
+// TestWorker_StartWithExpiredCert (ADR-0027 G1): a worker started with an expired certificate never gets
+// past the approval check, so that loop logs the same line; the worker does not register and stops cleanly.
+func TestWorker_StartWithExpiredCert(t *testing.T) {
+	defer worker.SetPendingStatusBaseForTest(20 * time.Millisecond)()
+	srv, repo, caFile, iss := authCoordinator(t)
+	cfg, _ := approvedNodeOnDisk(t, srv.URL, caFile, repo, iss, 91*24*time.Hour)
+	logs := logCapture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- worker.NewAgent(cfg, executor.NewRegistry()).Run(ctx) }()
+	waitUntil(t, "two expired lines", func() bool { return strings.Count(logs(), expiredLine) >= 2 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run after cancel: %v", err)
+	}
+	if ws, _ := repo.ListWorkers(context.Background()); len(ws) != 0 {
+		t.Fatalf("%d workers registered with an expired certificate", len(ws))
+	}
+}
+
 // approvedNodeOnDisk enrolls and approves a node in repo whose certificate was issued age ago, and
 // writes its key and certificate into a fresh node state directory. It returns the worker config and
 // the issued certificate.
@@ -425,6 +545,9 @@ func approvedNodeOnDisk(t *testing.T, srvURL, caFile string, repo *storage.InMem
 		t.Fatal(err)
 	}
 	cred := &storage.NodeCredential{Serial: nc.Serial, NodeID: nodeID, Fingerprint: nc.Fingerprint, NotBefore: nc.NotBefore, NotAfter: nc.NotAfter}
+	if now := time.Now(); cred.NotAfter.Before(now) {
+		cred.NotAfter = now.Add(time.Hour) // the store approves only unexpired credentials; the certificate itself stays expired
+	}
 	_, hash, _ := storage.NewEnrollToken()
 	if err := repo.CreateEnrollToken(ctx, &storage.EnrollmentToken{ID: "et_" + nc.Serial[:8], Hash: hash, CreatedBy: "cl_admin"}, time.Hour); err != nil {
 		t.Fatal(err)
