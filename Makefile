@@ -14,11 +14,12 @@ build:
 	go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/migrate ./cmd/migrate
 	@echo "Build complete. Executables located in $(BIN_DIR)/"
 
-# Static linux/amd64 worker binary for a second machine (ADR-0027 Section 8.1 item 2, G8).
+# Static linux/amd64 worker binary for a second machine (ADR-0027 Section 8.1 item 2, G8). It has its own
+# name because `make build` writes the dynamic worker to bin/worker.
 build-worker-static:
 	@mkdir -p $(BIN_DIR)
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/worker ./cmd/worker
-	@echo "Static worker build complete: $(BIN_DIR)/worker"
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/worker-static ./cmd/worker
+	@echo "Static worker build complete: $(BIN_DIR)/worker-static"
 
 # -p 1: ./... runs the PostgreSQL, faultinject and abuse packages as parallel test processes. When
 # MINICLOUD_TEST_DATABASE_URL is set they share one test database, and the assignment pass lock is
