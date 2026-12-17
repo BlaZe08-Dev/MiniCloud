@@ -141,11 +141,13 @@ Security documentation and risk tracking are maintained in [security/findings.md
 ### Enabling `MINICLOUD_AUTH_MODE=on` (Runbook)
 1. Initialize the MiniCloud CA and server certificate (with `MINICLOUD_TLS_*` and `MINICLOUD_CA_KEY_FILE` set):
    - `coordinator ca init [--force]`
-   - `coordinator ca issue-server --host <ip-or-dns> [--force]`
+   - `coordinator ca issue-server --host <ip-or-dns> [--host <name> ...] [--force]` (pass every name or IP clients and workers will use, e.g. `--host <lan-ip> --host mc-coord --host 127.0.0.1`)
 2. Bootstrap the initial admin client and token (with `MINICLOUD_DATABASE_URL` set):
    - `coordinator admin bootstrap --name <admin-name>` (prints the `mct_` token once; if the only admin token is lost, disable that row in `api_clients` and re-run `admin bootstrap`).
-3. Start `coordinator` with `MINICLOUD_AUTH_MODE=on`, `MINICLOUD_STORAGE_DRIVER=postgres`, and the four TLS/CA file variables.
+3. Start `coordinator` with `MINICLOUD_AUTH_MODE=on`, `MINICLOUD_STORAGE_DRIVER=postgres`, and the four TLS/CA file variables. For multi-machine use, bind `MINICLOUD_HTTP_ADDR` to the specific LAN IP that workers use rather than `0.0.0.0` ([ADR-0027](adr/0027-multi-machine.md) Section 3.2).
 4. Create an enrollment token (`mc admin enroll-token create [--node <uuid>] [--expires 1h]`), run `worker enroll --token-file <path> [--display-name <name>] [--force]` on the worker machine, verify the logged SHA-256 fingerprint, and approve with `mc admin node approve <node_id>`.
+
+For a step-by-step remote worker setup (router reservation, firewall, static binary, `/etc/hosts`, enrollment, and troubleshooting), see [runbooks/remote-worker.md](runbooks/remote-worker.md).
 
 ### Worker Drain and Upgrade Runbook
 With `MINICLOUD_AUTH_MODE=on` ([ADR-0026](adr/0026-node-agent-evolution.md) Section 7.5, owner OD-50 B, OD-51 A):
