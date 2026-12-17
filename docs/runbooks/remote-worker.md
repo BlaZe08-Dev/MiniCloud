@@ -505,6 +505,27 @@ Follow [ADR-0026](../adr/0026-node-agent-evolution.md) Section 7.5 (also summari
 
 ---
 
+## Run the Two-Machine Test
+
+`scripts/test-two-machine.sh` runs steps T0 to T9 of [ADR-0027](../adr/0027-multi-machine.md) Section 9.2. You need both laptops next to each other and about 45 minutes. Start it on machine 1. It prints every action for you ("turn Wi-Fi off on the Mint laptop"), checks the result in the database, and prints PASS or FAIL. It never logs in to machine 2 and never changes a network setting. `[Not run: needs machine 2]`
+
+**Before you start:**
+- Steps 1 and 6 (addresses, firewall) and the `mc-coord` line of Step 12 are done. The other steps are not needed: the test brings its own certificates, tokens and worker.
+- Your own coordinator is stopped (`Ctrl-C` in T1), because the test uses port 8443 too. Your own worker on machine 2 is stopped as well.
+- The worktree you run it from has its own test database in `.env` (`~/MiniCloud-claude` has one; `~/MiniCloud` is refused) and no uncommitted changes.
+
+```bash
+cd ~/MiniCloud-claude
+./scripts/test-two-machine.sh --dry-run    # shows every step; changes nothing
+./scripts/test-two-machine.sh
+```
+
+- **When it says NOW, act at once.** The worker on machine 2 keeps a finished result for only 60 seconds while it is cut off. If a step fails because you were too slow, type `again`.
+- T2 to T9 can be skipped with `skip`. A run with a skipped step ends with `RESULT: INCOMPLETE`, not `PASS`. T7 changes the router reservation and puts it back.
+- The log stays in `~/minicloud-runs/two-machine-<time>/`. At the end, stop the worker on machine 2 and run `rm -rf ~/minicloud-test` there.
+
+---
+
 ## Part 5: What If (Troubleshooting)
 
 Commands on machine 1 need `mc.env` (for `mc`) or `coordinator.env` (for `coordinator`) loaded first, as in Steps 3 and 7.
