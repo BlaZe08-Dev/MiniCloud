@@ -1,4 +1,4 @@
-.PHONY: all build test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-stress test-compat test-mixed-fleet test-docker bench bench-db
+.PHONY: all build build-worker-static test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-stress test-compat test-mixed-fleet test-docker bench bench-db
 
 BIN_DIR := bin
 MINICLOUD_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo v1.4.0)
@@ -13,6 +13,13 @@ build:
 	go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/mc ./cmd/mc
 	go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/migrate ./cmd/migrate
 	@echo "Build complete. Executables located in $(BIN_DIR)/"
+
+# Static linux/amd64 worker binary for a second machine (ADR-0027 Section 8.1 item 2, G8). It has its own
+# name because `make build` writes the dynamic worker to bin/worker.
+build-worker-static:
+	@mkdir -p $(BIN_DIR)
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/worker-static ./cmd/worker
+	@echo "Static worker build complete: $(BIN_DIR)/worker-static"
 
 # -p 1: ./... runs the PostgreSQL, faultinject and abuse packages as parallel test processes. When
 # MINICLOUD_TEST_DATABASE_URL is set they share one test database, and the assignment pass lock is
