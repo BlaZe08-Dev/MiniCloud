@@ -187,7 +187,7 @@ stop() { # stop <name> [signal]
 
 # ==== requests and database reads. The API is called by name at the coordinator's current address, so it
 # also works after the address change of T7. Tokens are in 0600 files, never in an argument.
-db() { MINICLOUD_DATABASE_URL="$SURL" "$STATE/bin/sql" "$1"; } # rows on stdout, columns joined by |
+db() { PGTZ="$ZONE" MINICLOUD_DATABASE_URL="$SURL" "$STATE/bin/sql" "$1"; } # rows on stdout, columns joined by |
 api() { local p=$1; shift; curl -sS -f --noproxy '*' --max-time 4 --resolve "$NAME:$PORT:$(cat "$STATE/ip")" --cacert "$STATE/pki/ca.crt" -H "@$STATE/pki/admin.header" "https://$NAME:$PORT$p" "$@"; }
 mc() { env HOME="$STATE/home" MINICLOUD_COORDINATOR_URL="https://$M1_IP:$PORT" MINICLOUD_CA_FILE="$STATE/pki/ca.crt" MINICLOUD_TOKEN_FILE="$STATE/pki/admin.token" "$STATE/bin/mc" "$@"; }
 submit() { # submit <n> <duration ms>: one job ID per line
@@ -244,6 +244,8 @@ finish() { check "$STEP.all_jobs" "every job finished, none failed, none has two
 
 # The newest attempt worker $1 was certainly running: a heartbeat arrived after it started.
 newest_running() { db "SELECT a.job_id FROM attempts a JOIN workers w ON w.id = a.worker_id WHERE a.worker_id = '$1' AND a.state = 'RUNNING' AND a.started_at < w.last_heartbeat_at ORDER BY a.started_at DESC LIMIT 1"; }
+busy() { submit 1 10000 > /dev/null 2>&1 || true; sleep 1.5; [ -n "$(newest_running "$W1")" ] && [ -n "$(newest_running "$W2")" ]; }
+warm_up() { wait_for 40 "both workers are running 10 s jobs" busy; } # before the instruction, so a quick hand still cuts a running job
 feed_until_cut() { # submits a 10 s job every 2 s until machine 2 is silent for 6 s; its job goes to JOB, machine 1's to JOB1
   JOB='<job>' JOB1='<job1>'
   if [ -n "$DRY" ]; then echo "   would submit a 10 s job every 2 s until $W2 is silent for 6 s, then follow the newest job it was running"; return; fi
@@ -276,7 +278,7 @@ check_control() { # the positive control of T3 and T4: the same jobs without a c
 }
 
 # ==== steps
-mint_offline() { tell "Put the mouse on the Wi-Fi switch of the MINT laptop, then turn Wi-Fi OFF. No hurry; I watch the heartbeats."; }
+mint_offline() { warm_up; tell "Put the mouse on the Wi-Fi switch of the MINT laptop, then turn Wi-Fi OFF. No hurry; I watch the heartbeats."; }
 mint_online() { tell "NOW turn Wi-Fi back ON on the MINT laptop, quickly."; }
 
 worker_binary() { if go version -m bin/worker-static | tr '\t' ' ' | grep -E ' vcs\.(revision|modified)=' | sort | paste -sd' ' | grep -q "vcs.modified=false.* vcs.revision=$(git rev-parse HEAD)\$"; then echo current; else echo "not built from a clean $(git rev-parse --short HEAD)"; fi; }
@@ -370,6 +372,7 @@ step_T3() {
 step_T4() {
   begin 15 15 60
   check_control T4.control
+  warm_up
   tell "Turn Wi-Fi OFF on THIS laptop (Zorin, machine 1). No hurry; I watch the heartbeats."
   feed_until_cut
   check T4.address "machine 1's LAN address is gone (if it stays, this is not a valid T4)" gone 0 address "$M1_IP"
@@ -434,6 +437,7 @@ step_T6a() {
   tell "On the Mint laptop, in a second terminal, run: bash ~/minicloud-test/m2.sh slept"
   ask "Type here the number it prints:" "[0-9]{1,7}"
   before=${REPLY:-0}
+  warm_up
   tell "SUSPEND the Mint laptop now (menu > Suspend). No hurry; I watch the heartbeats."
   feed_until_cut
   check T6a.lost "machine 2 sleeps past the lease: its job is finished by the other worker" "SUCCEEDED results=1 1:$W2:LOST 2:$W1:COMPLETED" 90 facts "$JOB"
@@ -454,6 +458,7 @@ step_T6b() {
   local before gap='<seconds>' line=1 woke='<time>' j end
   JOB='<job>'
   begin 15 15 60 # the outage grace (60 s) is longer than the lease, so only it can save the attempt
+  warm_up
   tell "SUSPEND THIS laptop (Zorin, machine 1) now, wait about 25 seconds, then wake it and log in." \
     "Less than 20 or more than 50 seconds of sleep does not count; then repeat the step."
   if [ -n "$DRY" ]; then
@@ -671,6 +676,7 @@ rm -rf "${STATE:?}" # left over only if an earlier run was killed with SIGKILL
 mkdir -p "$STATE"/{bin,home,node,pki,m2}
 
 STAMP=$(git describe --tags --always)
+ZONE=$(timedatectl show -p Timezone --value 2> /dev/null || echo UTC) # evidence times match the laptop's clock
 UPGRADE="$STAMP-upgrade"
 echo "== building $STAMP ($(git rev-parse HEAD))"
 make -s build BIN_DIR="$STATE/bin" MINICLOUD_VERSION="$STAMP"
