@@ -79,6 +79,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-4c-audit | Audit V3-4c static worker build and remote-worker runbook (findings only) | Claude Code (claude) | orchestrator | agent/claude/V3-4c-audit | done |
 | V3-4a-audit | Audit V3-4a certificate renewal (ADR-0027 G1, G2) | Claude Code (claude) | Gemini | agent/gemini/V3-4a-audit | done |
 | V3-4c-fix1 | Fix the remote-worker runbook and static worker output name (F-1 to F-9 of V3-4c-audit) | Claude Code (claude) | orchestrator | agent/claude/V3-4c-fix1 | done |
+| V3-4d | Two-machine test script `scripts/test-two-machine.sh` (ADR-0027 Section 9.2, T0 to T9); the run on machine 2 follows with the owner | Claude Code (claude) | Gemini | agent/claude/V3-4d | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -354,6 +355,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 ### V3-4c-fix1 — Remote-worker runbook fixes
 - Builder: Claude Code (`claude`). Reviewer: orchestrator. Branch: `agent/claude/V3-4c-fix1`, based on `origin/agent/claude/V3-4c-audit` at `b19da47`. Status: done; F-1 to F-9 fixed, static worker is now `bin/worker-static`.
 - Owned files: `docs/runbooks/remote-worker.md`, `Makefile` (F-9 only), `docs/agents/TASKS.md` (END), `reports/claude/V3-4c-fix1.md`.
+
+### V3-4d — Two-machine test script
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4d`, based on `origin/main` at `ca494c6`. Status: in progress: script written, **not yet run against machine 2**; V3-4 stays open until that run passes.
+- Goal: ADR-0027 Section 9.2 steps T0 to T9 as a guided script on machine 1 (faults by hand, OD-54 A; in-process tasks, OD-53 A), with `--dry-run`, a positive control for every check (`--self-test`) and a log under `~/minicloud-runs/`. The output of the real run is added in a follow-up commit. No Go, protocol or migration change.
+- Owned files: `scripts/test-two-machine.sh`, `docs/runbooks/remote-worker.md` (section "Run the Two-Machine Test" only), `docs/agents/TASKS.md` (END), `reports/claude/V3-4d.md`.
 
 ## Done
 
