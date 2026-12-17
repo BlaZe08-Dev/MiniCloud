@@ -3,9 +3,7 @@ package faultinject_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -22,39 +20,30 @@ import (
 )
 
 type tlsRealEnv struct {
-	t           *testing.T
-	pg          *sectest.PGSchema
-	reader      *sectest.Rig
-	bin         string
+	*realEnv
 	dir         string
 	pkiDir      string
 	caFile      string
 	adminFile   string
 	adminTok    string
 	adminClient *http.Client
-	addr        string
-	url         string
 }
 
 func newTLSRealEnv(t *testing.T) *tlsRealEnv {
 	t.Helper()
-	pg := sectest.NewPGSchema(t) // skips when MINICLOUD_TEST_DATABASE_URL is unset
+	base := newRealEnv(t)
+	base.url = "https://" + base.addr
 	dir := t.TempDir()
 	pkiDir := filepath.Join(dir, "pki")
 	if err := os.MkdirAll(pkiDir, 0o700); err != nil {
 		t.Fatalf("mkdir pki: %v", err)
 	}
 	e := &tlsRealEnv{
-		t:      t,
-		pg:     pg,
-		reader: sectest.NewRig(t, sectest.KindPostgres, sectest.Options{PG: pg}),
-		bin:    sectest.Binaries(t),
-		dir:    dir,
-		pkiDir: pkiDir,
-		caFile: filepath.Join(pkiDir, "ca.crt"),
-		addr:   sectest.FreePort(t),
+		realEnv: base,
+		dir:     dir,
+		pkiDir:  pkiDir,
+		caFile:  filepath.Join(pkiDir, "ca.crt"),
 	}
-	e.url = "https://" + e.addr
 
 	coordBin := filepath.Join(e.bin, "coordinator")
 	env := e.coordEnv(realGrace)
@@ -62,6 +51,7 @@ func newTLSRealEnv(t *testing.T) *tlsRealEnv {
 	e.mustRun("ca issue-server", env, coordBin, "ca", "issue-server", "--host", "127.0.0.1")
 	adminTok := strings.TrimSpace(e.mustRun("admin bootstrap", env, coordBin, "admin", "bootstrap"))
 	e.adminTok = adminTok
+	base.bearer = adminTok
 	e.adminFile = filepath.Join(dir, "admin.token")
 	if err := os.WriteFile(e.adminFile, []byte(adminTok+"\n"), 0o600); err != nil {
 		t.Fatalf("write admin token: %v", err)
@@ -72,6 +62,7 @@ func newTLSRealEnv(t *testing.T) *tlsRealEnv {
 		t.Fatalf("client transport: %v", err)
 	}
 	e.adminClient = &http.Client{Transport: rt, Timeout: 5 * time.Second}
+	base.client = e.adminClient
 	return e
 }
 
@@ -170,67 +161,23 @@ func (e *tlsRealEnv) waitWorkerHealthy(id string, timeout time.Duration) {
 	}
 }
 
-func (e *tlsRealEnv) submit(task, payload string, maxAttempts int) string {
-	e.t.Helper()
-	body := fmt.Sprintf(`{"task_type":%q,"payload":%s,"max_attempts":%d}`, task, payload, maxAttempts)
-	req, err := http.NewRequest(http.MethodPost, e.url+"/v1/jobs", strings.NewReader(body))
-	if err != nil {
-		e.t.Fatalf("new request: %v", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+e.adminTok)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := e.adminClient.Do(req)
-	if err != nil {
-		e.t.Fatalf("submit: %v", err)
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusCreated {
-		e.t.Fatalf("submit status %d: %s", resp.StatusCode, raw)
-	}
-	var res struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &res); err != nil || res.ID == "" {
-		e.t.Fatalf("submit decode %q: %v", raw, err)
-	}
-	return res.ID
-}
-
-func (e *tlsRealEnv) job(id string) *domain.Job {
-	j, err := e.reader.Repo.GetJob(context.Background(), id)
-	if err != nil {
-		e.t.Fatalf("get job %s: %v", id, err)
-	}
-	return j
-}
-
-func (e *tlsRealEnv) attempts(id string) []*domain.Attempt {
-	as, err := e.reader.Repo.ListAttemptsByJob(context.Background(), id)
-	if err != nil {
-		e.t.Fatalf("attempts %s: %v", id, err)
-	}
-	return as
-}
-
-func (e *tlsRealEnv) waitJob(id string, timeout time.Duration, cond func(*domain.Job, []*domain.Attempt) bool, what string) {
-	e.t.Helper()
-	if !sectest.WaitFor(timeout, func() bool { return cond(e.job(id), e.attempts(id)) }) {
-		j, as := e.job(id), e.attempts(id)
-		e.t.Fatalf("timed out waiting for %s: job %s attempts %s", what, j.State, summarize(as))
-	}
-}
-
-func assertProxyTrafficBeforeAndNoneDuring(t *testing.T, px *sectest.FaultProxy, fn func()) {
+func assertProxyTrafficBeforeAndNoneDuring(t *testing.T, px *sectest.FaultProxy, mode sectest.ProxyMode, fn func()) {
 	t.Helper()
-	before := px.ForwardedChunks.Load()
-	if before == 0 {
+	if px.ForwardedChunks.Load() == 0 {
 		t.Fatalf("proxy ForwardedChunks = 0 before fault (proxy was bypassed)")
 	}
+	px.SetMode(mode)
+	time.Sleep(10 * time.Millisecond) // let any chunk already past the mode check finish
+	beforeFwd := px.ForwardedChunks.Load()
+	beforeTry := px.ClientChunks.Load() + px.Accepted.Load()
 	fn()
-	during := px.ForwardedChunks.Load()
-	if during != before {
-		t.Fatalf("proxy ForwardedChunks changed during partition: before=%d during=%d", before, during)
+	duringFwd := px.ForwardedChunks.Load()
+	if duringFwd != beforeFwd {
+		t.Fatalf("proxy ForwardedChunks changed during partition: before=%d during=%d", beforeFwd, duringFwd)
+	}
+	duringTry := px.ClientChunks.Load() + px.Accepted.Load()
+	if duringTry <= beforeTry {
+		t.Fatalf("no worker traffic reached the proxy during the fault (before=%d after=%d)", beforeTry, duringTry)
 	}
 }
 
@@ -256,7 +203,7 @@ func TestFault_TLS_PartitionShort_AttemptSurvives(t *testing.T) {
 			e.startWorker("w1", 1, pxURL, sd)
 			e.waitWorkerHealthy("w1", 15*time.Second)
 
-			durMS := 3000
+			durMS := 6000
 			if tc.keepPastExp {
 				durMS = 7000
 			}
@@ -278,8 +225,7 @@ func TestFault_TLS_PartitionShort_AttemptSurvives(t *testing.T) {
 				})
 			}
 
-			assertProxyTrafficBeforeAndNoneDuring(t, px, func() {
-				px.SetMode(sectest.ModeBlackhole)
+			assertProxyTrafficBeforeAndNoneDuring(t, px, sectest.ModeBlackhole, func() {
 				if tc.keepPastExp {
 					e.waitJob(job, 20*time.Second, func(_ *domain.Job, as []*domain.Attempt) bool {
 						return as[0].State == domain.AttemptLost
@@ -334,8 +280,7 @@ func TestFault_TLS_PartitionLong_RetryAndLate409(t *testing.T) {
 		job := e.submit("sleep", `{"duration_ms":9000}`, 3)
 		e.waitJob(job, 15*time.Second, hasRunningOn("wz"), "attempt 1 running on wz")
 
-		assertProxyTrafficBeforeAndNoneDuring(t, px, func() {
-			px.SetMode(sectest.ModeBlackhole)
+		assertProxyTrafficBeforeAndNoneDuring(t, px, sectest.ModeBlackhole, func() {
 			e.waitJob(job, 25*time.Second, func(_ *domain.Job, as []*domain.Attempt) bool {
 				return as[0].State == domain.AttemptLost
 			}, "attempt 1 swept to LOST")
@@ -374,14 +319,13 @@ func TestFault_TLS_PartitionLong_RetryAndLate409(t *testing.T) {
 		pxURL := "https://" + px.Addr()
 		sdZ := e.enrollWorker("wz", pxURL)
 		sdB := e.enrollWorker("wb", e.url)
-		e.startWorker("wz", 1, pxURL, sdZ)
+		wZ := e.startWorker("wz", 1, pxURL, sdZ)
 		e.waitWorkerHealthy("wz", 15*time.Second)
 
 		job := e.submit("sleep", `{"duration_ms":1200}`, 3)
 		e.waitJob(job, 15*time.Second, hasRunningOn("wz"), "attempt 1 running on wz")
 
-		assertProxyTrafficBeforeAndNoneDuring(t, px, func() {
-			px.SetMode(sectest.ModeBlackhole)
+		assertProxyTrafficBeforeAndNoneDuring(t, px, sectest.ModeBlackhole, func() {
 			// Wait past both task completion (1.2s) and lease sweep (3s+).
 			e.waitJob(job, 25*time.Second, func(_ *domain.Job, as []*domain.Attempt) bool {
 				return as[0].State == domain.AttemptLost
@@ -395,6 +339,13 @@ func TestFault_TLS_PartitionLong_RetryAndLate409(t *testing.T) {
 			return j.State == domain.StateSucceeded
 		}, "job to succeed on wb")
 
+		if !sectest.WaitFor(15*time.Second, func() bool {
+			return e.reader.CountEvents(job, domain.JobEventDiagnosticLateResult) == 1
+		}) {
+			t.Fatalf("expected 1 DIAGNOSTIC_LATE_RESULT event, got %d; wz log:\n%s",
+				e.reader.CountEvents(job, domain.JobEventDiagnosticLateResult), wZ.Out.String())
+		}
+
 		as := e.attempts(job)
 		if len(as) != 2 || as[0].State != domain.AttemptLost || as[1].State != domain.AttemptCompleted {
 			t.Fatalf("attempts = %s, want LOST then COMPLETED", summarize(as))
@@ -402,8 +353,109 @@ func TestFault_TLS_PartitionLong_RetryAndLate409(t *testing.T) {
 		if e.reader.ResultRows(job) != 1 {
 			t.Fatalf("result rows = %d, want 1", e.reader.ResultRows(job))
 		}
-		if n := e.reader.CountEvents(job, domain.JobEventDiagnosticLateResult); n > 1 {
-			t.Fatalf("DIAGNOSTIC_LATE_RESULT = %d, want <= 1", n)
+		if n := e.reader.CountEvents(job, domain.JobEventDiagnosticLateResult); n != 1 {
+			t.Fatalf("DIAGNOSTIC_LATE_RESULT = %d, want 1", n)
+		}
+		sectest.CheckInvariants(t, e.reader, []string{job})
+	})
+
+	t.Run("F2b: task finishes during partition and heals before sweep: accepted", func(t *testing.T) {
+		e := newTLSRealEnv(t)
+		e.startCoordinator(realGrace)
+		px := sectest.NewFaultProxy(t, e.addr)
+		pxURL := "https://" + px.Addr()
+		sdZ := e.enrollWorker("wz", pxURL)
+		e.startWorker("wz", 1, pxURL, sdZ)
+		e.waitWorkerHealthy("wz", 15*time.Second)
+
+		job := e.submit("sleep", `{"duration_ms":2200}`, 3)
+		var initExpiry time.Time
+		e.waitJob(job, 15*time.Second, func(j *domain.Job, as []*domain.Attempt) bool {
+			if hasRunningOn("wz")(j, as) && as[0].LeaseExpiresAt != nil {
+				initExpiry = *as[0].LeaseExpiresAt
+				return true
+			}
+			return false
+		}, "attempt 1 running on wz")
+
+		// Start the partition just after a renewal so the full 3s lease is ahead.
+		sectest.WaitFor(5*time.Second, func() bool {
+			as := e.attempts(job)
+			return len(as) > 0 && as[0].LeaseExpiresAt != nil && as[0].LeaseExpiresAt.After(initExpiry)
+		})
+
+		assertProxyTrafficBeforeAndNoneDuring(t, px, sectest.ModeBlackhole, func() {
+			// Task (~1.2s remaining) finishes during the 1.6s partition, before the 3s lease sweep.
+			time.Sleep(1600 * time.Millisecond)
+		})
+		px.SetMode(sectest.ModeForward)
+
+		e.waitJob(job, 20*time.Second, func(j *domain.Job, _ []*domain.Attempt) bool {
+			return j.State == domain.StateSucceeded
+		}, "job to succeed after healing before sweep")
+
+		as := e.attempts(job)
+		if len(as) != 1 || as[0].State != domain.AttemptCompleted || as[0].WorkerID != "wz" {
+			t.Fatalf("attempts = %s, want single COMPLETED attempt on wz", summarize(as))
+		}
+		if n := e.reader.CountEvents(job, domain.JobEventLeaseExpired); n != 0 {
+			t.Fatalf("LEASE_EXPIRED = %d, want 0", n)
+		}
+		if n := e.reader.CountEvents(job, domain.JobEventDiagnosticLateResult); n != 0 {
+			t.Fatalf("DIAGNOSTIC_LATE_RESULT = %d, want 0", n)
+		}
+		if e.reader.ResultRows(job) != 1 {
+			t.Fatalf("result rows = %d, want 1", e.reader.ResultRows(job))
+		}
+		sectest.CheckInvariants(t, e.reader, []string{job})
+	})
+
+	t.Run("heal before expiry: no second attempt", func(t *testing.T) {
+		e := newTLSRealEnv(t)
+		e.startCoordinator(realGrace)
+		px := sectest.NewFaultProxy(t, e.addr)
+		pxURL := "https://" + px.Addr()
+		sdZ := e.enrollWorker("wz", pxURL)
+		sdB := e.enrollWorker("wb", e.url)
+		e.startWorker("wz", 1, pxURL, sdZ)
+		e.waitWorkerHealthy("wz", 15*time.Second)
+
+		job := e.submit("sleep", `{"duration_ms":6000}`, 3)
+		var initExpiry time.Time
+		e.waitJob(job, 15*time.Second, func(j *domain.Job, as []*domain.Attempt) bool {
+			if hasRunningOn("wz")(j, as) && as[0].LeaseExpiresAt != nil {
+				initExpiry = *as[0].LeaseExpiresAt
+				return true
+			}
+			return false
+		}, "attempt 1 running on wz")
+
+		// Start wb after wz holds attempt 1, then partition wz briefly (< 3s lease).
+		e.startWorker("wb", 1, e.url, sdB)
+		e.waitWorkerHealthy("wb", 15*time.Second)
+		sectest.WaitFor(5*time.Second, func() bool {
+			as := e.attempts(job)
+			return len(as) > 0 && as[0].LeaseExpiresAt != nil && as[0].LeaseExpiresAt.After(initExpiry)
+		})
+
+		assertProxyTrafficBeforeAndNoneDuring(t, px, sectest.ModeBlackhole, func() {
+			time.Sleep(1100 * time.Millisecond)
+		})
+		px.SetMode(sectest.ModeForward)
+
+		e.waitJob(job, 20*time.Second, func(j *domain.Job, _ []*domain.Attempt) bool {
+			return j.State == domain.StateSucceeded
+		}, "job to succeed with no second attempt")
+
+		as := e.attempts(job)
+		if len(as) != 1 || as[0].State != domain.AttemptCompleted || as[0].WorkerID != "wz" {
+			t.Fatalf("attempts = %s, want single COMPLETED attempt on wz", summarize(as))
+		}
+		if n := e.reader.CountEvents(job, domain.JobEventLeaseExpired); n != 0 {
+			t.Fatalf("LEASE_EXPIRED = %d, want 0", n)
+		}
+		if e.reader.ResultRows(job) != 1 {
+			t.Fatalf("result rows = %d, want 1", e.reader.ResultRows(job))
 		}
 		sectest.CheckInvariants(t, e.reader, []string{job})
 	})
@@ -434,8 +486,7 @@ func TestFault_TLS_CoordinatorRestartDuringPartition(t *testing.T) {
 			job := e.submit("sleep", `{"duration_ms":5000}`, 3)
 			e.waitJob(job, 15*time.Second, hasRunningOn("w1"), "attempt 1 running on w1")
 
-			assertProxyTrafficBeforeAndNoneDuring(t, px, func() {
-				px.SetMode(sectest.ModeBlackhole)
+			assertProxyTrafficBeforeAndNoneDuring(t, px, sectest.ModeBlackhole, func() {
 				c1.Kill9()
 				e.pg.Exec(t, "UPDATE attempts SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE state = 'RUNNING'")
 				c2 := e.startCoordinator(tc.grace)
@@ -505,8 +556,7 @@ func TestFault_TLS_FlappingLink(t *testing.T) {
 			}
 
 			for i := 0; i < tc.cycles; i++ {
-				assertProxyTrafficBeforeAndNoneDuring(t, px, func() {
-					px.SetMode(sectest.ModeDrop)
+				assertProxyTrafficBeforeAndNoneDuring(t, px, sectest.ModeDrop, func() {
 					time.Sleep(tc.downDur)
 				})
 				px.SetMode(sectest.ModeForward)
@@ -565,8 +615,8 @@ func TestFault_TLS_SlowLink(t *testing.T) {
 	w2 := e.startWorker("w2", 1, pxURL, sd2)
 	job2 := e.submit("echo", `{"message":"slow-recover"}`, 1)
 
-	// Wait 6s: w2 must fail to register/poll through the 1500ms proxy.
-	time.Sleep(6 * time.Second)
+	// Wait 25s: w2 must fail to register/poll through the 1500ms proxy (exceeds 2s/5s/10s server limits).
+	time.Sleep(25 * time.Second)
 	if _, err := e.reader.Repo.GetWorker(context.Background(), "w2"); err == nil {
 		t.Fatalf("w2 registered despite 1500ms one-way delay")
 	}
