@@ -507,7 +507,7 @@ Follow [ADR-0026](../adr/0026-node-agent-evolution.md) Section 7.5 (also summari
 
 ## Run the Two-Machine Test
 
-`scripts/test-two-machine.sh` runs steps T0 to T9 of [ADR-0027](../adr/0027-multi-machine.md) Section 9.2. You need both laptops next to each other and about 45 minutes. Start it on machine 1. It prints every action for you ("turn Wi-Fi off on the Mint laptop"), checks the result in the database, and prints PASS or FAIL. It never logs in to machine 2 and never changes a network setting. `[Not run: needs machine 2]`
+`scripts/test-two-machine.sh` runs steps T0 to T9 of [ADR-0027](../adr/0027-multi-machine.md) Section 9.2. You need both laptops next to each other. The script itself needs about 7 minutes (measured in a rehearsal on one machine); your own actions come on top, and T7 (the router) takes the longest. Start it on machine 1. It prints every action for you ("turn Wi-Fi off on the Mint laptop"), checks the result in the database, and prints PASS or FAIL. It never logs in to machine 2 and never changes a network setting. `[Not run: needs machine 2]`
 
 **Before you start:**
 - Steps 1 and 6 (addresses, firewall) and the `mc-coord` line of Step 12 are done. The other steps are not needed: the test brings its own certificates, tokens and worker.

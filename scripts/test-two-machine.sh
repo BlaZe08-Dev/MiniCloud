@@ -3,7 +3,7 @@
 # logs in to machine 2 and never changes a network setting: every such action is printed, and the owner
 # does it by hand (OD-54 A). Results are read from the database. Not part of make gate or any target.
 #
-# Usage: scripts/test-two-machine.sh              the real run; needs both laptops and about 45 minutes
+# Usage: scripts/test-two-machine.sh              the real run; needs both laptops and a person
 #        scripts/test-two-machine.sh --dry-run    print every step and check; touches nothing
 #        scripts/test-two-machine.sh --dry-run --fake ID=VALUE   pretend check ID read VALUE (repeatable)
 #        scripts/test-two-machine.sh --self-test  positive control: for every check, a wrong value must
@@ -177,7 +177,7 @@ real() { if [ -n "$DRY" ]; then echo "   would do: ${*//"$HOME"/\~}"; else "$@";
 
 # ==== processes. Steps run in subshells, so a process is known by its PID file.
 alive() { local p; p=$(cat "$STATE/$1.pid" 2>/dev/null) && [ -d "/proc/$p" ] && ! grep -q '^State:.Z' "/proc/$p/status" 2>/dev/null; }
-start() { local n=$1; shift; "$@" >> "$RUN/$n.log" 2>&1 < /dev/null 9>&- & echo $! > "$STATE/$n.pid"; }
+start() { local n=$1; shift; "$@" >> "$RUN/$n.log" 2>&1 < /dev/null 3<&- 9>&- & echo $! > "$STATE/$n.pid"; disown; }
 stop() { # stop <name> [signal]
   alive "$1" || return 0
   kill "-${2:-TERM}" "$(cat "$STATE/$1.pid")" 2>/dev/null || true
@@ -569,6 +569,8 @@ step_T9() {
 
 # ==== running the steps
 declare -A RESULT=()
+STEP_PID=
+exec 3<&0
 STEPS=(T0 T1 T2 T3 T4 T5a T5b T6a T6b T7 T8 T9)
 run_step() { # run_step <id> <title>
   local id=$1 try=1 rc
@@ -580,8 +582,13 @@ run_step() { # run_step <id> <title>
   esac
   while :; do
     set +e
-    (set -e; STEP=$id; "step_$id")
+    # In the background, because bash runs a trap during wait but not during a foreground command; fd 3
+    # is the keyboard, which a background command would otherwise lose.
+    (set -e; STEP=$id; "step_$id") <&3 3<&- &
+    STEP_PID=$!
+    wait "$STEP_PID"
     rc=$?
+    STEP_PID=
     set -e
     if [ "$rc" = 0 ] && [ -n "$DRY" ]; then RESULT[$id]=SHOWN; return; fi # never the word PASS for a step that did not run
     if [ "$rc" = 0 ]; then RESULT[$id]="PASS$([ "$try" = 1 ] || echo " (try $try)")"; echo "PASS $id"; return; fi
@@ -662,6 +669,7 @@ case "$URL" in *\?*) SURL="$URL&search_path=$SCHEMA" ;; *) SURL="$URL?search_pat
 cleanup() {
   local rc=$?
   trap '' INT TERM HUP # a second signal must not cut the cleanup short
+  [ -z "$STEP_PID" ] || { kill "$STEP_PID" 2> /dev/null || true; wait "$STEP_PID" 2> /dev/null || true; }
   stop "$W1"
   stop coordinator
   if [ -n "$SCHEMA_MADE" ]; then db "DROP SCHEMA IF EXISTS $SCHEMA CASCADE" || echo "WARNING: schema $SCHEMA was not dropped"; fi
