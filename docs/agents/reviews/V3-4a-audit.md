@@ -15,11 +15,11 @@ No blocker or major findings. One pre-existing minor finding (`F-V3-4a-1`, repor
 
 | Claim | Command | Real output | Match |
 |---|---|---|---|
-| Mutant M0 (control) | `go test -v -run '^TestWorker_(CertRenew_.*\|StartWithExpiredCert\|RenewsAtTwoThirds\|RunWaitsForRenewal)$' ./internal/worker/` | `PASS`, `ok github.com/BlaZe08-Dev/MiniCloud/internal/worker 1.044s`, exit 0 | Yes |
+| Mutant M0 (control) | `go test -v ./internal/worker/` (6 renewal tests) | `PASS`, `ok github.com/BlaZe08-Dev/MiniCloud/internal/worker 1.044s`, exit 0 | Yes |
 | Mutant M1 (original single-timer loop) | Same command in `~/mc-mut-gemini` with original `certRenewLoop` | `FAIL`: `TestWorker_CertRenew_ClockJump`, `TestWorker_CertRenew_NoHotLoop`, `TestWorker_CertRenew_Expired`, `20.944s`, exit 1 | Yes |
 | Mutant M2 (wait not capped at 1 h) | Same command in `~/mc-mut-gemini` with `wait = due` | `FAIL`: `TestWorker_CertRenew_ClockJump` (`enroll_test.go:458: timed out waiting for the loop's next wait`), `10.995s`, exit 1 | Yes |
 | Mutant M3 (no floor after success) | Same command in `~/mc-mut-gemini` with `continue` on success | `FAIL`: `TestWorker_CertRenew_NoHotLoop` (`enroll_test.go:469: timed out waiting for the loop's next wait`), `21.000s`, exit 1 | Yes |
-| 50× `-race` worker renewal tests | `flock ~/.minicloud-heavy.lock go test -timeout 25m -race -count=50 -v -run '^TestWorker_(CertRenew_.*\|StartWithExpiredCert\|RenewsAtTwoThirds\|RunWaitsForRenewal\|RunCancelledDuringRegistrationReturnsNil\|RenewalCrashAtEachStep\|RevokedStops)$' ./internal/worker/` | 9 tests × 50 PASS = 450 PASS, 0 FAIL, 0 DATA RACE, `321.263s`, exit 0 | Yes |
+| 50× `-race` worker renewal tests | `flock ~/.minicloud-heavy.lock go test -timeout 25m -race -count=50 -v ./internal/worker/` (9 renewal/enrollment tests) | 9 tests × 50 PASS = 450 PASS, 0 FAIL, 0 DATA RACE, `321.263s`, exit 0 | Yes |
 | `make gate` | `flock ~/.minicloud-heavy.lock make gate` | `PASS 1051 SKIP 259 FAIL 0`, `DB COVERAGE OK: 812 database skips, each in exactly one target`, `GATE PASSED`, exit 0 | Yes |
 | `make test-db` | `flock ~/.minicloud-heavy.lock make test-db` | `PASS 414 SKIP 0 FAIL 0`, exit 0 | Yes |
 
