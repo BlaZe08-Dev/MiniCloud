@@ -339,6 +339,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-4a-audit`, from `origin/agent/claude/V3-4a` (`ae1d7eb`). Status: done (Verdict: APPROVE).
 - Owned files: `docs/agents/reviews/V3-4a-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4a-audit.md`.
 
+### V3-4b — One-machine network fault tests over mTLS (ADR-0027 F1–F6)
+- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4b`, from `origin/main` (`50c24bc`). Status: in progress (ready for audit).
+- Goal: implement the seven mTLS network fault tests (ADR-0027 Section 6 F1–F6, Section 9.1) with real coordinator and worker binaries, `MINICLOUD_AUTH_MODE=on`, node certificates, `sectest.FaultProxy`, `minicloud_gemini_test`, 3 s lease, proxy traffic checks, positive controls / mutants, 20× run, and `tests/security-tests.list` updates. No production Go code change.
+- Owned files: `tests/faultinject/tls_realproc_test.go`, `tests/internal/sectest/proxy.go`, `tests/security-tests.list`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4b.md`.
+
 ## Done
 
 | ID | Title | Merged in |
