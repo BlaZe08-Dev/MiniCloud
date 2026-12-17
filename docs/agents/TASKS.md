@@ -75,6 +75,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-4-ADR | Multi-machine networking and network fault tests design, ADR-0027 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-4-ADR | in progress |
 | V3-4-ADR-audit | Audit ADR-0027 multi-machine networking and network fault tests design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-4-ADR-audit | done |
 | V3-4a | Certificate renewal survives suspend and clock skew (ADR-0027 G1, G2) | Claude Code (claude) | Gemini | agent/claude/V3-4a | in progress |
+| V3-4a-audit | Audit V3-4a certificate renewal (ADR-0027 G1, G2) | Claude Code (claude) | Gemini | agent/gemini/V3-4a-audit | done |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -333,6 +334,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4a`, based on `origin/main` at `415e83c`. Status: in progress.
 - Goal: the renewal loop checks the due time against the wall clock at least every hour and waits at least one hour after a successful renewal (ADR-0027 Section 5.3); an expired certificate is logged with what the owner must do. No protocol, setting or migration change.
 - Owned files: `internal/worker/**` (renewal code and its tests), `docs/agents/TASKS.md` (END only), `reports/claude/V3-4a.md`.
+
+### V3-4a-audit — Audit V3-4a certificate renewal (ADR-0027 G1, G2)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-4a-audit`, from `origin/agent/claude/V3-4a` (`ae1d7eb`). Status: done (Verdict: APPROVE).
+- Owned files: `docs/agents/reviews/V3-4a-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4a-audit.md`.
 
 ## Done
 
