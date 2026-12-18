@@ -6,7 +6,9 @@
 
 **Revision 2 (2026-12-18, same day).** The owner answered OD-57 to OD-62, said that Zorin travels between Kolkata and Durgapur, and that Tailscale is installed on both machines. Revision 2 records those answers (Section 12), changes Sections 1 to 6 and 8 to 13 to match, and adds Sections 14 to 18: network in both places (an ADR-0027 amendment, AM-9), the coordinator service, Prometheus on Mint, a table that marks every network feature as **generic product feature** or **owner setup only**, remote developer access as a generic product requirement (Section 18), and Zorin working alone with a local worker (Section 19), both owner requirements of the same day. OD-63 was asked and answered the same day ("both ways"); OD-64 is open.
 
-Design only. No Go code, no migration, no script and no unit file ships with this ADR. Apart from the OD-26 row and the OD rows in `docs/post-v1/OPEN_DECISIONS.md`, it edits no other document: every other change is listed as AM-n (Section 11) and applied by the slice that implements it. Owner questions are OD-57 to OD-64 (Section 12); OD-57 to OD-63 are answered, OD-64 is open.
+**Revision 3 (2026-12-18, same day).** The owner added a security requirement: plan for a hacked coordinator machine. Section 20 adds append-only backups on Mint (a drop box plus a mover on Mint, which replaces Zorin's direct write access of Section 3.5), the audit log pulled off the coordinator by Mint, a "coordinator compromised" runbook with an honest time estimate, and machine hardening. It changes Section 15: the coordinator runs under its own account, not the owner's, which is in `docker`. New owner questions: OD-65, OD-66.
+
+Design only. No Go code, no migration, no script and no unit file ships with this ADR. Apart from the OD-26 row and the OD rows in `docs/post-v1/OPEN_DECISIONS.md`, it edits no other document: every other change is listed as AM-n (Section 11) and applied by the slice that implements it. Owner questions are OD-57 to OD-66 (Section 12); OD-57 to OD-63 are answered, OD-64 to OD-66 are open.
 
 Builds on [ADR 0009](0009-postgres-persistence-and-driver.md) (PostgreSQL 16, pgx v5, image pinning), [ADR 0010](0010-migrations-policy.md) (forward-only migrations), [ADR 0012](0012-security-and-adversarial-testing-workflow.md) (gates, no invented numbers), [ADR 0025](0025-authentication-and-transport-security.md) (`on` mode, tokens, scopes) and [ADR 0027](0027-multi-machine.md) (the two-machine setup).
 
@@ -122,7 +124,7 @@ RandomizedDelaySec=5min
 | Copy | Location | Retention |
 |---|---|---|
 | Local | `~/minicloud-backups/` on Zorin, directory `0700`, files `0600` | **the last 7 days** (about 28 dumps) [Decided: owner, 2026-12-18] |
-| Off-machine | `minicloud-backups/` in the owner's Samba share on Mint (Section 3.5), owner-only `0700` / `0600` on Mint's disk | **the last 7 days** [Decided: owner, 2026-12-18] |
+| Off-machine | `archive/` on Mint, outside every share, filled by the mover from the drop box (Section 20.1), owner-only `0700` / `0600` | **the last 7 days** [Decided: owner, 2026-12-18], but never fewer than the newest 28, applied **on Mint** (Section 20.1); longer copies are OD-65 |
 | Before a migration | `~/minicloud-backups/pre-migrate/` | kept until the owner deletes it [Proposed] |
 
 Pruning on either side deletes only dumps older than 7 days, and never a local dump that is not yet on Mint (Section 3.5 item 5) [Proposed].
@@ -130,6 +132,8 @@ Pruning on either side deletes only dumps older than 7 days, and never a local d
 Local copies protect against a damaged database or volume (a bad migration, `docker volume rm`, a corrupt page). They do not protect against losing the laptop's disk; the Mint copy does. Disk use is unknown until the first dump (Section 4.4).
 
 ### 3.5 Getting the copy to Mint over Samba, and when Mint is unreachable
+
+**Revision 3:** Zorin writes only into a drop box (`minicloud-incoming`) with its own Samba account `mcbackup`. A mover on Mint archives each dump where Zorin cannot reach it, and runs retention there (Section 20.1). Below, "the share" and `minicloud-backups/` mean that drop box, and the retention of Section 3.4 for the Mint copy is done by the mover, not by Zorin.
 
 **Transport: the existing Samba/SMB shared folder on Mint, over the home Wi-Fi in Kolkata and over Tailscale when away** [Decided: owner, 2026-12-18, OD-59]. [Proposed] How:
 
@@ -141,7 +145,7 @@ Local copies protect against a damaged database or volume (a bad migration, `doc
 ```
 
 - The Samba user name and password live only in `/etc/minicloud/smb-backup.cred` (`root:root`, `0600`), the format `mount.cifs(8)` reads through `credentials=`. The mount is done by systemd as root; the backup script never sees the password and never calls `mount` [Inferred: `mount.cifs(8)`, `systemd.mount(5)`]. `mount.cifs` is present on Zorin [Executed: `which`].
-- `<share>` and the Samba account are the owner's existing ones; V3-5g records them in the run record, never the password.
+- `<share>` is `minicloud-incoming` and the account is `mcbackup` (Revision 3, Section 20.1), not the owner's own share or account. V3-5g records the names in the run record, never the password.
 - `uid=`, `dir_mode=` and `file_mode=` only change what Zorin shows. **What protects the files on Mint is Mint's side** [Inferred: CIFS semantics]: the `minicloud-backups/` directory belongs to the owner's Unix account on Mint with mode `0700`, the share writes new files `0600` (`create mask = 0600`, `directory mask = 0700`), and the share allows no guest. V3-5g checks this on Mint, read-only (`ls -ld`, `testparm -s`) — **needs Mint**.
 
 **Choosing the path (generic product feature).** The backup script reads an ordered list of copy destinations, `MINICLOUD_BACKUP_COPY_DIRS="/mnt/mint-lan/minicloud-backups /mnt/mint-ts/minicloud-backups"`, and uses the **first one that contains the marker file `.minicloud-backup-target`**. The marker is created once by the owner on Mint. Without it, a failed mount would leave an empty local directory that looks writable, and dumps would silently land on Zorin's own disk. The script knows nothing about Wi-Fi or Tailscale: in Kolkata the first entry answers; in Durgapur the first times out after `x-systemd.mount-timeout` and the second answers. [Proposed]
@@ -327,7 +331,11 @@ The clean-clone run must not start a second compose project against the owner's 
 
 | V3-5h | RA-1 several listen addresses (`internal/config`, `cmd/coordinator`, `docs/configuration.md`), RA-6 ordered coordinator URLs in the worker and `mc` (`internal/worker`, `cmd/mc`), RA-2 remote-access runbook, RA-5 runbook note; RA-3 only per OD-64 | answer to OD-64 for RA-3 | — |
 
-V3-5a, V3-5c, V3-5e and V3-5h can run in parallel. **Gate (V3-5 exit and the C8 part of the V3 gate):** V3-5f's recorded drill within the RTO, V3-5c merged with its tests, the V3-5e clean-clone run recorded, the Kolkata part of V3-5g recorded, and V3-5h merged (owner requirement, Section 18; not part of the C8 condition). The Durgapur part of V3-5g is recorded when the owner next travels; it is not a gate condition, because a gate must not wait for a trip [Proposed].
+| V3-5i | `audit:read` scope, `after_id` oldest-first on `GET /v1/admin/audit`, `mc admin audit --after-id --json`, the Mint puller unit template and runbook part (Section 20.2); tests and mutation proofs | none | — |
+
+V3-5a also builds the Mint mover with its no-overwrite, never-newest-28 and byte-limit tests (Section 20.1), and V3-5d also writes the "coordinator compromised" runbook with its revoke-everything SQL, tested against an agent test database (Section 20.4). V3-5g installs the drop box, the mover, the puller and the `minicloud` account.
+
+V3-5a, V3-5c, V3-5e, V3-5h and V3-5i can run in parallel. **Gate (V3-5 exit and the C8 part of the V3 gate):** V3-5f's recorded drill within the RTO, V3-5c merged with its tests, the V3-5e clean-clone run recorded, the Kolkata part of V3-5g recorded, V3-5h and V3-5i merged (owner requirements, Sections 18 and 20; not part of the C8 condition). The Durgapur part of V3-5g is recorded when the owner next travels; it is not a gate condition, because a gate must not wait for a trip [Proposed].
 
 ## 9. Security review of this design
 
@@ -352,6 +360,10 @@ V3-5a, V3-5c, V3-5e and V3-5h can run in parallel. **Gate (V3-5 exit and the C8 
 | Several listen addresses widen exposure by mistake | RA-1 refuses unbindable or duplicate entries and keeps `off` loopback-only for every entry (Section 18.2). |
 | Coordinator on a public address is starved by one internet host | Not solved in V3-5 unless OD-64 B; disclosed (RA-3). |
 | A developer's worker sees other people's payloads | Known limit RA-4: approve such a worker only for people who may see every job. |
+| Hacked Zorin deletes or overwrites the Mint backups | Drop box: Zorin writes only to `incoming/`; the archive is in no share; the mover never overwrites and never prunes the newest 28 (Section 20.1). |
+| Hacked Zorin erases its own audit trail | Mint pulls audit events every 5 min with `audit:read`; Zorin holds no credential for that copy (Section 20.2). |
+| Bug in the coordinator gives root through `docker` | Coordinator under `minicloud`, not in `docker` (Section 20.3). |
+| Stolen laptop | No disk encryption today (Section 20.6); LUKS at the next reinstall. |
 | Prometheus UI on Mint has no login | Bound to Mint's Tailscale address only, not the Wi-Fi; readable by the owner's tailnet devices (Section 16, disclosed). |
 
 Not covered: ransomware or a mistake that deletes both copies at once (no offline or write-once copy); the owner chose no encryption and no offline copy (OD-60).
@@ -378,11 +390,13 @@ Not covered: ransomware or a mistake that deletes both copies at once (no offlin
 | AM-10 | ADR-0027 Section 3.3, Section 1, Section 9 | Tailscale is now used as the second path, not only "kept for comparison"; record the Tailscale facts; the loopback URL for a machine 1 worker, rejected there because of the LAN-only bind, is now used (Section 19) | V3-5d |
 | AM-11 | `docs/runbooks/remote-worker.md` | Steps 4 (certificate names), 6 (`ufw` rules per interface), 3 (`mc.env` to `https://127.0.0.1:8443`), 12 (Mint `/etc/hosts` per OD-63), and the "LAN IP changed" row | V3-5d |
 | AM-13 | ADR-0025 Section 3.5, `docs/configuration.md` | Remote developer access over a VPN or a public address is supported through RA-1 and the runbook; `MINICLOUD_HTTP_ADDR` list syntax | V3-5h |
+| AM-14 | ADR-0025 Section 7.1, `docs/protocol.md` | Scope `audit:read`; `after_id` on `GET /v1/admin/audit` | V3-5i |
+| AM-15 | `docs/security/threat-model.md` | "Coordinator machine compromised" row: drop box, audit pull, recovery runbook | V3-5d |
 | AM-12 | `deployments/systemd/minicloud-worker.service` | none needed: it already uses `https://mc-coord:8443` (recorded so nobody adds a Tailscale address to it) | — |
 
 ## 12. Owner questions
 
-OD-57 to OD-63 were answered on 2026-12-18 [Decided: owner, 2026-12-18]; the answer is the first line of each, and the options are kept as the record of what was asked. OD-64 is open.
+OD-57 to OD-63 were answered on 2026-12-18 [Decided: owner, 2026-12-18]; the answer is the first line of each, and the options are kept as the record of what was asked. OD-64 to OD-66 are open.
 
 ### OD-57: How fast must a restore be (RTO)?
 
@@ -468,6 +482,26 @@ Remote developers can reach the coordinator through a VPN or through a public ad
 | **A (recommended for V3-5)** | Support both routes. The runbook recommends a VPN, and lists the public-address limits plainly | A company puts it behind its WireGuard VPN. A company that opens port `8443` to the internet reads that one host can slow everyone down, and accepts it. No new code. |
 | B | Before public use is supported, add per-address limits: open connections per source address and failed logins per source address | A later slice adds `MINICLOUD_MAX_CONNS_PER_IP=16` and a short ban after many 401s. New Go code, tests and an audit. |
 | C | Public only behind a reverse proxy the company runs | The company's nginx or Caddy on the public address forwards to the coordinator on the office LAN. MiniCloud documents it but adds no code; the proxy sets the limits. |
+
+### OD-65: Keep some backups longer than 7 days?
+
+With 7 days only, an attack noticed after more than 7 days leaves no dump from before it (Section 20.1).
+
+| Option | Meaning | Example |
+|---|---|---|
+| **A (recommended)** | 7 days of every dump, plus the first dump of each week for 8 weeks, on Mint | You notice something odd on day 20; the dump from the start of week 2 is still there. Disk use about 7 + 8 dumps' worth more than today. |
+| B | Keep only 7 days, as decided | Simplest. A late-noticed attack means restoring a dump that may already contain the attacker's changes. |
+| C | A plus one dump per month kept by hand on a USB disk | Once a month, copy one dump from Mint's `archive/` to a disk you then unplug. |
+
+### OD-66: Recovery time after a hacked coordinator?
+
+The 1-hour RTO cannot cover a rebuild of Zorin: the placeholder estimate is 3 to 6 hours (Section 20.5).
+
+| Option | Meaning | Example |
+|---|---|---|
+| **A (recommended)** | Keep 1 hour for database loss; set "same day" (for example 8 hours) for a compromise | Attack found at 10:00; by 18:00 Zorin is rebuilt, restored, with a new CA and Mint re-enrolled. |
+| B | Same, with a tighter 4 hours, and rehearse it once on a spare disk or a virtual machine | Needs the rehearsal to show 4 hours is reachable. |
+| C | Aim for 1 hour by keeping a ready standby (a second disk or machine with the OS, Docker and Go already installed) | You swap in the standby and only restore, new CA and re-enroll. Costs a second disk or machine kept up to date. |
 
 ## 13. What this ADR could not decide
 
@@ -566,6 +600,8 @@ sudo ufw delete allow from 192.168.1.14 to any port 8443 proto tcp
 Summary [Inferred]: "both" is not much more code (none in either case). It has three more owner steps (second hosts line, second firewall rule, keeping the router reservation) and two failure cases that "Tailscale always" does not have (F1 delay, F3). In return it survives F4, Tailscale being down at home. Neither is fragile enough to overrule the owner. The owner kept A for reliability (OD-63). B is the fallback if V3-5g's check of A fails, and RA-6 (Section 18.2) removes F3 once built.
 
 ## 15. Coordinator service on Zorin
+
+**Revision 3:** the account changes from `neelesh` to a dedicated `minicloud` account that is not in `docker`, the `ExecStartPre` line is dropped, and the files move to `/etc/minicloud/` (Section 20.3). The rest of this section stands.
 
 [Decided: owner, 2026-12-18: starts automatically under systemd, like the Mint worker.] [Proposed] A **system** service that starts at boot and runs as the owner's account, the same pattern as `deployments/systemd/minicloud-worker.service` (`User=blazeee`). The template ships as `deployments/systemd/minicloud-coordinator.service` (generic product feature). The values filled in are owner setup.
 
@@ -760,3 +796,171 @@ WantedBy=minicloud-coordinator.service
 | Zorin off or asleep | no | idle, retrying | missed slot runs on wake (`Persistent=true`) | after the dump | `up == 0`, no alert | no |
 
 Not covered by "works alone": restoring from Mint needs a path to Mint (Section 4.2 step 1 then uses a local dump). Enrolling a new worker needs the coordinator reachable by that worker.
+
+## 20. Plan for a hacked coordinator machine
+
+**Requirement** [Decided: owner, 2026-12-18]:
+1. Backups on Mint survive a hacked Zorin. Zorin may only add new backups, never delete or overwrite old ones, and retention runs on Mint.
+2. The audit log is copied off the coordinator.
+3. A "coordinator compromised" recovery runbook, timed against the 1-hour RTO.
+4. A list of machine hardening steps.
+
+Every item is labelled **exists** or **new**.
+
+**Assumption for this section** [Proposed]: the attacker has root on Zorin. Everything on Zorin is then theirs: the live database, every local dump, `ca.key`, every token digest, and any password or key stored on Zorin. A secret that Zorin can use, the attacker can use too. The design therefore puts nothing on Zorin that can delete or change what is already on Mint.
+
+### 20.1 Append-only backups on Mint
+
+[Proposed; changes Section 3.5. Everything on Mint is **owner setup only**, except the mover script and its unit template, which are generic product features shipped with V3-5a]
+
+**Why the Revision 2 design does not survive it:** Zorin mounted the share with an account that can write, and so delete, the dumps. A hacked Zorin could delete every copy on Mint. That design is replaced by a **drop box**:
+
+| Part | On Mint | Zorin can |
+|---|---|---|
+| Samba account `mcbackup` (new, used only by Zorin) | A Samba user with no shell and no other share | log in to the `minicloud-incoming` share only |
+| Share `minicloud-incoming` → `/srv/minicloud/incoming` | `valid users = mcbackup`, no guest, `create mask = 0600`, `directory mask = 0700` | create, overwrite and delete files **in `incoming/` only** |
+| Archive `/srv/minicloud/archive` | owned by the owner's Mint account, `0700`, **in no share at all** | nothing: cannot see, list, change or delete |
+| Mover `minicloud-backup-mover.{service,timer}` | runs on Mint as the owner's account every 10 minutes [placeholder] | nothing |
+
+The mover works through each dump in `incoming/` that has a matching `.sha256`:
+- It checks the dump against its `.sha256` and checks the name pattern of Section 3.2.
+- It moves the dump into `archive/` with no-overwrite semantics (`mv -n`, then a check that it arrived).
+- If a file of that name is already in `archive/`, it refuses, keeps the archived file, and logs `duplicate name refused`. A hacked Zorin can therefore never replace an old dump; it can only add new names.
+- Files that fail the check stay in `incoming/quarantine/`, and the mover logs them.
+- The mover deletes nothing in `archive/` except through the retention rule below.
+
+**Retention on Mint, by the mover** [Proposed]:
+- **Age:** delete archived dumps older than 7 days (OD-60's 7 days) …
+- **… but never the newest 28** (about 7 days at four dumps a day), whatever their age. If Zorin is hacked and stops sending, or sends only junk that fails the check, time alone never empties the archive.
+- **Long-term copies:** OD-65 asks whether to keep some for longer. With 7 days only, an attack noticed after more than 7 days leaves no dump from before it.
+
+**Disk flooding:** a hacked Zorin can still fill `incoming/` with large files. The mover moves at most a fixed number of bytes per day [placeholder: 10 × the largest dump seen so far] and logs `incoming over limit`. The Samba share can also sit on its own filesystem or quota (owner setup), so a full `incoming/` cannot fill the disk that holds `archive/`. Disclosed: a full `incoming/` stops new backups from arriving; it cannot remove old ones.
+
+**What changes on Zorin** [Proposed]:
+- `/etc/minicloud/smb-backup.cred` holds `mcbackup`, not the owner's own Samba account. The owner's main Samba password is no longer stored on Zorin for backups. If the owner keeps it on Zorin for daily use (for example in the desktop keyring), the archive is still safe, because it is in no share.
+- Zorin cannot list `archive/`. It counts a dump as "on Mint" once it has written it to `incoming/` and read it back correctly (Section 3.5 item 3). It records that in a local list. The mover's journal on Mint is the proof that the dump was archived.
+- Local retention and the never-prune-uncopied rule (Section 3.5) are unchanged.
+
+**Considered: Mint pulls from Zorin over SSH.** Zorin would then hold no credential for Mint at all. Rejected for now: it needs a key on Mint that can read Zorin, and an SSH path over Tailscale, and the owner chose Samba (OD-59). The drop box gives the same guarantee for old backups [Proposed].
+
+| Item | Exists or new |
+|---|---|
+| Samba share on Mint, owner's account | exists (owner, OD-59) |
+| `mcbackup` account, `minicloud-incoming` share, `archive/` outside every share | new, owner setup only |
+| Mover with no-overwrite, never-newest-28, byte limit | new, generic (script and unit template, V3-5a) |
+
+### 20.2 Audit log off the coordinator
+
+[Proposed]
+
+**What exists** [Decided: code and ADR-0025 Section 9]:
+- Table `audit_events` (migration `000017`). Rows are written in the same transaction as the change they record.
+- `GET /v1/admin/audit?since=&limit=`, newest first, `limit` at most 1000, **admin only** (`internal/api/server.go:201`, `internal/api/audit.go:94`).
+- `mc admin audit`.
+- Job submit and cancel are in `job_events`. Authentication failures are in the log only.
+- The 6-hourly dumps contain `audit_events`, but a hacked Zorin can delete rows before the next dump. So the dumps are not enough.
+
+**New: Mint pulls the audit log every 5 minutes** [placeholder]:
+- A timer on Mint asks the coordinator for every audit event after the last one it holds. It appends them to `/srv/minicloud/audit/audit-<yyyy-mm>.jsonl`, `0600`, outside every share.
+- **Mint pulls, Zorin does not push**, so Zorin holds no credential for this copy. A hacked Zorin can stop new events from reaching Mint, or forge new ones. It cannot change or remove events Mint already holds.
+- New generic product features needed (slice V3-5i):
+  - Scope **`audit:read`** (`admin` implies it; same pattern as `metrics:read`, Section 5.3). Mint then does not hold an admin token. No migration: scopes are `TEXT[]` (Section 5.3).
+  - Parameter **`after_id=<n>`** on `GET /v1/admin/audit`, returning events with `id > n` **oldest first**, still at most 1000 per call. The puller loops until it gets fewer than 1000. Without this, more than 1000 events between two pulls would be lost, because the route returns the newest first. The existing `since` and `limit` stay unchanged (additive `/v1`).
+  - `mc admin audit --after-id <n> --json` for the puller, so Mint needs only the `mc` binary and the CA file.
+- Each line keeps the event's `id`, so a gap in ids shows that events were deleted before the pull (`BIGSERIAL`; rolled-back inserts also leave gaps, so a gap is a reason to look, not proof) [Inferred].
+- **Authentication failures and job events:** Prometheus on Mint already keeps their counts off-machine (`minicloud_auth_failures_total`, Section 5.2; history on Mint, Section 16). Copying `job_events` or the coordinator journal is not proposed. Forwarding the journal (`systemd-journal-upload` to Mint) is optional owner setup.
+- When Mint cannot reach Zorin, the puller retries. After a long gap it catches up from its last `id`.
+
+| Item | Exists or new |
+|---|---|
+| `audit_events`, admin audit route, `mc admin audit` | exists |
+| `audit:read` scope, `after_id` oldest-first, `mc admin audit --after-id --json` | new, generic (V3-5i) |
+| Puller timer on Mint, append-only files outside every share | new: unit template generic, install owner setup |
+| Off-machine counts of authentication failures | new with V3-5c (Prometheus on Mint) |
+
+### 20.3 Coordinator service: own account, not in `docker`
+
+[Proposed; **changes Section 15**] The owner's account `neelesh` is in the `docker` group [Executed: `id`], which is as good as root on the machine. Section 15 ran the coordinator as that account. Anyone who took over the coordinator process would then have root.
+
+The coordinator therefore runs as a new system account `minicloud`, which is not in `docker`, not in `sudo`, and has no login shell:
+- It reaches PostgreSQL over TCP on `127.0.0.1:5433`, which needs no Docker access.
+- The `ExecStartPre=docker exec ... pg_isready` line of Section 15 is dropped. The coordinator's own exit on a failed ping plus `Restart=on-failure` covers a slow database (Section 15).
+- Its files move to `/etc/minicloud/` (`root:minicloud`, `0640`; `ca.key` and `server.key` `0640`) and its binary to `/usr/local/lib/minicloud/`.
+- The local worker `zorin-1` (Section 19) also runs as `minicloud`, or as its own account. The backup service stays as `neelesh`, because it needs `docker exec`.
+- This is option C of OD-62 as first written. The owner's answer "starts automatically, like the Mint worker" still holds; only the account changes. Owner setup with `sudo`, done in V3-5g.
+
+Limit [Inferred]: this protects against a bug in the coordinator, not against a stolen owner password or a hacked owner session.
+
+### 20.4 Runbook: coordinator compromised
+
+[Proposed; V3-5d writes it as a runbook. Every step is **owner-run**, and steps on Mint **need Mint**]
+
+1. **Decide and isolate.**
+   - On Zorin: turn Wi-Fi off and unplug the cable. On another device: remove Zorin from the tailnet in the Tailscale admin page.
+   - On Mint:
+     - `sudo systemctl stop minicloud-worker`
+     - `sudo smbpasswd -d mcbackup` (Zorin can no longer write)
+     - stop the audit puller
+   - Do not power Zorin off yet if a disk image for later analysis is wanted (owner choice; record it).
+2. **Find the last safe point.** In Mint's audit copy (Section 20.2) and Prometheus history, find the earliest sign of the attack. Pick the newest dump in `archive/` that was made **before** it. Everything after that dump is lost (the 6-hour RPO plus the time the attacker was in).
+3. **Rebuild Zorin from scratch.**
+   - Reinstall the OS from official media, with disk encryption this time (Section 20.5).
+   - Copy nothing from the old disk: no home directory, no binaries, no `.env`, no TLS files.
+   - Install Docker and Go 1.27.4. Clone the repository from GitHub, check out the release tag, and build.
+4. **New database.**
+   - `make db-up` with a **new** `POSTGRES_PASSWORD`.
+   - Copy the chosen dump from Mint's `archive/` over a fresh path (USB disk or a new `mcbackup` password).
+   - Check its `.sha256`, then restore it as in Section 4.3 and run `./bin/migrate`.
+5. **New CA.** Run `coordinator ca init --force` and `ca issue-server` (Section 14.2). The old `ca.key` counts as stolen. Every old node certificate dies with the old CA, because workers and clients now trust only the new `ca.crt`.
+6. **Rotate every credential in the restored database.** The attacker had the database, so every token digest and enrollment token counts as known.
+   - Owner, in `psql` on the restored database: revoke every row of `api_tokens` and `enrollment_tokens`, disable every client in `api_clients`, revoke every row of `node_credentials`.
+   - Then run `coordinator admin bootstrap` for a new admin token (the break-glass path of G1, Section 4.6).
+   - Create a new client and token per person, plus new `metrics:read` and `audit:read` tokens for Mint, and deliver them.
+   - V3-5d writes the exact SQL into the runbook and tests it against an agent test database.
+   - Possible later generic product feature, not in V3-5: `coordinator admin revoke-all` with local database access.
+7. **Re-enroll workers.**
+   - Mint: remove the old state directory and `ca.crt`, install the new `ca.crt`, create a new enrollment token, and approve the new node after checking its fingerprint (runbook Steps 10 to 14). Do the same for `zorin-1`.
+8. **Other secrets that were on Zorin.**
+   - On Mint: new `mcbackup` Samba password, then re-enable it.
+   - New Tailscale login for Zorin (new node key).
+   - New SSH host keys (fresh install).
+   - Any key or password that lived on Zorin: the owner's SSH keys, GitHub tokens, the owner's own Samba password if it was in the keyring.
+9. **Check Mint.** Look at what the hacked coordinator could make Mint do. It could hand out only allowlisted in-process tasks (containers are off on Mint, Section 19.1). Look in Mint's journal for unexpected tasks in the attack window.
+10. **Prove it works.**
+    - `/readyz`, both workers `HEALTHY`, a job `SUCCEEDED`.
+    - Prometheus `up == 1`.
+    - A backup arrives in `archive/` through the mover.
+    - The audit puller resumes from the new database's ids. Ids restart at the dump's sequence, so it starts a new file.
+11. **Record** it in `docs/runs/<date>-incident.md`: timeline, chosen dump, data lost, time taken.
+
+### 20.5 How long it takes, against the 1-hour RTO
+
+[Proposed; placeholder estimates, **not measured**; ADR-0012 forbids presenting them as results]
+
+| Step | Placeholder |
+|---|---|
+| 1–2 isolate, find the safe point | 15–30 min |
+| 3 reinstall OS with encryption, Docker, Go, clone, build | 90–180 min |
+| 4 database and restore | 15–30 min (dump size unknown, Section 4.4) |
+| 5–6 new CA, revoke everything, new tokens | 20–40 min |
+| 7–8 re-enroll workers, other secrets | 30–60 min |
+| 9–10 check Mint, prove it works | 20–30 min |
+| **Total** | **about 3 to 6 hours** |
+
+**Honest answer:** a compromise cannot meet the 1-hour RTO. The reinstall alone takes longer, and Section 2 already put "reinstalling the OS" outside the hour. The 1-hour RTO stays the target for the database-loss case (Sections 2 and 4). A compromise needs its own target: OD-66. The first rehearsal (planned, after V3-5f) times steps 4 to 7 on a spare disk or a fresh virtual machine and replaces the placeholders.
+
+### 20.6 Machine hardening
+
+[Executed on Zorin, read-only, for "exists"; Mint not checked]
+
+| Item | Zorin today | Proposed | Exists or new |
+|---|---|---|---|
+| Security updates | `unattended-upgrades` enabled and active; `APT::Periodic::Unattended-Upgrade "1"` [Executed] | Keep. Also update Docker images on a schedule: `postgres:16-alpine` is pinned (ADR-0009), so update it deliberately and re-run the drill | updates exist; image routine new |
+| Disk encryption | **None**: root is plain `ext4` on `nvme0n1p2`, no LUKS [Executed: `lsblk`] | Full-disk encryption (LUKS) at the next reinstall. A stolen laptop now gives away the database, `ca.key` and every local dump. Adding it in place needs a reinstall | new (owner) |
+| Accounts | Owner `neelesh` is in `sudo`, `docker`, `sambashare` [Executed: `id`] | Coordinator under `minicloud`, not in `docker` (Section 20.3). Keep the owner's account out of daily root use where possible; `docker` membership is root-equivalent [Inferred] | new |
+| Firewall | `ufw` active, default deny, `IPV6=yes` (Section 1.1) | Per-interface rules (Section 14.4); Tailscale access rule if `ts-input` bypasses `ufw` | exists; changes new |
+| SSH server | Running; `KbdInteractiveAuthentication no`; `PasswordAuthentication` not set, which means **yes** by default [Executed: `grep`; default Inferred]; port 22 open only to Mint | `PasswordAuthentication no` and keys only. Or turn the SSH server off if Mint no longer needs `scp` from Zorin | new (owner) |
+| Secrets on disk | TLS files `0600`, `.env` ignored by git, tokens in `0600` files (runbook) | Move to `/etc/minicloud/` for the `minicloud` account (Section 20.3) | exists; move new |
+| Backups the attacker cannot delete | none | Drop box and mover (Section 20.1) | new |
+| Off-machine audit and metrics | none | Section 20.2, Section 16 | new |
+| Mint | not checked by this ADR | The same list applies on Mint. It holds `archive/`, the audit copy and the `metrics:read`/`audit:read` tokens. Owner check in V3-5g | new (needs Mint) |
