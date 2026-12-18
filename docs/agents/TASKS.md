@@ -418,6 +418,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5a-audit`, from `origin/agent/claude/V3-5a` (`7999dd3`) + `origin/main` (`813def1`). Status: done, verdict APPROVE (0 blocker, 0 major, 2 minor notes; 10 fake-docker + 1 real-DB tests pass, 5 new mutants caught).
 - Owned files: `docs/agents/reviews/V3-5a-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a-audit.md`.
 
+### V3-5a2 — Mint backup mover + V3-5a minor fixes (ADR-0028 Section 20.1, OD-65)
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, from `origin/main` (`2e8e35b`). Status: built, awaiting audit.
+- Goal: `scripts/backup-mover.sh`, `deployments/systemd/minicloud-backup-mover.{service,timer}`, runbook Part 8 in `docs/runbooks/backup.md`, V3-5a minor fixes (`F-V3-5a-1` mode assertions on `.sha256`/`.counts`, `F-V3-5a-2` no duplicate lines in `held.list`), and 7 mover tests with mutation proofs.
+- Owned files: `scripts/backup-mover.sh`, `deployments/systemd/minicloud-backup-mover.service`, `deployments/systemd/minicloud-backup-mover.timer`, `scripts/backup-db.sh`, `tests/integration/backup_script_test.go`, `tests/integration/backup_mover_test.go`, `docs/runbooks/backup.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
+
 ## Done
 
 | ID | Title | Merged in |

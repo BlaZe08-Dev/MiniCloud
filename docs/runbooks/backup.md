@@ -13,6 +13,8 @@ Each step is marked **generic** (MiniCloud script or unit template, the same for
 | `scripts/backup-db.sh` | `dump`: `pg_dump -Fc` inside `minicloud-postgres`, `pg_restore --list` check, `.sha256` and `.counts`, local retention. `copy`: sends dumps to the first drop box that has the marker file. Generic. |
 | `deployments/systemd/minicloud-backup.service`, `.timer` | Dump every 6 hours at 00, 06, 12, 18 local time, catch-up after sleep or power-off (`Persistent=true`); starts the copy unit on success. Template with the owner's values. |
 | `deployments/systemd/minicloud-backup-copy.service`, `.timer` | Copy every hour and after each dump. Template with the owner's values. |
+| `scripts/backup-mover.sh` | Mover on machine 2: verifies `.sha256`, moves into `archive/` without overwriting, enforces the daily byte limit, and runs retention (`--keep-days`, `--keep-weekly`, `--keep-min`). Generic. |
+| `deployments/systemd/minicloud-backup-mover.service`, `.timer` | Runs the mover every 10 minutes as the owner's account on Mint. Template with the owner's values. |
 
 No step uses a database URL or a password: the script runs `pg_dump` and `psql` inside the container over its
 local socket (AGENTS.md Hard rule 11). The script refuses any database name other than `minicloud` or
@@ -153,3 +155,48 @@ For each dump the copy writes, in this order, into the drop-box root:
 
 The `.sha256` file is in `sha256sum` format (`<64 hex>  <name>`), so `sha256sum -c` works in place. The mover
 acts only on a dump whose final `.sha256` exists. The `.counts` file and the lists stay on Zorin.
+
+## Part 8: Mint mover (`minicloud-backup-mover`, machine 2)
+
+Design: [ADR 0028](../adr/0028-operations-backup-metrics.md) Section 20.1, OD-65. Slice V3-5a2.
+
+### Directories and script (owner setup, on Mint)
+
+`archive/` and `quarantine/` sit outside every Samba share, owned by the owner's Mint account (`blazeee`):
+
+```bash
+install -d -m 0700 /srv/minicloud/archive /srv/minicloud/quarantine
+install -m 0755 scripts/backup-mover.sh /home/blazeee/minicloud/backup-mover.sh
+```
+
+The Samba share `minicloud-incoming` (`/srv/minicloud/incoming`, `mcbackup:blazeee`, `2770`, `create mask = 0640`,
+`force group = blazeee`) is installed by the Mint setup slice (V3-5g).
+
+### Install the mover units (owner setup, `sudo` once on Mint)
+
+The unit templates carry the owner's values (`User=blazeee`, `/home/blazeee/minicloud/backup-mover.sh`,
+`/srv/minicloud/{incoming,archive,quarantine}`, `--keep-days 7 --keep-weekly 4 --keep-min 28`):
+
+```bash
+sudo install -m 0644 deployments/systemd/minicloud-backup-mover.service deployments/systemd/minicloud-backup-mover.timer /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/minicloud-backup-mover.service /etc/systemd/system/minicloud-backup-mover.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now minicloud-backup-mover.timer
+systemctl list-timers 'minicloud-backup-mover*'
+```
+
+### Checking and alerts (owner, on Mint)
+
+```bash
+systemctl list-timers 'minicloud-backup-mover*'
+journalctl -u minicloud-backup-mover -n 20 --no-pager
+```
+
+| Journal line | Meaning |
+|---|---|
+| `archived: <name> (<N> bytes)` | Verified and moved into `archive/` (`0600`) without overwriting. |
+| `already archived: <name>` | Same name and checksum already in `archive/`; incoming duplicate removed. |
+| `quarantined: <name> (<reason>)` | Bad name, bad/missing `.sha256`, checksum mismatch, or orphan `.dump` older than `--orphan-hours` (default 24). |
+| `alert: duplicate name refused: <name>` | Same name with a different checksum already in `archive/`; both kept apart (`archive/` untouched, incoming in `quarantine/`). |
+| `alert: incoming over limit (...)` | Daily byte limit (`--max-bytes-per-day`) exceeded; remaining files stay in `incoming/` and nothing else is accepted that UTC day. |
+| `pruned: <name>` | Removed from `archive/` by retention (older than `--keep-days`, outside `--keep-weekly` ISO weeks, and outside `--keep-min` newest dumps). |
