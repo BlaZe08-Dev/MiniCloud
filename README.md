@@ -62,12 +62,35 @@ See [docs/quickstart.md](docs/quickstart.md) for full in-memory and PostgreSQL s
 1. **Requirements:** Go `1.27.4` (`make go-version` checks it), Docker with Compose, GNU make, `git`.
 2. **Environment:** `cp .env.example .env` and set `POSTGRES_PASSWORD` (the file is ignored by git).
 3. **Database and build:**
+   > [!WARNING]
+   > If a `minicloud-postgres` container already exists on this machine, either skip `make db-up` (and point `.env` at it) or set `MINICLOUD_PG_CONTAINER`, `MINICLOUD_PG_VOLUME`, and `MINICLOUD_PG_PORT` (plus `COMPOSE_PROJECT_NAME` and the port in `.env`) to new names first.
+
+   Default (no existing `minicloud-postgres`):
    ```bash
    make db-up
    make build
+   set -a; . ./.env; set +a
    ./bin/migrate
    ```
-4. **Run:** `make demo` (or the Quick start above with `MINICLOUD_STORAGE_DRIVER=postgres`).
+   Isolated second instance (when `minicloud-postgres` already exists on the machine):
+   ```bash
+   # Update ports in .env (e.g. 5433 -> 55433) in MINICLOUD_DATABASE_URL and MINICLOUD_TEST_DATABASE_URL, then:
+   COMPOSE_PROJECT_NAME=minicloud-clean MINICLOUD_PG_CONTAINER=minicloud-postgres-clean MINICLOUD_PG_VOLUME=minicloud_pgdata_clean MINICLOUD_PG_PORT=55433 make db-up
+   make build
+   set -a; . ./.env; set +a
+   ./bin/migrate
+   ```
+4. **Run:** `make demo` (in-memory), then verify the PostgreSQL setup with a real job:
+   ```bash
+   set -a; . ./.env; set +a
+   MINICLOUD_STORAGE_DRIVER=postgres ./bin/coordinator &
+   COORD_PID=$!
+   MINICLOUD_WORKER_ID=worker-1 ./bin/worker &
+   WORKER_PID=$!
+   JOB_ID=$(./bin/mc submit --task echo --payload '{"message":"hello minicloud"}' | awk '/id:/ {print $2; exit}')
+   ./bin/mc get "$JOB_ID"
+   kill "$WORKER_PID" "$COORD_PID"
+   ```
 5. **Verify:** `make gate`.
 
 ## How changes are verified

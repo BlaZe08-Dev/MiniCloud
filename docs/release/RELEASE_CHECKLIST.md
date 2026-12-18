@@ -66,9 +66,9 @@ This checklist documents the procedure for producing official MiniCloud releases
 
 1. **Verify reproducibility across two checkouts:**
    ```bash
-   make verify-release TAG="${RELEASE_TAG}"
+   make verify-release TAG="${RELEASE_TAG}" DIST_DIR=/tmp/minicloud-dist
    ```
-   This clones the tag into two different temporary paths, runs `make release` in each, and checks `cmp` on all four binaries and on the tarball plus `SHA256SUMS.txt`.
+   This clones the tag into two different temporary paths, runs `make release` in each, checks `cmp` on all four binaries and on the tarball plus `SHA256SUMS.txt`, and compares them against the current tree and `/tmp/minicloud-dist`.
 2. **Verify checksum integrity:**
    ```bash
    (cd /tmp/minicloud-dist && sha256sum -c SHA256SUMS.txt)
