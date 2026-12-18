@@ -42,6 +42,20 @@ func (r *Repository) ListAuditEvents(ctx context.Context, since time.Duration, l
 	if err != nil {
 		return nil, mapAuthErr(err)
 	}
+	return collectAuditRows(rows)
+}
+
+func (r *Repository) ListAuditEventsAfter(ctx context.Context, afterID int64, since time.Duration, limit int) ([]*storage.AuditEvent, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, at, actor_kind, actor_id, event, target, details FROM audit_events
+		WHERE id > $1 AND ($2::bigint <= 0 OR at >= now() - $2::bigint * interval '1 microsecond') ORDER BY id ASC LIMIT $3`,
+		afterID, since.Microseconds(), limit)
+	if err != nil {
+		return nil, mapAuthErr(err)
+	}
+	return collectAuditRows(rows)
+}
+
+func collectAuditRows(rows pgx.Rows) ([]*storage.AuditEvent, error) {
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*storage.AuditEvent, error) {
 		var e storage.AuditEvent
 		return &e, row.Scan(&e.ID, &e.At, &e.ActorKind, &e.ActorID, &e.Event, &e.Target, &e.Details)

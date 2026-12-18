@@ -144,6 +144,7 @@ var (
 	readRoute   = routeAccess{anyOf: []string{storage.ScopeJobsRead, storage.ScopeJobsReadAll}}
 	cancelRoute = routeAccess{anyOf: []string{storage.ScopeJobsCancel, storage.ScopeJobsCancelAll}}
 	clusterRead = routeAccess{anyOf: []string{storage.ScopeClusterRead}}
+	auditRead   = routeAccess{anyOf: []string{storage.ScopeAuditRead}}
 	adminRoute  = routeAccess{anyOf: []string{storage.ScopeAdmin}}
 )
 
@@ -198,7 +199,7 @@ func (s *Server) registerRoutes() {
 		s.handle("GET /v1/admin/nodes/credentials", adminRoute, s.handler.HandleListNodeCredentials)
 		s.handle("POST /v1/admin/nodes/{node_id}/approve", adminRoute, s.handler.HandleApproveNode)
 		s.handle("POST /v1/admin/nodes/{node_id}/revoke", adminRoute, s.handler.HandleRevokeNode)
-		s.handle("GET /v1/admin/audit", adminRoute, s.handler.HandleListAudit)
+		s.handle("GET /v1/admin/audit", auditRead, s.handler.HandleListAudit)
 		s.handle("POST /v1/admin/workers/{id}/drain", adminRoute, s.handler.HandleDrainWorker)     // ADR-0026 OD-49 A
 		s.handle("POST /v1/admin/workers/{id}/undrain", adminRoute, s.handler.HandleUndrainWorker) // ADR-0026 OD-49 A
 		s.handle("GET /v1/enroll/status", statusRoute, s.handler.HandleEnrollStatus)
