@@ -1,0 +1,31 @@
+# MiniCloud worker on machine 2 as a systemd service (ADR-0027 Section 8.1 item 7, OD-56 C, slice V3-4e).
+# Install and test: docs/runbooks/remote-worker.md Part 6. Written with the owner's values (user blazeee,
+# files in /home/blazeee/minicloud, worker ID mint-1); change all three together if they differ.
+[Unit]
+Description=MiniCloud worker (in-process tasks)
+# Start once NetworkManager reports the network up; a later network is survived anyway: an approved
+# worker retries GET /v1/enroll/status until it answers (internal/worker/enroll.go waitApproved).
+Wants=network-online.target
+After=network-online.target
+# A revoked node and a failed first registration both exit with status 1 (cmd/worker/main.go), so the
+# exit code cannot stop the restarts: at most 5 starts in 10 minutes, then the unit stays failed.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=blazeee
+Environment=MINICLOUD_COORDINATOR_URL=https://mc-coord:8443
+Environment=MINICLOUD_CA_FILE=/home/blazeee/minicloud/ca.crt
+Environment=MINICLOUD_WORKER_ID=mint-1
+ExecStart=/home/blazeee/minicloud/worker
+# Restart only after an error exit; Ctrl-C-like stops (SIGTERM, exit 0) stay stopped.
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

@@ -4,7 +4,7 @@ This runbook sets up a remote MiniCloud worker on a second Linux machine (machin
 
 **Scope and guarantees:**
 - **In-process tasks only** (`echo`, `sleep`, `sha256_loop`) on machine 2 (OD-53 A). Both machines have Docker and Tailscale installed; this setup uses neither.
-- **Started by hand** in a terminal on machine 2 (OD-56 C). The `systemd` unit is a later slice (`V3-4e`).
+- **Started by hand** in a terminal on machine 2 (OD-56 C). After the two-machine run passed (2026-12-18, `docs/runs/2026-12-18-two-machine.md`), [Part 6](#part-6-run-the-worker-as-a-systemd-service-v3-4e) installs it as a `systemd` service instead (slice `V3-4e`).
 - **PostgreSQL stays on `127.0.0.1:5433` on machine 1.** Never expose Postgres to the LAN or copy a database URL or `.env` to machine 2.
 - **Never copy** `ca.key`, `server.key`, an API bearer token (`mct_...`), or `.env` to machine 2. Machine 2 receives only the static worker binary, `ca.crt`, and a single-use enrollment token (`mce_...`, mode `0600`).
 - **Never clone machine 2's disk after the worker's first start.** The copy would share its node identity (ADR-0027 Section 4.3 item 6).
@@ -53,7 +53,7 @@ This runbook sets up a remote MiniCloud worker on a second Linux machine (machin
 
 ### Step 1: Reserve LAN addresses in the router `[Changes router]`
 
-Router web UIs differ, so follow your router's DHCP / LAN settings:
+Router web UIs differ, so follow your router's DHCP / LAN settings. On the owner's Airtel/Nokia router the admin page needs `https://` and a login; if you cannot reach it, set a manual address with `nmcli` instead (below).
 1. Find the MAC address of the Wi-Fi interface: `ip link show wlo1` on machine 1, `ip link show wlp2s0` on machine 2.
 2. Open your router's admin page -> **LAN / DHCP Server -> Address Reservation** (or **Static Leases**).
 3. Reserve `192.168.1.25` (`<m1-ip>`) for machine 1 and `192.168.1.14` (`<m2-ip>`) for machine 2. Machine 2's address must be reserved because machine 1's firewall rules name it (ADR-0027 Section 4.3 item 1).
@@ -63,6 +63,23 @@ Router web UIs differ, so follow your router's DHCP / LAN settings:
 ip -br -4 addr show wlo1      # machine 1: expect 192.168.1.25/24
 ip -br -4 addr show wlp2s0    # machine 2: expect 192.168.1.14/24
 ```
+
+**Without the router: a manual address with `nmcli`** `[Changes machine 1 or 2]`. Used in the 2026-12-18 run for T7. Pick a free address outside the router's DHCP pool if you know it; `<conn>` is the connection name, `<router>` usually `192.168.1.1`:
+
+```bash
+nmcli -g GENERAL.CONNECTION device show wlo1      # prints <conn>; wlp2s0 on machine 2
+nmcli connection modify "<conn>" ipv4.method manual ipv4.addresses 192.168.1.25/24 ipv4.gateway <router> ipv4.dns <router>
+nmcli connection up "<conn>"
+```
+
+Back to DHCP:
+
+```bash
+nmcli connection modify "<conn>" ipv4.method auto ipv4.addresses '' ipv4.gateway '' ipv4.dns ''
+nmcli connection up "<conn>"
+```
+
+A manual address is not known to the router, which may later lease the same address to another device; a reservation does not have that risk.
 
 ### Step 2: Check machine 1's clock (read-only) — T1
 
@@ -303,7 +320,7 @@ env | grep -i proxy || echo "no proxy env set"
 
 ### Step 11: Copy files to machine 2 and verify SHA-256 sums — T3 `[Changes machine 2]` `[Not run: needs machine 2]`
 
-Copy **only** the static worker, `ca.crt` and `enroll.tok`. Each `scp` asks for `neelesh`'s password on machine 1; the first one also asks you to accept machine 1's host key:
+Copy **only** the static worker, `ca.crt` and `enroll.tok`. `scp` from machine 2 needs an SSH server on machine 1 (`systemctl is-active ssh` prints `active`; it was there in the 2026-12-18 run). Each `scp` asks for `neelesh`'s password on machine 1; the first one also asks you to accept machine 1's host key:
 
 ```bash
 mkdir -p -m 0700 "$HOME/minicloud"
@@ -490,7 +507,7 @@ Follow [ADR-0026](../adr/0026-node-agent-evolution.md) Section 7.5 (also summari
    ./bin/mc admin worker drain mint-1 --wait
    ./bin/mc admin node list
    ```
-2. **T3 — stop the worker** (`Ctrl-C`). `[Not run: needs machine 2]`
+2. **T3 — stop the worker** (`Ctrl-C`, or, with the service of Part 6, its uninstall there first). `[Not run: needs machine 2]`
 3. **T2 — revoke the node certificate:**
    ```bash
    ./bin/mc admin node revoke <node_id>
@@ -520,8 +537,10 @@ cd ~/MiniCloud-claude
 ./scripts/test-two-machine.sh
 ```
 
+- **Keep Wi-Fi off until it says NOW.** In the 2026-12-18 run, T4 failed twice because Wi-Fi on machine 1 was switched on again 1 to 4 s after it was switched off (`journalctl -u NetworkManager` shows both `radio-control` lines); the script now says `address back` when that happens.
 - **When it says NOW, act at once.** The worker on machine 2 keeps a finished result for only 60 seconds while it is cut off. If a step fails because you were too slow, type `again`.
-- T2 to T9 can be skipped with `skip`. A run with a skipped step ends with `RESULT: INCOMPLETE`, not `PASS`. T7 changes the router reservation and puts it back.
+- T2 to T9 can be skipped with `skip`. A run with a skipped step ends with `RESULT: INCOMPLETE`, not `PASS`. T7 changes machine 1's address (router reservation, or `nmcli` as in Step 1) and puts it back.
+- **T6a needs suspend on machine 2.** A laptop used as a server may have suspend masked (`systemctl status suspend.target` shows `masked`); then Suspend does nothing, or, as on the Mint laptop on 2026-12-18 after unmasking, the laptop may reboot instead of resuming (`uptime -s` shows the reboot; `m2.sh slept` prints 0). Unmask only for the test (`sudo systemctl unmask sleep.target suspend.target`) and mask again afterwards (`sudo systemctl mask sleep.target suspend.target`).
 - The log stays in `~/minicloud-runs/two-machine-<time>/`. At the end, stop the worker on machine 2 and run `rm -rf ~/minicloud-test` there.
 
 ---
@@ -539,3 +558,67 @@ Commands on machine 1 need `mc.env` (for `mc`) or `coordinator.env` (for `coordi
 | **Machine 2 lost or stolen** | Its node certificate still works until it is revoked. | On machine 1, at once: `./bin/mc admin node list`, then `./bin/mc admin node revoke <node_id>`. Its next request gets `401` (ADR-0027 Section 4.3 item 5). Then delete its firewall rules (Step 6 undo, the two `delete` lines). |
 | **Server certificate expired** (1 year) | TLS handshake fails (`certificate has expired or is not yet valid`); neither `mc` nor the worker can connect. | On machine 1: `./bin/coordinator ca issue-server --host 192.168.1.25 --host mc-coord --host 127.0.0.1 --force`, then restart the coordinator. Workers need no change. |
 | **Node certificate expired** (90 days without renewal) | TLS handshake fails; the worker keeps retrying. | Stop the worker. Repeat Step 9 with `--node <node_id>` added to `enroll-token create`, and copy the token as in Step 11. On machine 2 run the Step 14 `enroll` command with `--force` added. Approve it as in Step 14: a new certificate always starts `pending`. Then start the worker. |
+
+---
+
+## Part 6: Run the Worker as a systemd Service (V3-4e)
+
+The unit file is [`deployments/systemd/minicloud-worker.service`](../../deployments/systemd/minicloud-worker.service) (ADR-0027 Section 8.1 item 7, OD-56 C). It runs the worker as `blazeee` with the settings of Step 12, starts it at boot after `network-online.target`, and restarts it 30 s after an error exit, at most 5 starts in 10 minutes. Why the limit: a revoked node and a failed first registration both exit with status 1, so a revoked worker would otherwise restart forever. A late network needs no restart: an approved worker retries `GET /v1/enroll/status` until the coordinator answers (`internal/worker/enroll.go` `waitApproved`). A stop (`systemctl stop`, or the worker's own clean exit) is not restarted. `[Not run: needs machine 2]`
+
+**Wi-Fi at boot.** The worker can only connect at boot if the Wi-Fi connection comes up before anyone logs in. That holds when the connection is for all users and its password is stored by the system, not in your keyring:
+
+```bash
+nmcli -g connection.permissions,802-11-wireless-security.psk-flags connection show "<conn>"
+```
+
+An empty first field and `0` mean yes. Otherwise: `nmcli connection modify "<conn>" connection.permissions '' 802-11-wireless-security.psk-flags 0`, which asks for the Wi-Fi password once (`[Needs sudo]` may apply).
+
+### Install — T3 `[Changes machine 2]` `[Needs sudo]` `[Not run: needs machine 2]`
+
+Steps 10 to 14 are done, and the worker is stopped (`Ctrl-C`). Copy the unit from machine 1 and install it:
+
+```bash
+scp neelesh@192.168.1.25:MiniCloud/deployments/systemd/minicloud-worker.service "$HOME/minicloud/"
+sudo install -m 0644 "$HOME/minicloud/minicloud-worker.service" /etc/systemd/system/minicloud-worker.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now minicloud-worker
+systemctl status minicloud-worker --no-pager
+```
+
+Expected: `Active: active (running)`, and in T2 `./bin/mc workers` shows `mint-1` `HEALTHY`. The log: `journalctl -u minicloud-worker -f`. The unit names the user `blazeee`, the folder `/home/blazeee/minicloud` and the worker ID `mint-1`; if yours differ, change them in the copied file before `install`.
+
+Upgrade (Part 3) with the service: replace `Ctrl-C` with `sudo systemctl stop minicloud-worker`, and "start it again" with `sudo systemctl start minicloud-worker`.
+
+### Test by hand — T3 and T2 `[Changes machine 2]` `[Needs sudo]` `[Not run: needs machine 2]`
+
+Three checks, each with what to expect. Run them in this order; the last one ends with a new enrollment.
+
+1. **Starts at boot.** `sudo reboot` on machine 2. Do **not** log in. In T2, within about 2 minutes of the boot: `./bin/mc workers` shows `mint-1` `HEALTHY`. If it never comes, check "Wi-Fi at boot" above, then log in and read `journalctl -b -u minicloud-worker`.
+2. **The network comes up late.** In T3:
+   ```bash
+   nmcli radio wifi off
+   sudo systemctl restart minicloud-worker
+   sleep 90
+   nmcli radio wifi on
+   ```
+   Within 1 minute of `wifi on`, `mint-1` is `HEALTHY` again (T2). Then `systemctl show minicloud-worker -p NRestarts` prints `NRestarts=0` or a small number, and `systemctl is-active minicloud-worker` prints `active`.
+3. **No endless restarts after a revoke.** In T2: `./bin/mc admin node list`, then `./bin/mc admin node revoke <node_id>`. Wait 3 minutes. In T3:
+   ```bash
+   systemctl is-active minicloud-worker
+   systemctl show minicloud-worker -p NRestarts
+   journalctl -u minicloud-worker --since -5min | grep -c 'starting MiniCloud worker process'
+   ```
+   Expected: `failed`, `NRestarts=5`, and `5` (the first start and four restarts; systemd refuses the fifth restart with `Start request repeated too quickly`). The same limit, checked on machine 1 with a stand-in that always fails (`systemd-run --user -p Restart=on-failure -p RestartSec=1 -p StartLimitIntervalSec=600 -p StartLimitBurst=5 /bin/false`), ended `failed` with `NRestarts=5` (V3-4e1). To use machine 2 again: Step 9 with `--node <node_id>`, Step 14 with `--force`, then `sudo systemctl reset-failed minicloud-worker` and `sudo systemctl start minicloud-worker`.
+
+### Uninstall — T3 `[Changes machine 2]` `[Needs sudo]` `[Not run: needs machine 2]`
+
+Drain first (Part 4 item 1), then:
+
+```bash
+sudo systemctl disable --now minicloud-worker
+sudo rm /etc/systemd/system/minicloud-worker.service
+sudo systemctl daemon-reload
+sudo systemctl reset-failed minicloud-worker 2>/dev/null || true
+```
+
+Then go on with Part 4 from item 3.
