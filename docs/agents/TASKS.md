@@ -81,6 +81,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-4c-fix1 | Fix the remote-worker runbook and static worker output name (F-1 to F-9 of V3-4c-audit) | Claude Code (claude) | orchestrator | agent/claude/V3-4c-fix1 | done |
 | V3-4d | Two-machine test script `scripts/test-two-machine.sh` (ADR-0027 Section 9.2, T0 to T9); the run on machine 2 follows with the owner | Claude Code (claude) | Gemini | agent/claude/V3-4d | in progress |
 | V3-4d-audit | Audit V3-4d two-machine test script `scripts/test-two-machine.sh` (findings only) | Claude Code (claude) | Gemini | agent/gemini/V3-4d-audit | done |
+| V3-4e2 | ADR-0027 amendments (AM-3, AM-5, AM-6, AM-7, AM-8), Section 3.3 wording, build record, and AGENTS.md DB rules (docs only) | Gemini (gemini) | Claude Code | agent/gemini/V3-4e2 | done |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -379,6 +380,19 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 ### V3-4b-fix1 — Fix round 1 for V3-4b one-machine mTLS network fault tests
 - Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4b`, merged `origin/agent/claude/V3-4b-audit` (`d67bb45`) and `origin/main` (`41bfb9f`). Status: done; F-1 to F-9 fixed, 20x `-race` pass, 6 mutant proofs pass, `make test-security` and `make gate` pass.
 - Owned files: `tests/faultinject/tls_realproc_test.go`, `tests/faultinject/realproc_test.go`, `docs/fault-injection-plan.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4b-fix1.md`.
+
+### V3-4e2 — ADR-0027 amendments and V3-4 records (docs only)
+- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4e2`, from `origin/main` (`4f18290`). Status: done.
+- Goal: apply ADR-0027 Section 13 amendments (AM-3 in ADR-0025 Section 4.5, AM-5 in `docs/security/findings.md` SEC-065, AM-6 in ADR-0024 Section 5, AM-7 in `docs/security/threat-model.md`, AM-8 in `docs/roadmap.md` and `docs/PROJECT_STATE.md`), update ADR-0027 Section 3.3 wording and add Section 16 build record (V3-4a to V3-4d PRs and the 2026-12-18 two-machine run with Owner decision 2026-12-18 (A)), and add DB URL/database rules to `AGENTS.md`.
+- Owned files: `docs/adr/0027-multi-machine.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0024-docker-executor.md`, `docs/security/findings.md`, `docs/security/threat-model.md`, `docs/roadmap.md`, `docs/PROJECT_STATE.md`, `AGENTS.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4e2.md`.
+
+### V3-4e1 — Two-machine run record, run fixes, worker systemd unit
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4e1`, based on `origin/main` at `4f18290`. Runs in parallel with V3-4e2 (Gemini). Status: done, awaiting audit; run of 2026-12-18 recorded (accepted by the owner, T6a a hardware limit of machine 2), F-V3-4a-1 fixed, cancelled requests logged at INFO, script fixes (F-V3-4d-audit-1, F-V3-4d-audit-2, T4 keep-off, T7 `nmcli`), unit file and runbook Part 6. The unit test on machine 2 is not run.
+- Owned files: `docs/runs/2026-12-18-two-machine.md`, `scripts/test-two-machine.sh`, `deployments/systemd/minicloud-worker.service`, `docs/runbooks/remote-worker.md`, `internal/worker/enroll.go`, `internal/worker/client.go`, `internal/worker/enroll_test.go`, `internal/api/handlers.go`, `internal/api/cancel_log_internal_test.go`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4e1.md`.
+
+### V3-4e1-audit — Audit V3-4e1 (two-machine run record, run fixes, worker systemd unit)
+- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-4e1-audit`, from `origin/agent/claude/V3-4e1` (`a59adee`), merged `origin/main` (`4f18290`). Status: done, verdict APPROVE; 2 mutants on `renewPending` caught, `context.Canceled` test verified, unit/runbook/script/run-record checked, `make gate` and `make test-security` pass.
+- Owned files: `docs/agents/reviews/V3-4e1-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4e1-audit.md`.
 
 ## Done
 

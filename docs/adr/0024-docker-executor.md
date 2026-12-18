@@ -245,7 +245,7 @@ V3-2 designs the coordinator and worker settings that enable container jobs, tog
 - **Who pulls, and when.** The owner pulls by hand into the `mcworker` rootless daemon, which has its own image store (Section 10.3; an image in the rootful daemon is not visible to it). The worker never pulls, so the job path has no pull timeouts, no registry outages, no partial pulls and no image disk growth caused by jobs. The worker's self-check lists which allowlisted images are present; before each run it checks the image is present (`docker image inspect`).
 - **Missing image at run time.** [Proposed] Decline with `container_unavailable` (Section 8.2): another worker may have it, and the owner can pull it. The decline cap bounds the loop.
 - **Registry credentials.** [Proposed] None in V3: the worker pulls nothing. Pulling on demand would be a later ADR.
-- **Multi-machine.** With one machine (V3-1) the coordinator allowlist and the worker's present images agree by operation. Placing by image presence across machines is V3-4 work.
+- **Multi-machine.** With one machine (V3-1) the coordinator allowlist and the worker's present images agree by operation. [Decided: V3-4e2] (ADR-0027 AM-6, owner decision OD-55 A, 2026-12-17): across several container nodes, the same allowlisted digests are pulled on every container node by procedure. If a node lacks an image at run time, the worker declines with `container_unavailable` and another node may take the job (up to the decline cap).
 
 ## 6. Isolation settings (defaults, fail closed)
 

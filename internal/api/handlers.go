@@ -213,6 +213,11 @@ func mapDomainErrorToHTTP(err error) (status int, code string, msg string) {
 		return http.StatusConflict, "NODE_ALREADY_ENROLLED", err.Error()
 	case errors.Is(err, storage.ErrNodeNotPending):
 		return http.StatusConflict, "NODE_NOT_PENDING", err.Error()
+	// The request's context was cancelled: the client hung up, for example a worker stopping its
+	// in-flight lease renewal once the result is committed. Not a server fault, so not ERROR (V3-4e1).
+	case errors.Is(err, context.Canceled):
+		slog.Info("request cancelled before it finished", logsafe.Err(err))
+		return http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error"
 	default:
 		var invErr *domain.InvalidStateTransitionError
 		if errors.As(err, &invErr) {

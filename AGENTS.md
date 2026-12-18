@@ -123,6 +123,8 @@ Evidence labels, used in every report and in `docs/security/findings.md`:
 9. Never commit secrets, tokens or `.env`.
 10. Never run destructive commands (dropping shared databases, deleting volumes,
     `make db-down`, `git reset --hard` on shared refs) without the owner's approval.
+11. Export `MINICLOUD_TEST_DATABASE_URL` before use; never put it on a command line (it shows in `ps`).
+12. Never read, dump or copy the owner's `minicloud` database.
 
 ## 4. Context map (read what your task needs)
 
