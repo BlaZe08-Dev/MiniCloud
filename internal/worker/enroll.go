@@ -222,50 +222,70 @@ func (a *Agent) logIfCertExpired() {
 }
 
 func (a *Agent) renewNodeCert(ctx context.Context) error {
-	old := a.nodeCert.Load()
-	nodeID, _ := pki.NodeIDFromCert(old.Leaf)
 	certFile, keyFile, err := NodeCredFiles(a.cfg)
 	if err != nil {
 		return err
 	}
+	p := a.renewPending
+	if p == nil {
+		if p, err = a.requestRenewal(ctx); err != nil {
+			return err
+		}
+	}
+	if err := writeNodePair(certFile, keyFile, p.certPEM, p.keyPEM); err != nil {
+		// The coordinator already approved this pair: the retry saves it instead of asking for another,
+		// which would add an approved node_credentials row per retry (F-V3-4a-1).
+		a.renewPending = p
+		return err
+	}
+	a.renewPending = nil
+	a.nodeCert.Store(&p.pair)
+	slog.Info("node certificate renewed", "not_after", p.pair.Leaf.NotAfter, "fingerprint", "sha256:"+hex.EncodeToString(pki.CertFingerprint(p.pair.Leaf)))
+	return nil
+}
+
+// signedPair is a renewed node certificate with its new key, signed but not yet saved.
+type signedPair struct {
+	certPEM, keyPEM []byte
+	pair            tls.Certificate
+}
+
+// requestRenewal makes a new key and has the coordinator sign it (POST /v1/enroll/renew).
+func (a *Agent) requestRenewal(ctx context.Context) (*signedPair, error) {
+	nodeID, _ := pki.NodeIDFromCert(a.nodeCert.Load().Leaf)
 	keyPEM, csrPEM, err := pki.NewNodeKey(nodeID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	body, _ := json.Marshal(map[string]string{"csr": string(csrPEM)})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.CoordinatorURL+"/v1/enroll/renew", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("renewal refused: HTTP %d %s", resp.StatusCode, safeCode(errorCode(raw)))
+		return nil, fmt.Errorf("renewal refused: HTTP %d %s", resp.StatusCode, safeCode(errorCode(raw)))
 	}
 	var out struct {
 		Certificate string `json:"certificate"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return fmt.Errorf("renewal answer does not parse: %w", err)
+		return nil, fmt.Errorf("renewal answer does not parse: %w", err)
 	}
 	pair, err := tls.X509KeyPair([]byte(out.Certificate), keyPEM)
 	if err != nil || pair.Leaf == nil {
-		return errors.New("the renewed certificate is not for the new key")
+		return nil, errors.New("the renewed certificate is not for the new key")
 	}
 	if id, ok := pki.NodeIDFromCert(pair.Leaf); !ok || id != nodeID {
-		return errors.New("the renewed certificate names another node")
+		return nil, errors.New("the renewed certificate names another node")
 	}
-	if err := writeNodePair(certFile, keyFile, []byte(out.Certificate), keyPEM); err != nil {
-		return err
-	}
-	a.nodeCert.Store(&pair)
-	slog.Info("node certificate renewed", "not_after", pair.Leaf.NotAfter, "fingerprint", "sha256:"+hex.EncodeToString(pki.CertFingerprint(pair.Leaf)))
-	return nil
+	return &signedPair{certPEM: []byte(out.Certificate), keyPEM: keyPEM, pair: pair}, nil
 }
 
 // renewStep is a test seam called after each step of writeNodePair; an error stops it there, as a

@@ -132,6 +132,9 @@ type Agent struct {
 	// nodeCert is the node's mTLS certificate (enroll.go setupTLS; replaced by renewal); nil with an
 	// http coordinator URL.
 	nodeCert atomic.Pointer[tls.Certificate]
+	// renewPending is a renewal the coordinator signed that could not be saved yet; only certRenewLoop
+	// touches it (enroll.go renewNodeCert).
+	renewPending *signedPair
 	// maxLease is the longest lease advertised in an assignment, for the container deadline reaper.
 	maxLease maxLeaseSeconds
 	// advertised is whether supportedTasks lists container (container.go runContainer, ADR-0026 Section 8a.4).
