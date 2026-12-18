@@ -57,6 +57,19 @@ MINICLOUD_WORKER_ID=worker-1 ./bin/worker &
 
 See [docs/quickstart.md](docs/quickstart.md) for full in-memory and PostgreSQL setup steps.
 
+## From a clean checkout
+
+1. **Requirements:** Go `1.27.4` (`make go-version` checks it), Docker with Compose, GNU make, `git`.
+2. **Environment:** `cp .env.example .env` and set `POSTGRES_PASSWORD` (the file is ignored by git).
+3. **Database and build:**
+   ```bash
+   make db-up
+   make build
+   ./bin/migrate
+   ```
+4. **Run:** `make demo` (or the Quick start above with `MINICLOUD_STORAGE_DRIVER=postgres`).
+5. **Verify:** `make gate`.
+
 ## How changes are verified
 
 <p align="center"><img src="assets/readme/minicloud-verify.svg" alt="The quality gate, PostgreSQL suites, mutation proof, independent audit and owner merge." width="100%"/></p>
