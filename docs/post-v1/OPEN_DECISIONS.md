@@ -13,7 +13,7 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 | V2-2b / C5 | OD-29 target scale and contention threshold |
 | V2 security gate | OD-27 request JSON strictness, OD-28 attempt response redaction |
 | V3-2 / V3-3 | OD-06 node and API authentication, OD-07 Node Agent deployment model, OD-20 workers per node and agent-process model, OD-13 sandbox (D2 covers the owner-only case), OD-25 first non-Linux target |
-| V3-5 | OD-26 recovery objectives (RPO, RTO) |
+| V3-5 | OD-26 recovery objectives (decided), OD-57 to OD-66 (answered; ADR-0028 Section 12; ADR-0028 Accepted by the owner 2026-12-18) |
 | V4-0 / V4-1 | OD-10 workflow-to-job mapping, OD-11 artifact store, OD-12 workspace isolation |
 | V4-2 | OD-04 first provider, OD-05 verified CLI versions and invocation modes, OD-14 approval policy |
 | V4-4 | OD-02 planner model location, OD-03 planner credential ownership |
@@ -49,7 +49,7 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 | OD-23 | Time-to-live values for capability and telemetry records | Answered 2026-11-30 (ADR-0022 Section 18): coordinator-assigned interval, default 10 s, 1 s to 5 min, stale after 3 intervals. Owner: owner. | V2-1 (telemetry) / V2-3 |
 | OD-24 | Job constraint field names and syntax (additive `/v1`) | **Answered 2026-12-03:** structured, optional, additive job requirement fields (for example `min_free_memory_mb`, `os`, `arch`). Labels may come later. Owner: owner. | V2-3 |
 | OD-25 | First non-Linux target, and when it is built and tested | Options: Linux arm64, macOS, Windows. Needs its own build, tests and approved task. Not answered. Owner: owner. | V3-3 |
-| OD-26 | Recovery objectives (RPO, RTO) for PostgreSQL state | No options proposed; the owner sets the values. Not answered. Owner: owner. | V3-5 (C8) |
+| OD-26 | Recovery objectives (RPO, RTO) for PostgreSQL state | **Answered 2026-12-18: RPO at most 6 hours of data loss, RTO back within 1 hour** (ADR-0028 Section 2, OD-57). Owner: owner. | V3-5 (C8) |
 | OD-27 | Request JSON strictness | Answered 2026-12-01: reject trailing values and duplicate keys, tolerate unknown fields, keep other v1 semantics. Implementation gated on the executed go1.27.4 probe (`C3-PROBE`, `98ad488`) across seven decode paths with before/after compatibility tests. Owner: owner. Implemented by C3 (`9d62e3e`); invalid UTF-8 on submit by C3b (`3434d1d`). | V2 security gate (C3) |
 | OD-28 | Remove `lease_token_hash` from public `/v1` attempt responses | Answered 2026-12-01: yes, through an API response type, with tests proving neither the hash nor the raw lease token is exposed. Owner: owner. Implemented by C1 (merge `6dd1cc8`). | V2 security gate (C1) |
 | OD-29 | Target scale for V2 measurements (nodes, workers, jobs per second) and the contention threshold for C5 | Not answered. Owner: owner. | C5 |
@@ -58,6 +58,16 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 | OD-49 | Drain mechanism and where it is available | **Answered 2026-12-16 (ADR-0026 Section 15): A.** Coordinator-side drain through `mc admin worker drain/undrain`, available in `on` mode only. Owner: owner. | V3-3 |
 | OD-50 | Does a drain survive the worker's re-registration? | **Answered 2026-12-16 (ADR-0026 Section 15): B.** A drain survives re-registration and heartbeats; only `undrain` clears it. Owner: owner. | V3-3 |
 | OD-51 | Upgrade with running containers | **Answered 2026-12-16 (ADR-0026 Section 15): A.** Drain first, then stop/replace/start/undrain; running containers are not adopted across a restart. Owner: owner. | V3-3 |
+| OD-57 | Restore time objective (RTO) | **Answered 2026-12-18: back within 1 hour** (ADR-0028 Section 2). Owner: owner. | V3-5b, V3-5f |
+| OD-58 | Who runs the 6-hourly backup | **Answered 2026-12-18: automatic, with catch-up** after Zorin was off or asleep; a systemd system timer with `Persistent=true`, service as the owner (ADR-0028 Section 3.3). Owner: owner. | V3-5a |
+| OD-59 | How backup copies reach Mint | **Answered 2026-12-18: the existing Samba share**, over the home Wi-Fi in Kolkata, over Tailscale when away, into a drop box emptied by a mover on Mint; retention on Mint per OD-65 (ADR-0028 Sections 3.4, 3.5, 20.1). Owner: owner. | V3-5a |
+| OD-60 | Encrypt the copy on Mint | **Answered 2026-12-18: no encryption, private files (owner-only permissions)** (ADR-0028 Section 3.6). Owner: owner. | V3-5a |
+| OD-61 | Run a Prometheus server | **Answered 2026-12-18: one Prometheus, on Mint**, scraping Zorin; graphs viewed over Tailscale (ADR-0028 Section 16). Owner: owner. | V3-5d |
+| OD-62 | Coordinator as a systemd service on Zorin | **Answered 2026-12-18: starts automatically under systemd, like the Mint worker**, as a system service under its own account `minicloud` (not in `docker`, files in `/etc/minicloud/`), with a local worker started with it (ADR-0028 Sections 15, 19, 20.3). Owner: owner. | V3-5d, V3-5g |
+| OD-63 | How Mint's worker finds Zorin at home and away | **Answered 2026-12-18: both ways** (home Wi-Fi at home, Tailscale away), kept for reliability; generic features only, no Tailscale logic in Go (ADR-0028 Sections 14, 17). Owner: owner. | V3-5d, V3-5g |
+| OD-64 | How safe a public coordinator address must be before it is supported (remote developer access) | **Answered 2026-12-18: B, with limits the deployment controls**: per-address connection limit, ban after failed logins, ban length, allowlist, all settings with documented defaults, `0` = off (ADR-0028 Section 18.4). Owner: owner. | V3-5k |
+| OD-65 | Keep some backups longer than 7 days (attack noticed late) | **Answered 2026-12-18: retention is a setting** (days plus weekly dumps, never fewer than the newest N, run on Mint); owner's own setup 7 days + 4 weekly (ADR-0028 Section 20.1). Owner: owner. | V3-5a |
+| OD-66 | Recovery time after a hacked coordinator | **Answered 2026-12-18: A, as a principle**: each deployment chooses; MiniCloud gives the tools and enforces no time. Owner's own target "same day"; 1 hour stays for database loss (ADR-0028 Section 20.5). Owner: owner. | V3-5d |
 
 ## Approval rule
 
