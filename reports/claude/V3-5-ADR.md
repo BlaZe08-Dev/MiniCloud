@@ -157,3 +157,26 @@ Evidence [confirmed by code reading]:
 Unknown, needs Mint: whether Mint has an SSH server today.
 
 Owner questions still open: OD-64, OD-65, OD-66 (unchanged; listed in Revision 3).
+
+## Revision 4, part 2: owner answers OD-64 to OD-66 (2026-12-18)
+
+Work tip (last commit before this section): `f678127`.
+
+Input: `206e_V3-5-ADR-rev4_claude.md`. That brief was written against `04f9d79`. Its item 4, the worker kill switch, was already on the branch as Section 21 (`039a132`), so nothing was added for it.
+
+What changed:
+- **OD-64 = B.** New Section 18.4: per-address limits that each deployment sets.
+  - `MINICLOUD_MAX_CONNS_PER_ADDRESS`, `MINICLOUD_AUTH_FAILURES_BEFORE_BAN`, `MINICLOUD_AUTH_FAILURE_WINDOW`, `MINICLOUD_AUTH_BAN_DURATION`, `MINICLOUD_LIMIT_EXEMPT_ADDRESSES`, `MINICLOUD_LIMIT_IPV6_PREFIX`, `MINICLOUD_LIMIT_TABLE_MAX`.
+  - Placeholder defaults, `0` = off, invalid values refuse startup, and runbook guidance on choosing the numbers.
+  - Shared addresses (office or carrier NAT) are the reason the limits are per deployment.
+  - An allowlist is needed (VPN range, office NAT); loopback is always exempt.
+  - `X-Forwarded-For` is not trusted.
+  - New slice V3-5k, with tests and a Gemini audit. RA-3, the security table and the gate are updated, and AM-16 covers ADR-0025 Section 8.3.
+- **OD-65.** Retention on Mint is now a set of settings: `--keep-days`, `--keep-weekly`, `--keep-min`. The owner's setup is 7 days + 4 weekly + newest 28. Disk cost is not estimated; the drill records the dump size.
+- **OD-66 = A, as a principle.** The recovery time after a compromise is each deployment's choice; MiniCloud enforces no time. The owner's own target is "same day", and 1 hour stays for plain database loss. Recorded in Sections 2, 12 and 20.5, with the principle "the coordinator controls the workers, but the user must control the coordinator".
+- `docs/post-v1/OPEN_DECISIONS.md`: OD-64 to OD-66 answered. `docs/agents/TASKS.md`: status.
+- No Go code.
+
+Disclosed limit: per-address limits do not stop many attacking addresses (a botnet), or an attacker behind the same carrier NAT as a developer.
+
+Owner questions still open: none.
