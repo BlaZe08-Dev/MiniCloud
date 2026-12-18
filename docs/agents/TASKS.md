@@ -405,6 +405,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: ADR-0028 (backup to the OD-26 RPO of 6 hours, restore drill for C8, `/metrics` for C9, ops docs, reproducible release and README clean-checkout setup, slices V3-5a to V3-5f, owner questions); record the OD-26 RPO answer and the new questions in `docs/post-v1/OPEN_DECISIONS.md`. Design only: no Go code, migration or script.
 - Owned files: `docs/adr/0028-operations-backup-metrics.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5-ADR.md`.
 
+### V3-5-ADR-audit — Audit ADR-0028 (Revisions 1–4) and V3-5-ADR handoff (docs only)
+- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5-ADR-audit`, from `origin/agent/claude/V3-5-ADR` (`f62d5ba`). Status: done, verdict APPROVE WITH FINDINGS (4 major, 5 minor; 17 code/stdlib citations verified; `make test-docs` pass).
+- Owned files: `docs/agents/reviews/V3-5-ADR-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5-ADR-audit.md`.
+
 ## Done
 
 | ID | Title | Merged in |
