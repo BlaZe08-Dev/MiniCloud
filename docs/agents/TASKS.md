@@ -380,6 +380,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4b`, merged `origin/agent/claude/V3-4b-audit` (`d67bb45`) and `origin/main` (`41bfb9f`). Status: done; F-1 to F-9 fixed, 20x `-race` pass, 6 mutant proofs pass, `make test-security` and `make gate` pass.
 - Owned files: `tests/faultinject/tls_realproc_test.go`, `tests/faultinject/realproc_test.go`, `docs/fault-injection-plan.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4b-fix1.md`.
 
+### V3-4e1 — Two-machine run record, run fixes, worker systemd unit
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4e1`, based on `origin/main` at `4f18290`. Runs in parallel with V3-4e2 (Gemini). Status: done, awaiting audit; run of 2026-12-18 recorded (accepted by the owner, T6a a hardware limit of machine 2), F-V3-4a-1 fixed, cancelled requests logged at INFO, script fixes (F-V3-4d-audit-1, F-V3-4d-audit-2, T4 keep-off, T7 `nmcli`), unit file and runbook Part 6. The unit test on machine 2 is not run.
+- Owned files: `docs/runs/2026-12-18-two-machine.md`, `scripts/test-two-machine.sh`, `deployments/systemd/minicloud-worker.service`, `docs/runbooks/remote-worker.md`, `internal/worker/enroll.go`, `internal/worker/client.go`, `internal/worker/enroll_test.go`, `internal/api/handlers.go`, `internal/api/cancel_log_internal_test.go`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4e1.md`.
+
 ## Done
 
 | ID | Title | Merged in |
