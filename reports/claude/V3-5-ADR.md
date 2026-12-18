@@ -180,3 +180,28 @@ What changed:
 Disclosed limit: per-address limits do not stop many attacking addresses (a botnet), or an attacker behind the same carrier NAT as a developer.
 
 Owner questions still open: none.
+
+## Fix round 1 (2026-12-18)
+
+Work tip (last commit before this section): `1a3f228` (merge of `origin/agent/gemini/V3-5-ADR-audit` `1a3f228`; `origin/main` already merged).
+
+Input: `208_V3-5-ADR-fix1_claude.md`, the audit `docs/agents/reviews/V3-5-ADR-audit.md` (F-V3-5-ADR-1 to 9) and orchestrator finding F-10. Old revision text that was wrong is rewritten in place; the history is kept only in the new "Fix round 1" note at the top of the ADR. Status stays **Proposed**.
+
+Line numbers are in `docs/adr/0028-operations-backup-metrics.md` after this round unless another file is named.
+
+| Finding | What changed | Lines |
+|---|---|---|
+| F-1 (Revision 2 account text) | Section 15 unit sketch now `User=minicloud`, `EnvironmentFile=/etc/minicloud/coordinator.service.env`, binary in `/usr/local/lib/minicloud/`, no `ExecStartPre`/`docker`; "dedicated account not taken" removed; owner commands use `sudo -u minicloud`. OD-62 answer rewritten. Local worker unit (Section 19.1) also had the problem: now `User=minicloud`, CA in `/etc/minicloud/tls/`, `StateDirectory=minicloud-worker`, `RestartPreventExitStatus=78`. Section 20.3 rewritten to describe the design, not a change to Section 15 | 648–686, 496, 852–880, 1002–1015 |
+| F-2 (read-back race) | Upload order: dump, read back over a `cache=none` mount, **then** write the `.sha256` (temporary name, rename), then record in the sent list. The mover only acts on a final `.sha256`, so it cannot take a file before Zorin's read-back; explanation of why there is no race. Mover copies into `archive/` with `cp -n`, `already archived` for a second send with the same checksum, quarantine (now outside the share) otherwise | 162, 166–169, 178–185, 931–938 |
+| F-3 (puller after restore) | Anchor check before every pull (`after_id=<cursor-1>&limit=1` must return the held event); empty or different → writes nothing, logs `audit sequence changed`, exits non-zero until `--reset-cursor <n>`, which starts a new file. Runbook step 10 resets the cursor to the restored database's `max(id)`. Planned tests, V3-5i row, security row | 987–992, 1054, 367, 400 |
+| F-4 (table full of bans) | Eviction order: idle entry, expired ban, active ban ending soonest; never an entry with an open connection (table max must exceed `MINICLOUD_MAX_CONNS`). Trade-off stated (fails open on bans, keeps hard limits closed). Exempt addresses and loopback never enter the table and bypass the global cap; this changes `LimitListener` (slot before `Accept`, `internal/api/limits.go:110-121`), recorded in AM-16. Owner exempts Mint's two addresses. Tests, security row | 802, 808–827, 836–838, 434, 401 |
+| F-5 (Section 3.4/3.5 leftovers) | `incoming/` is `mcbackup:blazeee` `2770`, `create mask = 0640`, `force group`, so the mover can read it; `MINICLOUD_BACKUP_COPY_DIRS="/mnt/mint-lan /mnt/mint-ts"`; 3.4 split into Zorin pruning (7 days + sent list) and Mint retention (mover settings, OD-65); 20.1 table updated | 141–149, 168–170, 925–928 |
+| F-6 (metric missing) | `minicloud_address_limited_total` and the new `minicloud_limit_table_evictions_total` added to Section 5.2. Every `minicloud_*`, `go_*`, `process_*` name in the ADR checked against the table with `grep`: all present | 275–276 |
+| F-7 (dependencies, cross-reference) | V3-5g depends on V3-5i and V3-5j too; Section 20.4 step 3 cites Section 20.6 | 362, 1028 |
+| F-8 (`worker distrust`) | Step 1 hashes each parsed certificate's DER (`x509.Certificate.Raw`), refuses a file with none; startup and `worker enroll` refuse if any certificate matches. New step 0 refuses (exit 1) a state directory with no identity and no marker. Section 21.3 documents `--state-dir` / `MINICLOUD_NODE_STATE_DIR` with the unit and the account (`sudo -u minicloud`). Tests | 1126–1127, 1158–1167, 1185–1186 |
+| F-9 (OPEN_DECISIONS rows) | OD-62 row gets its slice column and the `minicloud` account; OD-66 duplicate column removed; OD-59 points retention to OD-65. All OD-57 to OD-66 rows checked to have 6 fields | `docs/post-v1/OPEN_DECISIONS.md` 63, 66, 70 |
+| F-10 (re-send every hour) | Zorin's own `sent.list` decides what to send; `incoming/` is never read for it; local pruning requires the sent list; a missing list sends only the newest dump (no flood); slice V3-5a tests | 176, 186–187, 148, 356 |
+
+Not changed: no Go code, script or unit file (design only). Not run: none of the new behaviour; all of it is [Proposed] or [Inferred] (`rename(2)` atomicity over SMB, `cache=none`).
+
+Owner questions still open: none. The owner decides on Accepted.

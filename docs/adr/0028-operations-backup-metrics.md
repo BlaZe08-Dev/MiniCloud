@@ -15,13 +15,22 @@
 
 The principle behind all three: **"the coordinator controls the workers, but the user must control the coordinator"** [Decided: owner, 2026-12-18].
 
+**Fix round 1 (2026-12-18, same day; task V3-5-ADR-fix1).** Fixes every finding of the Gemini audit (`docs/agents/reviews/V3-5-ADR-audit.md`, F-V3-5-ADR-1 to 9) and orchestrator finding F-10. Older revision text that contradicted later decisions is rewritten in place, so the body reads as one design and only these notes keep the history:
+- Sections 15 and 19.1 and OD-62 describe only the `minicloud` account and `/etc/minicloud/` (the owner-account sketch of Revision 2 is gone).
+- The copy to Mint no longer reads back files the mover may already have taken, and no longer uses the contents of `incoming/` to decide what to send: Zorin keeps its own sent list, and local pruning depends on it (Sections 3.4, 3.5, 20.1).
+- The audit puller detects a sequence that went backwards or was rewritten, and the compromise runbook resets its cursor (Sections 20.2, 20.4).
+- The per-address limit table has a defined order of eviction when it is full of bans, and exempt addresses never enter it (Section 18.4).
+- `worker distrust` fingerprints each certificate in the CA file and refuses a state directory with nothing in it (Section 21).
+
+The status stays **Proposed**; the owner decides on Accepted.
+
 Design only. No Go code, no migration, no script and no unit file ships with this ADR. Apart from the OD-26 row and the OD rows in `docs/post-v1/OPEN_DECISIONS.md`, it edits no other document: every other change is listed as AM-n (Section 11) and applied by the slice that implements it. Owner questions are OD-57 to OD-66 (Section 12); all are answered.
 
 Builds on [ADR 0009](0009-postgres-persistence-and-driver.md) (PostgreSQL 16, pgx v5, image pinning), [ADR 0010](0010-migrations-policy.md) (forward-only migrations), [ADR 0012](0012-security-and-adversarial-testing-workflow.md) (gates, no invented numbers), [ADR 0025](0025-authentication-and-transport-security.md) (`on` mode, tokens, scopes) and [ADR 0027](0027-multi-machine.md) (the two-machine setup).
 
 ### Labels
 
-- **[Decided: owner, 2026-12-18]**: an owner answer given for this task (Revision 1 or 2).
+- **[Decided: owner, 2026-12-18]**: an owner answer given for this task (any revision).
 - **[Decided: source]**: an accepted ADR, the roadmap, `AGENTS.md`, a run record, or merged code at `a8a46b1` (confirmed by code reading unless marked otherwise).
 - **[Proposed]**: this ADR's design choice; the implementing slice may refine it and records any change in its report.
 - **[Proposed; placeholder]**: a number chosen for the design, not measured.
@@ -121,7 +130,7 @@ RandomizedDelaySec=5min
 ```
 
 - `Persistent=true` runs a missed slot at the next boot; a slot that passes during suspend runs right after resume [Inferred: `systemd.timer(5)`].
-- **Why a system timer and not the user timer of Revision 1:** the coordinator now starts at boot without a login (Section 15), so the database can be written while no user manager runs; a user timer would then miss writes unless lingering is on. A system timer needs no login, matches the coordinator unit, and its service runs as the owner, who can already run `docker exec` on `minicloud-postgres` (`AGENTS.md` section 9). Installing it needs `sudo` once (owner). [Proposed]
+- **Why a system timer, not a user timer:** the coordinator starts at boot without a login (Section 15), so the database can be written while no user manager runs; a user timer would then miss writes unless lingering is on. A system timer needs no login, matches the coordinator unit, and its service runs as the owner, who can already run `docker exec` on `minicloud-postgres` (`AGENTS.md` section 9). Installing it needs `sudo` once (owner). [Proposed]
 - The unit, its `User=` and paths are a **generic product feature** shipped as a template in `deployments/systemd/` (like `minicloud-worker.service`); the values filled in are **owner setup only**.
 - **Before every migration** (`./bin/migrate`, a release upgrade) the owner runs the same backup by hand first: migrations are forward-only, so a dump is the only way back (ADR-0010) [Proposed; runbook step].
 
@@ -131,41 +140,54 @@ RandomizedDelaySec=5min
 
 | Copy | Location | Retention |
 |---|---|---|
-| Local | `~/minicloud-backups/` on Zorin, directory `0700`, files `0600` | **the last 7 days** (about 28 dumps) [Decided: owner, 2026-12-18] |
-| Off-machine | `archive/` on Mint, outside every share, filled by the mover from the drop box (Section 20.1), owner-only `0700` / `0600` | settings, applied **on Mint**; owner's setup **7 days + 4 weekly**, never fewer than the newest 28 [Decided: owner, 2026-12-18, OD-60, OD-65] (Section 20.1) |
+| Local | `~/minicloud-backups/` on Zorin, directory `0700`, files `0600` | **the last 7 days** (about 28 dumps) [Decided: owner, 2026-12-18], and never a dump missing from the sent list |
+| Off-machine | `/srv/minicloud/archive/` on Mint, outside every share, filled by the mover from the drop box `incoming/` (Section 20.1), owner-only `0700` / `0600` | the mover's settings `--keep-days`, `--keep-weekly`, `--keep-min`, applied **on Mint**; owner's setup **7 days + 4 weekly**, never fewer than the newest 28 [Decided: owner, 2026-12-18, OD-60, OD-65] (Section 20.1) |
 | Before a migration | `~/minicloud-backups/pre-migrate/` | kept until the owner deletes it [Proposed] |
 
-Pruning on either side deletes only dumps older than 7 days, and never a local dump that is not yet on Mint (Section 3.5 item 5) [Proposed].
+Two separate rules [Proposed]:
+- **On Zorin**, the backup script deletes a local dump only when it is older than 7 days **and** its name and checksum are in Zorin's sent list (Section 3.5 step 3.4). A dump that never reached Mint is kept, whatever its age (Section 3.5 step 7).
+- **On Mint**, only the mover deletes, and only by its retention settings (Section 20.1). Zorin cannot delete anything in `archive/`.
 
 Local copies protect against a damaged database or volume (a bad migration, `docker volume rm`, a corrupt page). They do not protect against losing the laptop's disk; the Mint copy does. Disk use is unknown until the first dump (Section 4.4).
 
 ### 3.5 Getting the copy to Mint over Samba, and when Mint is unreachable
 
-**Revision 3:** Zorin writes only into a drop box (`minicloud-incoming`) with its own Samba account `mcbackup`. A mover on Mint archives each dump where Zorin cannot reach it, and runs retention there (Section 20.1). Below, "the share" and `minicloud-backups/` mean that drop box, and the retention of Section 3.4 for the Mint copy is done by the mover, not by Zorin.
+Zorin writes only into a drop box: the Samba share `minicloud-incoming` on Mint, through its own Samba account `mcbackup`. A mover on Mint archives each dump where Zorin cannot reach it and runs retention there (Section 20.1). Below, "the share" means that drop box, and the Mint retention of Section 3.4 is the mover's, not Zorin's.
 
-**Transport: the existing Samba/SMB shared folder on Mint, over the home Wi-Fi in Kolkata and over Tailscale when away** [Decided: owner, 2026-12-18, OD-59]. [Proposed] How:
+**Transport: the existing Samba/SMB service on Mint, over the home Wi-Fi in Kolkata and over Tailscale when away** [Decided: owner, 2026-12-18, OD-59]. [Proposed] How:
 
 **Mounting, without a password in any script or command line.** Zorin gets two `/etc/fstab` entries for the **same** share, one per path, both mounted on demand by systemd (owner setup only, `sudo` once):
 
 ```text
-//192.168.1.14/<share>   /mnt/mint-lan  cifs  credentials=/etc/minicloud/smb-backup.cred,uid=neelesh,gid=neelesh,dir_mode=0700,file_mode=0600,noauto,nofail,_netdev,x-systemd.automount,x-systemd.mount-timeout=15s,x-systemd.idle-timeout=10min  0 0
-//100.86.149.114/<share> /mnt/mint-ts   cifs  (same options)  0 0
+//192.168.1.14/minicloud-incoming   /mnt/mint-lan  cifs  credentials=/etc/minicloud/smb-backup.cred,uid=neelesh,gid=neelesh,dir_mode=0700,file_mode=0600,cache=none,noauto,nofail,_netdev,x-systemd.automount,x-systemd.mount-timeout=15s,x-systemd.idle-timeout=10min  0 0
+//100.86.149.114/minicloud-incoming /mnt/mint-ts   cifs  (same options)  0 0
 ```
 
 - The Samba user name and password live only in `/etc/minicloud/smb-backup.cred` (`root:root`, `0600`), the format `mount.cifs(8)` reads through `credentials=`. The mount is done by systemd as root; the backup script never sees the password and never calls `mount` [Inferred: `mount.cifs(8)`, `systemd.mount(5)`]. `mount.cifs` is present on Zorin [Executed: `which`].
-- `<share>` is `minicloud-incoming` and the account is `mcbackup` (Revision 3, Section 20.1), not the owner's own share or account. V3-5g records the names in the run record, never the password.
-- `uid=`, `dir_mode=` and `file_mode=` only change what Zorin shows. **What protects the files on Mint is Mint's side** [Inferred: CIFS semantics]: the `minicloud-backups/` directory belongs to the owner's Unix account on Mint with mode `0700`, the share writes new files `0600` (`create mask = 0600`, `directory mask = 0700`), and the share allows no guest. V3-5g checks this on Mint, read-only (`ls -ld`, `testparm -s`) — **needs Mint**.
+- The account is `mcbackup`, not the owner's own Samba account (Section 20.1). V3-5g records the share and account names in the run record, never the password.
+- `cache=none` makes every read go to Mint instead of Zorin's page cache, so the read-back of step 3b checks the bytes Mint holds [Inferred: `mount.cifs(8)`, option `cache=`].
+- `uid=`, `dir_mode=` and `file_mode=` only change what Zorin shows. **What protects the files on Mint is Mint's side** [Inferred: CIFS semantics]: the share's path `/srv/minicloud/incoming` belongs to the Unix account `mcbackup` (no shell) with the owner's group (`blazeee` on Mint) and mode `2770`, so the mover, running as the owner's account, can read and remove what Zorin wrote. The share has `valid users = mcbackup`, `create mask = 0640`, `directory mask = 2770`, `force group = blazeee` and no guest. `archive/` and `quarantine/` are outside every share (Section 20.1). V3-5g checks this on Mint, read-only (`ls -ld`, `testparm -s`) — **needs Mint**.
 
-**Choosing the path (generic product feature).** The backup script reads an ordered list of copy destinations, `MINICLOUD_BACKUP_COPY_DIRS="/mnt/mint-lan/minicloud-backups /mnt/mint-ts/minicloud-backups"`, and uses the **first one that contains the marker file `.minicloud-backup-target`**. The marker is created once by the owner on Mint. Without it, a failed mount would leave an empty local directory that looks writable, and dumps would silently land on Zorin's own disk. The script knows nothing about Wi-Fi or Tailscale: in Kolkata the first entry answers; in Durgapur the first times out after `x-systemd.mount-timeout` and the second answers. [Proposed]
+**Choosing the path (generic product feature).** The backup script reads an ordered list of copy destinations, `MINICLOUD_BACKUP_COPY_DIRS="/mnt/mint-lan /mnt/mint-ts"` (each is the root of the drop box), and uses the **first one that contains the marker file `.minicloud-backup-target`**. The owner creates the marker once in `/srv/minicloud/incoming` on Mint; the mover ignores it, because it does not match the dump name pattern. Without the marker, a failed mount would leave an empty local directory that looks writable, and dumps would silently land on Zorin's own disk. The script knows nothing about Wi-Fi or Tailscale: in Kolkata the first entry answers; in Durgapur the first times out after `x-systemd.mount-timeout` and the second answers. [Proposed]
 
-**Steps**
+**Steps** [Proposed]
 
 1. The dump and checks complete locally first. The copy step runs after, and its failure never deletes or hides the local dump.
-2. The copy step sends **every local dump that Mint does not have yet** (`rsync -rt --ignore-existing` of the directory, not of the newest file), so a missed copy is caught up by the next run.
-3. After the copy, each new file's `.sha256` is checked by reading the file back through the mount, and only then is the run marked "off-machine OK".
-4. **Retry:** a second timer, `minicloud-backup-copy.timer`, runs the copy step alone every hour (`Persistent=true`); it sends nothing when Mint is up to date. So a copy missed because Mint or Tailscale was down is retried within an hour of the path coming back, not only at the next 6-hourly dump. [Proposed; placeholder interval]
-5. **Mint or Tailscale unreachable:** every destination fails within its mount timeout. The local dump stays, the copy unit exits non-zero, and the journal records `offsite copy failed: no reachable destination` (no paths of secrets, no URLs, no credentials). Local pruning never deletes a dump that is not yet on Mint, even past 7 days. Dumps kept for that reason are named in the journal. [Proposed]
-6. **Warning:** a failed copy unit shows in `systemctl --failed`. Once the newest copy on Mint is older than 24 hours, every run also logs `offsite copy stale since <UTC time>` at warning level. The owner checks with `systemctl list-timers 'minicloud-backup*'` and `journalctl -u minicloud-backup-copy -n 5`; the ops runbook (V3-5d) says so. A desktop notification is **owner setup only**, if wanted. [Proposed; placeholder 24 h]
+2. **What to send comes from Zorin's own sent list**, `~/minicloud-backups/sent.list` (`0600`): one line per delivered dump with its name, its SHA-256 and the UTC time of delivery. The copy step sends every local dump whose name is not in the list, oldest first, so a missed copy is caught up by the next run. It never lists or reads `incoming/` to decide: the mover empties `incoming/` every 10 minutes, so its contents say nothing about what Mint holds. A dump that is in the list is never sent again.
+3. **Upload order, for each dump:**
+   1. Write `<name>.dump` into the share. A leftover file of the same name from a crashed run is overwritten.
+   2. Read it back through the mount and compare its SHA-256 with the local `.sha256`. On a mismatch, delete it from the share and fail this dump.
+   3. Only then write the checksum as `<name>.dump.sha256.tmp` and rename it to `<name>.dump.sha256`.
+   4. Append the dump's line to `sent.list` and flush it to disk. This is "off-machine OK".
+
+   **Why this has no race with the mover:** the mover touches a dump only once its final `<name>.dump.sha256` exists (Section 20.1). Until step 3.3, the dump is invisible to the mover, so the read-back of step 3.2 always finds the file it just wrote. After step 3.3, Zorin reads nothing more from the share. The rename makes the checksum file appear whole, so the mover never reads half a checksum [Inferred: `rename(2)` on Mint's local filesystem is atomic, and Samba performs an SMB rename with it]. A half-written dump is never moved for the same reason.
+
+   "Off-machine OK" means the verified bytes are on Mint's disk: in `incoming/` until the mover's next run, then in `archive/`. Losing the laptop no longer loses that dump. It does not prove that the mover archived it; a broken mover shows on Mint (`systemctl --failed`, the mover's journal), because Zorin cannot see `archive/` by design (Section 20.1).
+4. **Crash between steps 3.3 and 3.4:** the next run sends the dump again. The mover then finds the same name with the same checksum in `archive/`, deletes the copy in `incoming/` and logs `already archived` (Section 20.1). A second send is therefore harmless.
+5. **Sent list missing or unreadable:** the copy step does **not** send every local dump again, because a burst of 28 dumps would hit the mover's byte limit (Section 20.1). It sends only the newest dump, starts a new list, logs `sent list missing; older dumps not resent` at warning level, and exits non-zero once, so it shows in `systemctl --failed`. Older local dumps are then not in the list, so local pruning keeps them until the owner checks Mint's `archive/` and adds their lines by hand, or deletes them (runbook step).
+6. **Retry:** a second timer, `minicloud-backup-copy.timer`, runs the copy step alone every hour (`Persistent=true`); it sends nothing when every local dump is in the sent list. So a copy missed because Mint or Tailscale was down is retried within an hour of the path coming back, not only at the next 6-hourly dump. [Proposed; placeholder interval]
+7. **Mint or Tailscale unreachable:** every destination fails within its mount timeout. The local dump stays, the copy unit exits non-zero, and the journal records `offsite copy failed: no reachable destination` (no paths of secrets, no URLs, no credentials). Local pruning never deletes a dump that is not in the sent list, even past 7 days (Section 3.4). Dumps kept for that reason are named in the journal.
+8. **Warning:** a failed copy unit shows in `systemctl --failed`. Once the newest line in the sent list is older than 24 hours, every run also logs `offsite copy stale since <UTC time>` at warning level. The owner checks with `systemctl list-timers 'minicloud-backup*'` and `journalctl -u minicloud-backup-copy -n 5`; the ops runbook (V3-5d) says so. A desktop notification is **owner setup only**, if wanted. [Proposed; placeholder 24 h]
 
 ### 3.6 What the dump contains, and how it is protected
 
@@ -173,7 +195,7 @@ Local copies protect against a damaged database or volume (a bad migration, `doc
 
 - **Permissions: private files, owner-only, on both machines; no encryption** [Decided: owner, 2026-12-18, OD-60]. [Proposed] `umask 077`; directories `0700`, files `0600`; on Mint, enforced by the share and directory settings of Section 3.5, not by Zorin's mount options.
 - Consequence [Inferred]: anyone with root on Mint, or with the owner's Samba password, can read job payloads and outputs in the dumps. The owner accepted this with OD-60.
-- **Not in the dump** [Proposed]: the files in `~/.config/minicloud-tls/`. `ca.key` is the root of trust, so it is not copied off the laptop by default. After a total loss of Zorin the owner makes a new CA and re-enrolls Mint, which the runbook already covers (Mint was re-enrolled after the revoke check of the 2026-12-18 run, `HEALTHY` again at 15:27:00, `docs/runs/2026-12-18-two-machine.md`; that run did not time re-enrollment on its own).
+- **Not in the dump** [Proposed]: the TLS files (`~/.config/minicloud-tls/` today, `/etc/minicloud/tls/` once the service of Section 15 is installed). `ca.key` is the root of trust, so it is not copied off the laptop by default. After a total loss of Zorin the owner makes a new CA and re-enrolls Mint, which the runbook already covers (Mint was re-enrolled after the revoke check of the 2026-12-18 run, `HEALTHY` again at 15:27:00, `docs/runs/2026-12-18-two-machine.md`; that run did not time re-enrollment on its own).
 
 ### 3.7 Integrity check
 
@@ -250,6 +272,8 @@ This proves the file is a complete archive, not that it restores. Only the drill
 | `minicloud_http_request_duration_seconds` | histogram | `route` |
 | `minicloud_auth_failures_total` | counter | `kind` (`token`, `cert`, `enroll`), `reason` (the fixed causes the auth middleware already logs) |
 | `minicloud_rate_limited_total` | counter | `limit` (the ADR-0025 Section 8 limits) |
+| `minicloud_address_limited_total` | counter | `reason` (`conns`, `banned`); added by V3-5k (Section 18.4) |
+| `minicloud_limit_table_evictions_total` | counter | `kind` (`idle`, `expired_ban`, `active_ban`); added by V3-5k (Section 18.4) |
 | `minicloud_jobs` | gauge | `state` (the nine job states) |
 | `minicloud_workers` | gauge | `status` |
 | `minicloud_job_submissions_total` | counter | `task_type` (allowlisted types only) |
@@ -329,22 +353,22 @@ The clean-clone run must not start a second compose project against the owner's 
 
 | Slice | Content | Needs owner / Mint | Depends on |
 |---|---|---|---|
-| V3-5a | `scripts/backup-db.sh` (Sections 3.2 to 3.7: dump, checks, ordered copy destinations with marker file, 7-day retention), `deployments/systemd/minicloud-backup.{service,timer}` and `minicloud-backup-copy.{service,timer}` as templates, runbook part (including the CIFS `fstab` lines and credentials file as owner setup); tests against the agent's own test database and local temporary directories standing in for the mounts: name guard refuses other names, failed dump leaves no final file, `pg_restore --list` check, retention keeps uncopied dumps, a destination without the marker is skipped, the second destination is used when the first is missing, no reachable destination does not fail the local dump | none (OD-58 to OD-60 answered); no Mint to write it | — |
+| V3-5a | `scripts/backup-db.sh` (Sections 3.2 to 3.7: dump, checks, ordered copy destinations with marker file, sent list, upload order with the checksum written last, 7-day local retention gated by the sent list), `deployments/systemd/minicloud-backup.{service,timer}` and `minicloud-backup-copy.{service,timer}` as templates, runbook part (including the CIFS `fstab` lines and credentials file as owner setup); tests against the agent's own test database and local temporary directories standing in for the mounts: name guard refuses other names, failed dump leaves no final file, `pg_restore --list` check, retention keeps dumps missing from the sent list, the copy step never reads `incoming/` to choose what to send, the checksum file appears only after the read-back, a missing sent list sends only the newest dump, a destination without the marker is skipped, the second destination is used when the first is missing, no reachable destination does not fail the local dump | none (OD-58 to OD-60 answered); no Mint to write it | — |
 | V3-5b | `scripts/restore-drill.sh` and the restore runbook (Section 4), G1 break-glass step; rehearsal on a dump of the agent's own test database, recorded | none (RTO 1 h decided) | V3-5a |
 | V3-5c | `/metrics` (Section 5): `internal/metrics`, series, `metrics:read`, pool and query timing, cardinality and leak tests, mutation proofs | none | — |
 | V3-5d | Runbook index, coordinator runbook, `deployments/systemd/minicloud-coordinator.service` and local worker unit templates (Sections 15, 19), metrics runbook with an example Prometheus scrape configuration for Mint (Section 16), two-place network runbook (Section 14) with each step marked generic or owner setup | answer to OD-63 for the Mint `/etc/hosts` step | V3-5c |
 | V3-5e | `make release`, `make verify-release`, `make build -trimpath`, README "From a clean checkout", recorded clean-clone run | none | — |
 | V3-5f | **Owner run:** install the backup timers, first copy to Mint, the restore drill on the real dump timed against the RTO, recorded in `docs/runs/<date>-restore-drill.md`; ADR build record, AM-n | **yes, owner and Mint** | V3-5a, V3-5b merged; V3-5g Kolkata part (the CIFS mounts) |
-| V3-5g | **Owner run, two places:** in Kolkata: reissue the server certificate, coordinator bind `0.0.0.0:8443`, `ufw` rules per interface, Tailscale firewall check, Mint `/etc/hosts` per OD-63, CIFS mounts and marker file, coordinator service, Prometheus on Mint; local worker `zorin-1` enrolled and started with the coordinator (Section 19); prove a job reaches `SUCCEEDED` and Prometheus shows `up == 1`, then turn Wi-Fi off and prove a job still succeeds on `zorin-1` (Section 19.2). In Durgapur, on the next trip: Zorin boots with no file edited, the coordinator starts, Mint's worker is `HEALTHY` again over Tailscale, a job succeeds, a backup copy lands through `/mnt/mint-ts`. Recorded in `docs/runs/<date>-two-places.md` | **yes, owner and Mint; Durgapur part needs the trip** | V3-5a, V3-5c, V3-5d merged |
+| V3-5g | **Owner run, two places:** in Kolkata: reissue the server certificate, coordinator bind `0.0.0.0:8443`, `ufw` rules per interface, Tailscale firewall check, Mint `/etc/hosts` per OD-63, CIFS mounts and marker file, coordinator service, Prometheus on Mint; local worker `zorin-1` enrolled and started with the coordinator (Section 19); prove a job reaches `SUCCEEDED` and Prometheus shows `up == 1`, then turn Wi-Fi off and prove a job still succeeds on `zorin-1` (Section 19.2). In Durgapur, on the next trip: Zorin boots with no file edited, the coordinator starts, Mint's worker is `HEALTHY` again over Tailscale, a job succeeds, a backup copy lands through `/mnt/mint-ts`. Recorded in `docs/runs/<date>-two-places.md` | **yes, owner and Mint; Durgapur part needs the trip** | V3-5a, V3-5c, V3-5d, V3-5i, V3-5j merged |
 
 | V3-5h | RA-1 several listen addresses (`internal/config`, `cmd/coordinator`, `docs/configuration.md`), RA-6 ordered coordinator URLs in the worker and `mc` (`internal/worker`, `cmd/mc`), RA-2 remote-access runbook, RA-5 runbook note | none | — |
 | V3-5k | RA-3 per-address limits (Section 18.4): settings and their validation, the limit at accept, the failure counter and ban, allowlist, IPv6 prefix, table bound, metric, runbook "choosing the limits"; tests of Section 18.4 with mutation proofs; audit by Gemini | none | V3-5c (metric) |
 
-| V3-5i | `audit:read` scope, `after_id` oldest-first on `GET /v1/admin/audit`, `mc admin audit --after-id --json`, the Mint puller unit template and runbook part (Section 20.2); tests and mutation proofs | none | — |
+| V3-5i | `audit:read` scope, `after_id` oldest-first on `GET /v1/admin/audit`, `mc admin audit --after-id --json`, the Mint puller with its anchor check and `--reset-cursor`, its unit template and runbook part (Section 20.2); tests and mutation proofs | none | — |
 
 | V3-5j | `worker distrust` (Section 21): `cmd/worker`, `internal/worker` (startup check, once-per-second marker check, exit 78, refuse enroll against a distrusted CA), `RestartPreventExitStatus=78` in the worker unit templates, runbook; tests of Section 21.5 with mutation proofs | Mint for the owner check only (V3-5g) | — |
 
-V3-5a also builds the Mint mover with its no-overwrite, never-newest-28 and byte-limit tests (Section 20.1), and V3-5d also writes the "coordinator compromised" runbook with its revoke-everything SQL, tested against an agent test database (Section 20.4). V3-5g installs the drop box, the mover, the puller and the `minicloud` account.
+V3-5a also builds the Mint mover with its tests (Section 20.1): it ignores a dump without its final checksum file, no overwrite, `already archived` for a second send with the same checksum, quarantine for a different one, never-newest-28, byte limit, and V3-5d also writes the "coordinator compromised" runbook with its revoke-everything SQL, tested against an agent test database (Section 20.4). V3-5g installs the drop box, the mover, the puller and the `minicloud` account.
 
 V3-5a, V3-5c, V3-5e, V3-5h and V3-5i can run in parallel. **Gate (V3-5 exit and the C8 part of the V3 gate):** V3-5f's recorded drill within the RTO, V3-5c merged with its tests, the V3-5e clean-clone run recorded, the Kolkata part of V3-5g recorded, V3-5h, V3-5i, V3-5j and V3-5k merged (owner requirements, Sections 18, 20 and 21; not part of the C8 condition). The Durgapur part of V3-5g is recorded when the owner next travels; it is not a gate condition, because a gate must not wait for a trip [Proposed].
 
@@ -373,6 +397,8 @@ V3-5a, V3-5c, V3-5e, V3-5h and V3-5i can run in parallel. **Gate (V3-5 exit and 
 | A developer's worker sees other people's payloads | Known limit RA-4: approve such a worker only for people who may see every job. |
 | Hacked Zorin deletes or overwrites the Mint backups | Drop box: Zorin writes only to `incoming/`; the archive is in no share; the mover never overwrites and never prunes the newest 28 (Section 20.1). |
 | Hacked Zorin erases its own audit trail | Mint pulls audit events every 5 min with `audit:read`; Zorin holds no credential for that copy (Section 20.2). |
+| A restore or a deleted row makes the puller skip events silently | Anchor check before every pull; the puller stops and alerts until the owner resets its cursor, and a reset starts a new file (Sections 20.2, 20.4 step 10). |
+| A flood of addresses fills the limit table with bans and locks out the owner's workers | Exempt addresses and loopback never enter the table or the global cap; a full table evicts the ban that ends soonest (Section 18.4). |
 | Bug in the coordinator gives root through `docker` | Coordinator under `minicloud`, not in `docker` (Section 20.3). |
 | Stolen laptop | No disk encryption today (Section 20.6); LUKS at the next reinstall. |
 | Hacked coordinator keeps commanding workers after the owner notices | `worker distrust` on each worker: no further request to that coordinator, no restart, old CA refused forever (Section 21). |
@@ -405,7 +431,7 @@ Not covered: ransomware or a mistake that deletes both copies at once (no offlin
 | AM-13 | ADR-0025 Section 3.5, `docs/configuration.md` | Remote developer access over a VPN or a public address is supported through RA-1 and the runbook; `MINICLOUD_HTTP_ADDR` list syntax | V3-5h |
 | AM-14 | ADR-0025 Section 7.1, `docs/protocol.md` | Scope `audit:read`; `after_id` on `GET /v1/admin/audit` | V3-5i |
 | AM-15 | `docs/security/threat-model.md` | "Coordinator machine compromised" row: drop box, audit pull, recovery runbook | V3-5d |
-| AM-16 | ADR-0025 Section 8.3, `docs/configuration.md` | Replace "no per-IP failure limit in V3-2" with the per-address settings of Section 18.4 | V3-5k |
+| AM-16 | ADR-0025 Section 8.3, `docs/configuration.md` | Replace "no per-IP failure limit in V3-2" with the per-address settings of Section 18.4; the global cap accepts first, exempts listed addresses and closes a non-exempt connection when full | V3-5k |
 | AM-12 | `deployments/systemd/minicloud-worker.service` | none needed: it already uses `https://mc-coord:8443` (recorded so nobody adds a Tailscale address to it) | — |
 
 ## 12. Owner questions
@@ -467,7 +493,7 @@ Today's way to put files on Mint is unknown; the 2026-12-18 run copied files wit
 
 ### OD-62: Should the coordinator become a systemd service on Zorin?
 
-**Answered: it starts automatically under systemd, like the Mint worker** (option C, as a system service; Section 15 runs it as the owner's account, as Mint's worker does, instead of a new account).
+**Answered: it starts automatically under systemd, like the Mint worker** (option C: a system service under its own account `minicloud`, not in `docker`, with its files in `/etc/minicloud/`; Sections 15 and 20.3). A local worker `zorin-1` starts with it (Section 19.1).
 
 | Option | Meaning | Example |
 |---|---|---|
@@ -621,9 +647,7 @@ Summary [Inferred]: "both" is not much more code (none in either case). It has t
 
 ## 15. Coordinator service on Zorin
 
-**Revision 3:** the account changes from `neelesh` to a dedicated `minicloud` account that is not in `docker`, the `ExecStartPre` line is dropped, and the files move to `/etc/minicloud/` (Section 20.3). The rest of this section stands.
-
-[Decided: owner, 2026-12-18: starts automatically under systemd, like the Mint worker.] [Proposed] A **system** service that starts at boot and runs as the owner's account, the same pattern as `deployments/systemd/minicloud-worker.service` (`User=blazeee`). The template ships as `deployments/systemd/minicloud-coordinator.service` (generic product feature). The values filled in are owner setup.
+[Decided: owner, 2026-12-18: starts automatically under systemd, like the Mint worker.] [Proposed] A **system** service that starts at boot, built like `deployments/systemd/minicloud-worker.service`, but running under its own system account `minicloud`, which is not in `docker` and not in `sudo` (Section 20.3 gives the reason). The template ships as `deployments/systemd/minicloud-coordinator.service` (generic product feature). The values filled in are owner setup.
 
 ```ini
 # sketch; V3-5d writes the real file
@@ -636,12 +660,11 @@ StartLimitBurst=10
 
 [Service]
 Type=simple
-User=neelesh
-# KEY=value lines (no "export"), 0600, holds MINICLOUD_DATABASE_URL: never on a command line (Hard rule 11)
-EnvironmentFile=/home/neelesh/.config/minicloud/coordinator.service.env
-# PostgreSQL in Docker must accept connections first; a failure here is retried by Restart=
-ExecStartPre=/usr/bin/docker exec minicloud-postgres pg_isready -q
-ExecStart=/home/neelesh/minicloud-run/coordinator
+User=minicloud
+Group=minicloud
+# KEY=value lines (no "export"), root:minicloud 0640, holds MINICLOUD_DATABASE_URL: never on a command line (Hard rule 11)
+EnvironmentFile=/etc/minicloud/coordinator.service.env
+ExecStart=/usr/local/lib/minicloud/coordinator
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=30
@@ -653,13 +676,13 @@ ProtectSystem=full
 WantedBy=multi-user.target
 ```
 
-- **PostgreSQL first:** `After=docker.service` orders the unit after the Docker daemon. `minicloud-postgres` comes back by itself (`restart: unless-stopped`, `deployments/docker-compose.yml`), unless the owner stopped the compose project. `ExecStartPre` waits until it accepts connections. If the coordinator starts too early anyway, it exits 1 on the failed ping (`cmd/coordinator/main.go:243-245`) and `Restart=on-failure` tries again [Decided: code for the exit; Proposed for the unit].
+- **PostgreSQL first:** `After=docker.service` orders the unit after the Docker daemon. `minicloud-postgres` comes back by itself (`restart: unless-stopped`, `deployments/docker-compose.yml`), unless the owner stopped the compose project. The unit runs no `docker` command, because `minicloud` has no Docker access: it reaches PostgreSQL over TCP on `127.0.0.1:5433`. If the coordinator starts before the database accepts connections, it exits 1 on the failed ping (`cmd/coordinator/main.go:243-245`) and `Restart=on-failure` tries again every 10 s, at most 10 starts in 10 minutes [Decided: code for the exit; Proposed for the unit].
 - **Both places:** the environment file sets `MINICLOUD_HTTP_ADDR=0.0.0.0:8443` (Section 14.1), so it holds nothing that depends on the place and starts the same in Kolkata and Durgapur. `network-online.target` is only an ordering hint here: the wildcard bind needs no address.
-- **Environment file:** `coordinator.env` from runbook Step 3 uses `export` lines, which `EnvironmentFile=` does not accept [Inferred: `systemd.exec(5)`]. V3-5d writes a plain `KEY=value` file, `0600`, and copies the database URL into it **by the owner**, never by an agent (Hard rule 12 covers the owner's database).
-- **Binary:** the service runs a copy in `~/minicloud-run/`, so `make build` in `~/MiniCloud` does not replace a running binary. An upgrade is: backup by hand, `./bin/migrate`, copy, `sudo systemctl restart minicloud-coordinator` (runbook) [Proposed].
+- **Environment file:** `coordinator.env` from runbook Step 3 uses `export` lines, which `EnvironmentFile=` does not accept [Inferred: `systemd.exec(5)`]. V3-5d writes a plain `KEY=value` file, `/etc/minicloud/coordinator.service.env`, `root:minicloud`, `0640`; the owner copies the database URL into it, never an agent (Hard rule 12 covers the owner's database). Its TLS settings point at `/etc/minicloud/tls/` (`ca.crt`, `ca.key`, `server.crt`, `server.key`, all `root:minicloud`, `0640`; Section 20.3). `admin.tok` stays with the owner, not in `/etc/minicloud/`: the coordinator does not read it.
+- **Binary:** the service runs a copy in `/usr/local/lib/minicloud/` (`root:root`, `0755`), so `make build` in `~/MiniCloud` does not replace a running binary, and the `minicloud` account cannot change its own binary. An upgrade is: backup by hand, `./bin/migrate`, `sudo install` the new binary, `sudo systemctl restart minicloud-coordinator` (runbook) [Proposed].
 - **Sleep:** suspend pauses the service and resume continues it; workers reconnect (ADR-0027 T6b passed) [Decided: run record].
 - **SIGTERM** on stop drains as today (`cmd/coordinator/main.go:304`).
-- A dedicated account (OD-62 C as first written) was not taken. The owner asked for "like the Mint worker", which runs as the owner's account, and a new account would mean moving `ca.key` and the TLS files. Recorded as a possible later hardening step [Proposed].
+- **Owner commands that read these files** (`coordinator ca ...`, `coordinator admin bootstrap`) run with `sudo -u minicloud` and the same environment file, so no copy of `ca.key` stays in the owner's home (runbook, V3-5d) [Proposed].
 
 ## 16. Prometheus on Mint
 
@@ -782,13 +805,26 @@ The private CA stays the trust root in every route; developers get `ca.crt` alon
 | `MINICLOUD_AUTH_BAN_DURATION` | How long a banned address is closed at accept (Go duration) | `5m` | — |
 | `MINICLOUD_LIMIT_EXEMPT_ADDRESSES` | Addresses or CIDR ranges never limited or banned, comma-separated | empty; loopback is always exempt | — |
 | `MINICLOUD_LIMIT_IPV6_PREFIX` | IPv6 sources are counted per prefix of this length, because one host usually owns a whole `/64` | `64` | — |
-| `MINICLOUD_LIMIT_TABLE_MAX` | Most addresses tracked at once. When full, the oldest entry that is not banned is evicted, so the table cannot become the memory target ADR-0025 Section 8.3 warned about | `100000` | — |
+| `MINICLOUD_LIMIT_TABLE_MAX` | Most addresses tracked at once, so the table cannot become the memory target ADR-0025 Section 8.3 warned about. What is evicted when it is full: see "When the table is full" below. Must be larger than `MINICLOUD_MAX_CONNS` (startup refuses otherwise) | `100000` | — |
 
 - **Invalid values refuse startup**, with a message naming the setting (negative numbers, unparsable durations, a window or ban below `1s`, a bad CIDR, a prefix outside 32–128). This follows the pattern of `MINICLOUD_AUDIT_RETENTION` (ADR-0025 Section 9.2).
-- **The existing global connection cap stays** (ADR-0025 Section 8.3). The per-address limit sits in front of it, so one address can no longer take every slot.
+- **The existing global connection cap stays** (ADR-0025 Section 8.3). The per-address limit sits in front of it, so one address can no longer take every slot. Exempt addresses bypass both (below).
 - **Defaults:** chosen for one small office or home setup, and documented as placeholders until a measured run (ADR-0012). The runbook tells a deployment how to choose:
   - per-address connections ≈ (people and workers behind the largest shared address) × 4, plus a margin; a worker holds about 2 keep-alive connections, and `mc` about 1 [Inferred];
   - ban threshold high enough that one person mistyping a token file never reaches it.
+- **When the table is full** [Proposed]. An entry is created for each non-exempt source address (or IPv6 prefix) at accept. When the table is at its maximum and a new address arrives, one entry is evicted, chosen in this order:
+  1. the oldest entry with no open connection and no ban;
+  2. the oldest entry whose ban has already ended;
+  3. the **active ban that ends soonest**.
+  - An entry with an open connection is never evicted, because its connection count would be lost and the per-address limit could be bypassed. At most `MINICLOUD_MAX_CONNS` entries can have an open connection (the global cap counts every non-exempt connection), which is why the table must be larger than the cap. So one of the three choices always exists.
+  - Every eviction of kind 3 counts `minicloud_limit_table_evictions_total{kind="active_ban"}` (Section 5.2), and the coordinator logs `limit table full of bans` at most once a minute.
+  - **Trade-off:** this fails **open** for bans: an attacker with more addresses than the table can get some of its addresses unbanned early. Those addresses still meet the per-address connection limit, the global cap, TLS and tokens, and are banned again after `MINICLOUD_AUTH_FAILURES_BEFORE_BAN` more failures. The rejected choice, refusing every new unknown address while the table is full of bans, fails **closed**: an attacker with 100 000 addresses could then lock out every developer and worker whose address is not exempt for as long as it keeps up the flood. The purpose of RA-3 is to keep legitimate users working, so the design fails open on bans and keeps the hard limits (per-address connections, global cap) closed.
+- **Exempt addresses are never locked out** [Proposed]. Loopback and every address in `MINICLOUD_LIMIT_EXEMPT_ADDRESSES` are checked first at accept, before the table:
+  - they never enter the table, so a flood can neither ban nor evict them;
+  - they do not take a slot of the global cap, so a flood that fills `MINICLOUD_MAX_CONNS` from many addresses does not lock them out either.
+  - This changes the global cap of ADR-0025 Section 8.3 (AM-16): today `LimitListener` takes a slot **before** `Accept` (`internal/api/limits.go:110-121`), so it cannot see the address, and a full cap makes every new connection wait in the kernel backlog. V3-5k accepts first, exempts by address, and closes a non-exempt connection at once when the cap is full. Workers already retry with backoff; `mc` reports a connection error.
+  - The cost: an exempt host is limited only by the operating system. So only machines the deployment runs itself belong on the list.
+  - **Owner setup:** the owner lists Mint's two addresses, `MINICLOUD_LIMIT_EXEMPT_ADDRESSES=192.168.1.14,100.86.149.114`, in the coordinator's environment file. Mint's worker and Prometheus share those addresses, so neither can be banned by a flood or by the other. `zorin-1` and `mc` on Zorin use loopback, which is always exempt.
 - **Allowlist: needed, small.**
   - It covers known ranges where many legitimate users share an address and no stranger is present: the company's VPN range, the office NAT address. There a ban caused by one misconfigured client would lock out everyone.
   - Loopback is always exempt, so a local worker (Section 19) and `mc` on the coordinator machine can never be banned.
@@ -799,7 +835,9 @@ The private CA stays the trust root in every route; developers get `ca.crt` alon
 - **Tests (planned, V3-5k), table-driven, `-race`, with mutation proofs:**
   - connection N+1 from one address is closed while other addresses still connect;
   - N failures inside the window start a ban, and the ban ends after its duration;
-  - exempt CIDRs and loopback are never limited;
+  - exempt CIDRs and loopback are never limited, never enter the table, and still connect while the global cap is full of non-exempt connections;
+  - a table full of active bans evicts the ban that ends soonest, never an entry with an open connection, and counts the eviction;
+  - a table maximum not larger than `MINICLOUD_MAX_CONNS` refuses startup;
   - IPv6 addresses in one prefix share a counter;
   - the table never exceeds its maximum under a flood of distinct addresses;
   - every invalid setting refuses startup;
@@ -824,20 +862,27 @@ After=minicloud-coordinator.service
 PartOf=minicloud-coordinator.service
 
 [Service]
-User=neelesh
+User=minicloud
+Group=minicloud
 Environment=MINICLOUD_COORDINATOR_URL=https://127.0.0.1:8443
-Environment=MINICLOUD_CA_FILE=/home/neelesh/.config/minicloud-tls/ca.crt
+Environment=MINICLOUD_CA_FILE=/etc/minicloud/tls/ca.crt
 Environment=MINICLOUD_WORKER_ID=zorin-1
-Environment=MINICLOUD_NODE_STATE_DIR=/home/neelesh/.local/state/minicloud-worker
-ExecStart=/home/neelesh/minicloud-run/worker
+# /var/lib/minicloud-worker, created 0700 for User= by systemd; worker distrust needs the same path (Section 21.3)
+StateDirectory=minicloud-worker
+StateDirectoryMode=0700
+Environment=MINICLOUD_NODE_STATE_DIR=/var/lib/minicloud-worker
+ExecStart=/usr/local/lib/minicloud/worker
 Restart=on-failure
 RestartSec=10
+# exit 78 = distrusted (Section 21.2): never restarted
+RestartPreventExitStatus=78
 
 [Install]
 WantedBy=minicloud-coordinator.service
 ```
 
 - **Loopback URL:** `127.0.0.1` is in the server certificate (runbook Step 4), and the wildcard bind (Section 14.1) serves it, so the worker needs no network interface at all. ADR-0027 Section 9 rejected a loopback URL for the machine 1 worker only because the coordinator was bound to the LAN address; AM-10 records that this reason is gone.
+- **Account:** the worker runs as `minicloud`, like the coordinator (Section 20.3), so it can read `ca.crt` in `/etc/minicloud/tls/` and needs no Docker access (the container task is off). A separate account would not protect anything: the coordinator process already holds `ca.key`, which can mint any node certificate.
 - **Identity:** in `on` mode a worker needs a node certificate. `zorin-1` enrolls once like Mint did: `mc admin enroll-token create --node zorin-1`, the worker sends its CSR, the owner approves with `mc admin node approve` (ADR-0025 Section 6.2). The certificate and key live in `MINICLOUD_NODE_STATE_DIR` (`0700`). Owner step in V3-5g.
 - **Tasks:** in-process allowlisted tasks only. The container task stays off (`MINICLOUD_WORKER_CONTAINER_ENABLED` unset), as on Mint. Turning it on later follows ADR-0025 Section 7.4 and the `mcworker` runbook.
 - **Started with the coordinator:** `WantedBy=` and `After=` start it after the coordinator. `PartOf=` stops and restarts it with the coordinator. If the worker starts before the coordinator listens, it retries (`Restart=on-failure`; an approved worker also waits on `GET /v1/enroll/status`, `deployments/systemd/minicloud-worker.service` comment) [Decided: unit comment; Proposed: this unit].
@@ -872,22 +917,23 @@ Every item is labelled **exists** or **new**.
 
 ### 20.1 Append-only backups on Mint
 
-[Proposed; changes Section 3.5. Everything on Mint is **owner setup only**, except the mover script and its unit template, which are generic product features shipped with V3-5a]
+[Proposed. Everything on Mint is **owner setup only**, except the mover script and its unit template, which are generic product features shipped with V3-5a]
 
-**Why the Revision 2 design does not survive it:** Zorin mounted the share with an account that can write, and so delete, the dumps. A hacked Zorin could delete every copy on Mint. That design is replaced by a **drop box**:
+**Why Zorin gets only a drop box:** an account that can write into the place where dumps are kept can also delete them, so a hacked Zorin with such an account could delete every copy on Mint. Zorin therefore writes only into a **drop box**:
 
 | Part | On Mint | Zorin can |
 |---|---|---|
-| Samba account `mcbackup` (new, used only by Zorin) | A Samba user with no shell and no other share | log in to the `minicloud-incoming` share only |
-| Share `minicloud-incoming` → `/srv/minicloud/incoming` | `valid users = mcbackup`, no guest, `create mask = 0600`, `directory mask = 0700` | create, overwrite and delete files **in `incoming/` only** |
-| Archive `/srv/minicloud/archive` | owned by the owner's Mint account, `0700`, **in no share at all** | nothing: cannot see, list, change or delete |
+| Samba account `mcbackup` (new, used only by Zorin) | A Unix account with no shell and no home, and a Samba user of the same name with no other share | log in to the `minicloud-incoming` share only |
+| Share `minicloud-incoming` → `/srv/minicloud/incoming` | directory `mcbackup:blazeee`, `2770`; `valid users = mcbackup`, no guest, `create mask = 0640`, `directory mask = 2770`, `force group = blazeee` (Section 3.5) | create, overwrite and delete files **in `incoming/` only** |
+| Archive `/srv/minicloud/archive` and quarantine `/srv/minicloud/quarantine` | owned by the owner's Mint account, `0700`, files `0600`, **in no share at all** | nothing: cannot see, list, change or delete |
 | Mover `minicloud-backup-mover.{service,timer}` | runs on Mint as the owner's account every 10 minutes [placeholder] | nothing |
 
-The mover works through each dump in `incoming/` that has a matching `.sha256`:
-- It checks the dump against its `.sha256` and checks the name pattern of Section 3.2.
-- It moves the dump into `archive/` with no-overwrite semantics (`mv -n`, then a check that it arrived).
-- If a file of that name is already in `archive/`, it refuses, keeps the archived file, and logs `duplicate name refused`. A hacked Zorin can therefore never replace an old dump; it can only add new names.
-- Files that fail the check stay in `incoming/quarantine/`, and the mover logs them.
+The mover works only on a dump whose final `<name>.dump.sha256` exists in `incoming/`. Zorin writes that file last, after its own read-back, so the mover never takes a file Zorin is still writing or checking (Section 3.5 step 3). For each such pair:
+- It checks the name pattern of Section 3.2 and the dump against its `.sha256`.
+- If `archive/` has no file of that name, it copies the pair into `archive/` as new `0600` files owned by the owner's account, with no-overwrite semantics (`cp -n`, then the checksum of the archived copy), and only then deletes the pair from `incoming/`.
+- If `archive/` already has that name **with the same checksum**, the pair is a second send after a crash on Zorin (Section 3.5 step 4): it deletes the pair from `incoming/` and logs `already archived`.
+- If `archive/` already has that name **with a different checksum**, it keeps the archived file, moves the pair to `quarantine/` and logs `duplicate name refused`. A hacked Zorin can therefore never replace an old dump; it can only add new names.
+- A pair that fails the check goes to `quarantine/`, and the mover logs it. A `.dump` with no `.sha256` older than 1 day [placeholder] is left over from a failed send; it also goes to `quarantine/`.
 - The mover deletes nothing in `archive/` except through the retention rule below.
 
 **Retention on Mint, by the mover: settings** [Decided: owner, 2026-12-18, OD-65; the setting names are Proposed]:
@@ -903,8 +949,9 @@ The mover works through each dump in `incoming/` that has a matching `.sha256`:
 
 **What changes on Zorin** [Proposed]:
 - `/etc/minicloud/smb-backup.cred` holds `mcbackup`, not the owner's own Samba account. The owner's main Samba password is no longer stored on Zorin for backups. If the owner keeps it on Zorin for daily use (for example in the desktop keyring), the archive is still safe, because it is in no share.
-- Zorin cannot list `archive/`. It counts a dump as "on Mint" once it has written it to `incoming/` and read it back correctly (Section 3.5 item 3). It records that in a local list. The mover's journal on Mint is the proof that the dump was archived.
-- Local retention and the never-prune-uncopied rule (Section 3.5) are unchanged.
+- Zorin cannot list `archive/`, and it does not read `incoming/` to learn what Mint has. It counts a dump as "on Mint" once it has written it, read it back and committed its checksum (Section 3.5 step 3), and records that in its own sent list. The mover's journal on Mint is the proof that the dump was archived.
+- Local pruning depends on the sent list (Section 3.4).
+- Disclosed: between a delivery and the mover's next run (at most 10 minutes), a hacked Zorin can delete that newest dump from `incoming/`. It cannot touch anything already archived.
 
 **Generic product feature with an owner-setup example:** the mover takes `--incoming`, `--archive`, `--keep-days`, `--keep-weekly` and `--keep-min` and knows nothing about Samba or Tailscale. Any transport that can only write into `incoming/` works with it: Samba, `rsync` into a restricted SSH account, NFS. The owner's example is the Samba share `minicloud-incoming`, reached over the home Wi-Fi or Tailscale through the two mounts of Section 3.5.
 
@@ -937,24 +984,31 @@ The mover works through each dump in `incoming/` that has a matching `.sha256`:
 - Each line keeps the event's `id`, so a gap in ids shows that events were deleted before the pull (`BIGSERIAL`; rolled-back inserts also leave gaps, so a gap is a reason to look, not proof) [Inferred].
 - **Authentication failures and job events:** Prometheus on Mint already keeps their counts off-machine (`minicloud_auth_failures_total`, Section 5.2; history on Mint, Section 16). Copying `job_events` or the coordinator journal is not proposed. Forwarding the journal (`systemd-journal-upload` to Mint) is optional owner setup.
 - When Mint cannot reach Zorin, the puller retries. After a long gap it catches up from its last `id`.
+- **The sequence went backwards or was rewritten (anchor check).** The puller keeps a cursor, the `id` of the last event it holds (the anchor). Ids alone cannot show a restore: after a restore from an older dump the database's ids restart below the cursor, and once enough new events exist, `after_id=<cursor>` would silently skip the new events whose ids lie between the dump's highest id and the cursor. So every pull starts with an anchor check:
+  1. It asks for `after_id=<cursor - 1>&limit=1`. The answer must be exactly the anchor event, with the same `id`, time, action and actor as the line Mint holds.
+  2. If the answer is empty (the highest id is now below the cursor, or the anchor row was deleted) or differs, the puller writes nothing, keeps its cursor, logs `audit sequence changed at id <cursor>` at error level and exits non-zero. The unit shows in Mint's `systemctl --failed`, and the next timer run fails the same way, so it stays visible until the owner acts. It never moves on by itself.
+  3. The owner looks, then restarts it with `--reset-cursor <n>` (the restored database's highest id, or `0`). A reset always starts a new file, `audit-<yyyy-mm>-from-<n>-<UTC time>.jsonl`, so the events Mint already holds above `n`, which may show the attack, are kept and never mixed with the new sequence.
+  - A cursor of `0` (nothing pulled yet) skips the check. Expected cases that also trip it, and are a reason to look: audit retention (`MINICLOUD_AUDIT_RETENTION`, ADR-0025 Section 9.2) deleted the anchor because the puller was down longer than the retention, or an attacker deleted it.
+  - Planned tests (V3-5i): restore to a lower sequence, then more new events than the gap; anchor deleted; anchor changed; each stops the puller with nothing written, and `--reset-cursor` starts a new file.
 
 | Item | Exists or new |
 |---|---|
 | `audit_events`, admin audit route, `mc admin audit` | exists |
 | `audit:read` scope, `after_id` oldest-first, `mc admin audit --after-id --json` | new, generic (V3-5i) |
+| Puller anchor check and `--reset-cursor` | new, generic (V3-5i) |
 | Puller timer on Mint, append-only files outside every share | new: unit template generic, install owner setup |
 | Off-machine counts of authentication failures | new with V3-5c (Prometheus on Mint) |
 
 ### 20.3 Coordinator service: own account, not in `docker`
 
-[Proposed; **changes Section 15**] The owner's account `neelesh` is in the `docker` group [Executed: `id`], which is as good as root on the machine. Section 15 ran the coordinator as that account. Anyone who took over the coordinator process would then have root.
+[Proposed; the account used by Section 15] The owner's account `neelesh` is in the `docker` group [Executed: `id`], which is as good as root on the machine. A coordinator running as that account would give anyone who took over the coordinator process root.
 
 The coordinator therefore runs as a new system account `minicloud`, which is not in `docker`, not in `sudo`, and has no login shell:
 - It reaches PostgreSQL over TCP on `127.0.0.1:5433`, which needs no Docker access.
-- The `ExecStartPre=docker exec ... pg_isready` line of Section 15 is dropped. The coordinator's own exit on a failed ping plus `Restart=on-failure` covers a slow database (Section 15).
-- Its files move to `/etc/minicloud/` (`root:minicloud`, `0640`; `ca.key` and `server.key` `0640`) and its binary to `/usr/local/lib/minicloud/`.
-- The local worker `zorin-1` (Section 19) also runs as `minicloud`, or as its own account. The backup service stays as `neelesh`, because it needs `docker exec`.
-- This is option C of OD-62 as first written. The owner's answer "starts automatically, like the Mint worker" still holds; only the account changes. Owner setup with `sudo`, done in V3-5g.
+- So the unit runs no `docker` command before the start. The coordinator's own exit on a failed ping plus `Restart=on-failure` covers a slow database (Section 15).
+- Its files live in `/etc/minicloud/` (the environment file) and `/etc/minicloud/tls/` (`ca.crt`, `ca.key`, `server.crt`, `server.key`), all `root:minicloud`, `0640`, so the account can read but not change them; its binaries live in `/usr/local/lib/minicloud/` (`root:root`). The one place it writes is the local worker's state directory `/var/lib/minicloud-worker` (Section 19.1).
+- The local worker `zorin-1` also runs as `minicloud` (Section 19.1). The backup service runs as `neelesh`, because it needs `docker exec` (Section 3.3).
+- This is option C of OD-62. The owner's answer "starts automatically, like the Mint worker" holds; only the account differs from Mint's. Owner setup with `sudo`, done in V3-5g.
 
 Limit [Inferred]: this protects against a bug in the coordinator, not against a stolen owner password or a hacked owner session.
 
@@ -971,7 +1025,7 @@ Limit [Inferred]: this protects against a bug in the coordinator, not against a 
    - Do not power Zorin off yet if a disk image for later analysis is wanted (owner choice; record it).
 2. **Find the last safe point.** In Mint's audit copy (Section 20.2) and Prometheus history, find the earliest sign of the attack. Pick the newest dump in `archive/` that was made **before** it. Everything after that dump is lost (the 6-hour RPO plus the time the attacker was in).
 3. **Rebuild Zorin from scratch.**
-   - Reinstall the OS from official media, with disk encryption this time (Section 20.5).
+   - Reinstall the OS from official media, with disk encryption this time (Section 20.6).
    - Copy nothing from the old disk: no home directory, no binaries, no `.env`, no TLS files.
    - Install Docker and Go 1.27.4. Clone the repository from GitHub, check out the release tag, and build.
 4. **New database.**
@@ -997,7 +1051,7 @@ Limit [Inferred]: this protects against a bug in the coordinator, not against a 
     - `/readyz`, both workers `HEALTHY`, a job `SUCCEEDED`.
     - Prometheus `up == 1`.
     - A backup arrives in `archive/` through the mover.
-    - The audit puller resumes from the new database's ids. Ids restart at the dump's sequence, so it starts a new file.
+    - **Reset the audit puller's cursor before it runs again** (it was stopped in step 1). The owner reads `SELECT max(id) FROM audit_events` on the restored database (`0` if empty) and starts the puller on Mint once with `--reset-cursor <that id>`. It then starts a new file and pulls only the new database's events. If the reset is forgotten, the anchor check (Section 20.2) stops the puller with `audit sequence changed` instead of skipping events. The old file keeps the events of the attack window for step 11.
 11. **Record** it in `docs/runs/<date>-incident.md`: timeline, chosen dump, data lost, time taken.
 
 ### 20.5 How long it takes, against the 1-hour RTO
@@ -1069,14 +1123,15 @@ worker distrust [--reason <text>] [--state-dir <dir>] [--ca-file <file>]
 
 `--state-dir` and `--ca-file` default to `MINICLOUD_NODE_STATE_DIR` (or the platform default) and `MINICLOUD_CA_FILE`, so the command needs no coordinator URL and no network. The command does, in this order, and each step is safe to repeat:
 
-1. **Record the distrusted CA.** It appends the SHA-256 fingerprint of the CA certificate in `--ca-file` to `distrusted-cas` in the state directory (`0600`, one line per CA, with UTC time and the reason). The list only grows: a CA once distrusted is never trusted again by this worker.
+0. **Check the state directory.** It prints the state directory and CA file it uses. If the directory holds neither a node identity (`node.key`, `node.crt`) nor an earlier `DISTRUSTED` marker, it writes nothing and exits 1 with `no node identity in <dir>; pass the service's --state-dir`. A wrong directory, for example the default one when the unit sets `MINICLOUD_NODE_STATE_DIR`, would otherwise leave the running service untouched while reporting success. A second run in the right directory finds the marker and stays safe to repeat.
+1. **Record the distrusted CA.** It parses **every** certificate in `--ca-file` (each PEM `CERTIFICATE` block) and appends the SHA-256 of each certificate's DER bytes (`x509.Certificate.Raw`) to `distrusted-cas` in the state directory (`0600`, one line per certificate, with UTC time and the reason). It hashes certificates, not the file: the same CA re-encoded (other line breaks, comments, a different order, or bundled with other certificates) gives the same fingerprints. A file with no parsable certificate is refused (exit 1, nothing written). The list only grows: a CA once distrusted is never trusted again by this worker.
 2. **Write the marker** `DISTRUSTED` in the state directory (`0600`, same content).
 3. **Destroy the node identity.** It deletes `node.key` and `node.crt` (and any half-finished renewal pair, `internal/worker/enroll.go:353-375`). Without the key, the old identity cannot be used again by this worker or anyone who later copies the directory.
 4. **Print** what it did and the undo (Section 21.4). Exit 0.
 
 The worker binary obeys the marker in two places:
 
-- **At startup**, before any network call: if `DISTRUSTED` exists, or if the CA in `MINICLOUD_CA_FILE` is in `distrusted-cas`, the worker logs `worker distrusted: <time> <reason>; re-enroll with a new CA (worker enroll)` and exits with **status 78** (`EX_CONFIG`).
+- **At startup**, before any network call: if `DISTRUSTED` exists, or if **any** certificate in `MINICLOUD_CA_FILE` has its DER fingerprint in `distrusted-cas`, the worker logs `worker distrusted: <time> <reason>; re-enroll with a new CA (worker enroll)` and exits with **status 78** (`EX_CONFIG`).
 - **While running:** the agent checks for the marker once per second [placeholder] with a plain `stat`, so no new dependency is needed. When the marker appears, the worker:
   - cancels running attempts through their context and stops any container through the existing executor cancel path;
   - sends **nothing more** to the coordinator: no result, no heartbeat, no decline, no graceful drain. The coordinator is not trusted any more, and its leases simply expire;
@@ -1099,7 +1154,15 @@ The owner then runs one command, from a phone or a laptop:
 ssh blazeee@100.86.149.114 '/home/blazeee/minicloud/worker distrust --ca-file /home/blazeee/minicloud/ca.crt --reason "coordinator compromised"'
 ```
 
-- It runs as `blazeee`, the account of Mint's worker, so it uses the same default state directory as the service.
+- It runs as `blazeee`, the account of Mint's worker. Mint's unit sets no `MINICLOUD_NODE_STATE_DIR` (`deployments/systemd/minicloud-worker.service`), so the command uses the same default state directory as the service.
+- **A unit that sets `MINICLOUD_NODE_STATE_DIR`** (any deployment, and `zorin-1`, Section 19.1): the unit's environment is not in an SSH shell, so the command must get the same directory with `--state-dir`, and run as the unit's account. The runbook reads both from the unit first and pastes them in:
+
+  ```bash
+  systemctl show -p User -p Environment minicloud-worker-local
+  sudo -u minicloud /usr/local/lib/minicloud/worker distrust --state-dir /var/lib/minicloud-worker --ca-file /etc/minicloud/tls/ca.crt --reason "coordinator compromised"
+  ```
+
+  If the directory is wrong, step 0 of Section 21.2 refuses with exit 1 instead of reporting success. The runbook then checks `systemctl status` of the unit for status 78.
 - It needs no `sudo` and no network to Zorin, so it works while Zorin is unreachable or hostile.
 - Whether Mint has an SSH server today is unknown; V3-5g sets one up and records it (needs Mint).
 
@@ -1110,7 +1173,7 @@ ssh blazeee@100.86.149.114 '/home/blazeee/minicloud/worker distrust --ca-file /h
 2. Create an enrollment token on the rebuilt coordinator.
 3. Run `worker enroll --token-file <file>`.
 
-`worker enroll` refuses while the CA in `MINICLOUD_CA_FILE` is in `distrusted-cas`, with the message `this CA was distrusted on <time>; install the new CA first`. Once enrollment succeeds against a CA that is not on the list, it removes `DISTRUSTED` (the list stays), and the service can be started again.
+`worker enroll` refuses while any certificate in `MINICLOUD_CA_FILE` has its DER fingerprint in `distrusted-cas`, with the message `this CA was distrusted on <time>; install the new CA first`. Once enrollment succeeds against a CA that is not on the list, it removes `DISTRUSTED` (the list stays), and the service can be started again.
 
 There is no `undistrust` command. Trusting the same CA again would defeat the purpose, and a mistaken distrust costs only one re-enrollment with the same coordinator after it makes a new CA.
 
@@ -1118,7 +1181,9 @@ There is no `undistrust` command. Trusting the same CA again would defeat the pu
 
 [Proposed] Table-driven, `-race`, each with a mutation proof (`AGENTS.md` section 6):
 
-- `distrust` writes the marker and the CA fingerprint, deletes `node.key` and `node.crt`, and running it twice gives the same state.
+- `distrust` writes the marker and the CA fingerprints, deletes `node.key` and `node.crt`, and running it twice gives the same state.
+- A CA file with two certificates records both. The same CA re-encoded (other line breaks, extra text between blocks, another order) is still refused at startup and by `worker enroll`. A CA file with no certificate is refused with nothing written.
+- `distrust` with a state directory that holds no node identity and no marker exits 1 and writes nothing; with `--state-dir` set to the service's directory it succeeds.
 - Startup with the marker: exit status 78, and **zero requests** reach a test HTTPS server (`httptest` with a request counter).
 - Startup with a CA that is on `distrusted-cas` but no marker: exit 78.
 - A running agent with an in-process attempt: marker written, the agent exits 78 within 2 s, and the test server sees **no** result, heartbeat or decline after the marker time.

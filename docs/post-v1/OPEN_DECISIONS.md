@@ -60,14 +60,14 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 | OD-51 | Upgrade with running containers | **Answered 2026-12-16 (ADR-0026 Section 15): A.** Drain first, then stop/replace/start/undrain; running containers are not adopted across a restart. Owner: owner. | V3-3 |
 | OD-57 | Restore time objective (RTO) | **Answered 2026-12-18: back within 1 hour** (ADR-0028 Section 2). Owner: owner. | V3-5b, V3-5f |
 | OD-58 | Who runs the 6-hourly backup | **Answered 2026-12-18: automatic, with catch-up** after Zorin was off or asleep; a systemd system timer with `Persistent=true`, service as the owner (ADR-0028 Section 3.3). Owner: owner. | V3-5a |
-| OD-59 | How backup copies reach Mint | **Answered 2026-12-18: the existing Samba share**, over the home Wi-Fi in Kolkata, over Tailscale when away; last 7 days kept (ADR-0028 Sections 3.4, 3.5). Owner: owner. | V3-5a |
+| OD-59 | How backup copies reach Mint | **Answered 2026-12-18: the existing Samba share**, over the home Wi-Fi in Kolkata, over Tailscale when away, into a drop box emptied by a mover on Mint; retention on Mint per OD-65 (ADR-0028 Sections 3.4, 3.5, 20.1). Owner: owner. | V3-5a |
 | OD-60 | Encrypt the copy on Mint | **Answered 2026-12-18: no encryption, private files (owner-only permissions)** (ADR-0028 Section 3.6). Owner: owner. | V3-5a |
 | OD-61 | Run a Prometheus server | **Answered 2026-12-18: one Prometheus, on Mint**, scraping Zorin; graphs viewed over Tailscale (ADR-0028 Section 16). Owner: owner. | V3-5d |
-| OD-62 | Coordinator as a systemd service on Zorin | **Answered 2026-12-18: starts automatically under systemd, like the Mint worker**, with a local worker started with it (ADR-0028 Sections 15, 19). Owner: owner. |
+| OD-62 | Coordinator as a systemd service on Zorin | **Answered 2026-12-18: starts automatically under systemd, like the Mint worker**, as a system service under its own account `minicloud` (not in `docker`, files in `/etc/minicloud/`), with a local worker started with it (ADR-0028 Sections 15, 19, 20.3). Owner: owner. | V3-5d, V3-5g |
 | OD-63 | How Mint's worker finds Zorin at home and away | **Answered 2026-12-18: both ways** (home Wi-Fi at home, Tailscale away), kept for reliability; generic features only, no Tailscale logic in Go (ADR-0028 Sections 14, 17). Owner: owner. | V3-5d, V3-5g |
 | OD-64 | How safe a public coordinator address must be before it is supported (remote developer access) | **Answered 2026-12-18: B, with limits the deployment controls**: per-address connection limit, ban after failed logins, ban length, allowlist, all settings with documented defaults, `0` = off (ADR-0028 Section 18.4). Owner: owner. | V3-5k |
 | OD-65 | Keep some backups longer than 7 days (attack noticed late) | **Answered 2026-12-18: retention is a setting** (days plus weekly dumps, never fewer than the newest N, run on Mint); owner's own setup 7 days + 4 weekly (ADR-0028 Section 20.1). Owner: owner. | V3-5a |
-| OD-66 | Recovery time after a hacked coordinator | **Answered 2026-12-18: A, as a principle**: each deployment chooses; MiniCloud gives the tools and enforces no time. Owner's own target "same day"; 1 hour stays for database loss (ADR-0028 Section 20.5). Owner: owner. | V3-5d | V3-5d |
+| OD-66 | Recovery time after a hacked coordinator | **Answered 2026-12-18: A, as a principle**: each deployment chooses; MiniCloud gives the tools and enforces no time. Owner's own target "same day"; 1 hour stays for database loss (ADR-0028 Section 20.5). Owner: owner. | V3-5d |
 
 ## Approval rule
 
