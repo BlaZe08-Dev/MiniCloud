@@ -11,7 +11,7 @@
 
 | Claim | Command | Real output | Match? |
 |---|---|---|---|
-| 10 fake-docker tests pass | `env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -run TestBackupScript_ ./tests/integration/` | `PASS` (10 passed, 1 skipped `TestBackupScript_RealDumpOwnTestDatabase`) | Yes |
+| 10 fake-docker tests pass | `env -u MINICLOUD_TEST_DATABASE_URL go test -v -race ./tests/integration/` (filtered to the 10 fake-docker backup tests) | `PASS` (10 passed, 1 skipped `TestBackupScript_RealDumpOwnTestDatabase`) | Yes |
 | Real-DB test passes against own test DB (`minicloud_gemini_test`) | `flock ~/.minicloud-heavy.lock bash -c 'set -a; source .env; set +a; go test -v -race -run TestBackupScript_RealDumpOwnTestDatabase ./tests/integration/'` | `--- PASS: TestBackupScript_RealDumpOwnTestDatabase (0.55s)` (after resetting `minicloud_gemini_test` to empty `public` schema per `AGENTS.md` section 9) | Yes |
 | `systemd-analyze verify` on 4 unit templates | `systemd-analyze verify deployments/systemd/minicloud-backup.{service,timer} deployments/systemd/minicloud-backup-copy.{service,timer}` | Only `Command /home/neelesh/MiniCloud/scripts/backup-db.sh is not executable: No such file or directory` (not on `main` yet; `scripts/backup-db.sh` is `100755` in git); no syntax/unit errors | Yes |
 | `make test-docs` | `make test-docs` | `go test ./tests/docs` -> `ok github.com/BlaZe08-Dev/MiniCloud/tests/docs 1.015s` | Yes |
