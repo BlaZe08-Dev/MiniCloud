@@ -308,7 +308,7 @@ release: go-version
 		echo "ERROR: tag '$(TAG)' is not reproducible: go build stamped module version '$$MOD_VER' instead of '$(TAG)' (go.mod module path has no /vN suffix, so v2+ or non-semver tags fall back to a pseudo-version that differs between full and --depth 1 clones)" >&2; \
 		exit 1; \
 	fi; \
-	cp README.md "$$STAGE/"; \ \
+	cp README.md "$$STAGE/"; \
 	tar --sort=name --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
 		--mtime="@$$SOURCE_DATE_EPOCH" -C "$(DIST_DIR)" -cf - "minicloud-$(TAG)-linux-amd64" \
 		| gzip -n > "$(DIST_DIR)/$$TARBALL"; \
