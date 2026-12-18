@@ -49,3 +49,44 @@ Security review:
 - Assumptions challenged: a dump holds payloads, outputs and token digests, and a restored copy accepts every token live at dump time; so the drill copy is never reachable from the LAN (no published port, or `127.0.0.1` only; drill coordinator in `off`, which is loopback-only). `/metrics` in `on` needs a `metrics:read` token, because counts reveal usage. Backup transport keys are limited with `restrict`/`rrsync` so neither machine gets a shell on the other [inferred].
 - Not tested: everything (design only; labels in the ADR).
 - Findings: G1 (lost admin token blocks bootstrap after a restore), severity minor (recovery inconvenience, no exposure), confirmed by code reading.
+
+## Revision 2 (2026-12-18)
+
+Work tip (last commit before this section): `ed7536c`.
+
+Inputs: owner answers 206b and 206c, plus the owner's mid-task requirements (no Tailscale- or owner-specific Go code; remote developer access; Zorin works alone).
+
+What changed:
+- `docs/adr/0028-operations-backup-metrics.md`: OD-57 to OD-63 recorded as answered (RTO 1 h; automatic backup with catch-up, now a systemd system timer because the coordinator runs without a login; Samba copy over Wi-Fi or Tailscale, 7 days kept, owner-only files, no encryption; Prometheus on Mint; coordinator under systemd; "both ways" network). New Sections 14 to 19:
+  - 14: network in both places. Coordinator binds `0.0.0.0:8443`, an amendment of ADR-0027 3.2 (AM-9). Certificate names `mc-coord`, both addresses, `127.0.0.1`. Mint's two `/etc/hosts` lines. `ufw` rules per interface. Cost table comparing "both ways" with "Tailscale always".
+  - 15: the coordinator unit.
+  - 16: Prometheus on Mint.
+  - 17: every network item marked "generic product feature" or "owner setup only".
+  - 18: remote developer access. What V3-2 already gives, and the gaps RA-1 to RA-6.
+  - 19: Zorin alone. A local worker `zorin-1` on `https://127.0.0.1:8443` that starts with the coordinator, and a table of what works in Kolkata and Durgapur, with and without Tailscale.
+  - New slices: V3-5g (owner run in both places) and V3-5h (RA-1 several listen addresses, RA-6 ordered coordinator URLs in the worker and `mc`, remote-access runbook).
+- `docs/post-v1/OPEN_DECISIONS.md`: OD-26 and OD-57 to OD-63 answered; OD-64 added.
+- `docs/agents/TASKS.md`: status of this entry.
+- No Go code, migration, script or unit file.
+
+Evidence gathered [executed on machine 1, read-only]:
+- `ip -br addr`: `wlo1 192.168.1.25/24` plus global IPv6 addresses, `tailscale0 100.80.20.31/32`.
+- `grep '^IPV6' /etc/default/ufw`: `IPV6=yes`.
+- `which mount.cifs smbclient tailscale`: all three are present.
+- Code reading in Go 1.27.4 (`/usr/local/go/src/net`): addresses from `/etc/hosts` are sorted by RFC 6724 with a stable sort, and rule 9 applies to IPv6 only, so two IPv4 lines keep their file order (`addrselect.go:35,183-207`, `dnsclient_unix.go:617-628`). Addresses are dialled one after the other (`dial.go:754-788`). A wildcard listen is dual-stack (`ipsock_posix.go:148-150`).
+
+Findings and disclosed limits:
+- **No Tailscale-specific code anywhere.** The two-place setup uses existing generic features plus owner setup.
+- **Not verified:** Tailscale's `ts-input` chain may accept `tailscale0` traffic before `ufw` sees it. V3-5g checks it read-only. If it does, the limit is a Tailscale access rule (owner setup). Severity minor, inferred.
+- **Accepted trade-off:** the wildcard bind serves IPv6 and foreign networks. Protection there is `ufw` default deny plus mTLS and tokens. A device holding `192.168.1.14` on a foreign `192.168.1.0/24` network passes `ufw`. Inferred.
+- **RA-3:** a public address has no per-IP limits; OD-64 asks the owner. **RA-4:** a developer's worker can see any assigned job's payload; this is a known limit for now.
+
+Commands run + real output:
+- `make test-docs`, final run below.
+
+Owner questions still open:
+- OD-64, safety of a public address: A, support it and recommend a VPN, no new code (recommended); B, add per-IP connection and login-failure limits first; C, public only behind a company reverse proxy.
+```
+go test ./tests/docs
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.870s
+```
