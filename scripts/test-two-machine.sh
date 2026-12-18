@@ -74,7 +74,7 @@ T3.lost|RETRYING results=0 1:$W2:LOST|RUNNING results=0 1:$W2:RUNNING
 T3.final|SUCCEEDED results=1 1:$W2:LOST 2:$W1:COMPLETED|SUCCEEDED results=1 1:$W2:COMPLETED
 T4.control|4 of 4 on attempt 1|3 of 4 on attempt 1
 T4.address|gone|present
-T4.local_worker|UNHEALTHY|HEALTHY
+T4.local_worker|UNHEALTHY|address back: Wi-Fi was on again before the NOW
 T4.waiting|RETRYING results=0 1:$W2:LOST|RUNNING results=0 1:$W2:LOST 2:$W1:RUNNING
 T4.final|SUCCEEDED results=1 1:$W2:LOST 2:$W2:COMPLETED|SUCCEEDED results=2 1:$W2:COMPLETED 2:$W2:COMPLETED
 T4.aborted|yes|no
@@ -122,8 +122,31 @@ T9.no_new_work|0 new attempts|1 new attempts"
       echo "FAIL self-test: $id='$bad' was not reported as FAIL"; rc=1
     fi
   done <<< "$table"
+  # texts: each must appear where it belongs and, for the messages after a FAIL, nowhere else
+  local plain t7 t8 t6 m=0 has
+  plain=$("$SELF" --dry-run)
+  t7=$("$SELF" --dry-run --fake T7.job=x || true)
+  t8=$("$SELF" --dry-run --fake T8.undrained=x || true)
+  t6=$("$SELF" --dry-run --fake T6b.grace=x || true)
+  # out|fixed text|wanted: yes or no
+  local texts="\
+plain|Keep it off until this script says NOW.|yes
+plain|ipv4.method manual|yes
+plain|ipv4.method auto|yes
+plain|T7 may have left addresses changed|no
+plain|worker.prev|no
+t7|T7 may have left addresses changed|yes
+t7|/s/^[^[:space:]]*/$M1_IP/' /etc/hosts|yes
+t8|worker.prev|yes
+t6|T7 may have left addresses changed|no
+t6|worker.prev|no"
+  while IFS='|' read -r v text want; do
+    m=$((m + 1))
+    if grep -qF -- "$text" <<< "${!v}"; then has=yes; else has=no; fi
+    [ "$has" = "$want" ] || { echo "FAIL self-test: '$text' in the $v output: $has, want $want"; rc=1; }
+  done <<< "$texts"
   [ "$rc" = 0 ] || return 1
-  echo "PASS self-test: $n checks; each accepts its right value and makes the run FAIL on its wrong value"
+  echo "PASS self-test: $n checks; each accepts its right value and makes the run FAIL on its wrong value; $m text checks"
 }
 if [ -n "$SELF_TEST" ]; then self_test; exit; fi
 
@@ -217,6 +240,8 @@ completed_on_2() { [ "$(db "SELECT count(*) FROM attempts WHERE worker_id = '$W2
 on_attempt_1() { echo "$(db "SELECT count(*) FROM jobs j WHERE state = 'SUCCEEDED' AND id IN ($(inlist "$1")) AND (SELECT count(*) FROM attempts WHERE job_id = j.id) = 1") of 4 on attempt 1"; }
 address() { if ip -4 -o addr show dev "$M1_IF" 2>/dev/null | grep -qF " inet $1/"; then echo present; else echo gone; fi; }
 has_address() { [ "$(address "$1")" = present ]; }
+# In T4 tries 1 and 2 of the 2026-12-18 run Wi-Fi was back on within 4 s, before the NOW: say so.
+local_cut() { if has_address "$M1_IP"; then echo "address back: Wi-Fi was on again before the NOW"; else status "$W1"; fi; }
 slept() { python3 -I -c 'import time; print(round(time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)))'; } # seconds suspended since boot
 
 coordinator() { # coordinator <lease s> <startup grace s> <outage grace s> [<address>]: (re)starts it
@@ -278,7 +303,8 @@ check_control() { # the positive control of T3 and T4: the same jobs without a c
 }
 
 # ==== steps
-mint_offline() { warm_up; tell "Put the mouse on the Wi-Fi switch of the MINT laptop, then turn Wi-Fi OFF. No hurry; I watch the heartbeats."; }
+KEEP_OFF="Keep it off until this script says NOW."
+mint_offline() { warm_up; tell "Put the mouse on the Wi-Fi switch of the MINT laptop, then turn Wi-Fi OFF. No hurry; I watch the heartbeats." "$KEEP_OFF"; }
 mint_online() { tell "NOW turn Wi-Fi back ON on the MINT laptop, quickly."; }
 
 worker_binary() { if go version -m bin/worker-static | tr '\t' ' ' | grep -E ' vcs\.(revision|modified)=' | sort | paste -sd' ' | grep -q "vcs.modified=false.* vcs.revision=$(git rev-parse HEAD)\$"; then echo current; else echo "not built from a clean $(git rev-parse --short HEAD)"; fi; }
@@ -373,10 +399,10 @@ step_T4() {
   begin 15 15 60
   check_control T4.control
   warm_up
-  tell "Turn Wi-Fi OFF on THIS laptop (Zorin, machine 1). No hurry; I watch the heartbeats."
+  tell "Turn Wi-Fi OFF on THIS laptop (Zorin, machine 1). No hurry; I watch the heartbeats." "$KEEP_OFF"
   feed_until_cut
   check T4.address "machine 1's LAN address is gone (if it stays, this is not a valid T4)" gone 0 address "$M1_IP"
-  check T4.local_worker "machine 1's own worker is cut off too" UNHEALTHY 30 status "$W1"
+  check T4.local_worker "machine 1's own worker is cut off too" UNHEALTHY 30 local_cut
   check T4.waiting "attempt 1 is LOST, the job waits, and there is no attempt 2" "RETRYING results=0 1:$W2:LOST" 60 facts "$JOB"
   tell "NOW turn Wi-Fi back ON on THIS laptop (Zorin), quickly."
   wait_for 120 "machine 1 has $M1_IP again" has_address "$M1_IP"
@@ -494,7 +520,12 @@ step_T7() {
   tell "On the Mint laptop run: bash ~/minicloud-test/m2.sh starts"
   ask "Type here the number it prints:" "[0-9]{1,4}"
   starts=$REPLY
-  tell "In the router, reserve a different free address for THIS laptop (Zorin), then turn its Wi-Fi off and on."
+  tell "Give THIS laptop (Zorin) a different free address, one of two ways:" \
+    "  a) in the router, reserve a different free address for it, then turn its Wi-Fi off and on; or" \
+    "  b) without the router (its page may need https and a login), in a second terminal here:" \
+    "     nmcli -g GENERAL.CONNECTION device show $M1_IF        (the connection name, <conn> below)" \
+    "     nmcli connection modify <conn> ipv4.method manual ipv4.addresses <free address>/24 ipv4.gateway <router> ipv4.dns <router>" \
+    "     nmcli connection up <conn>"
   while :; do
     ask "Type here the new address of this laptop:" "[0-9.]{7,15}"
     [ -z "$DRY" ] || break
@@ -514,7 +545,8 @@ step_T7() {
   tell "On the Mint laptop run again: bash ~/minicloud-test/m2.sh starts"
   ask "Type here the number it prints:" "[0-9]{1,4}"
   check T7.no_restart "the worker was not restarted" same 0 echo "$([ "$REPLY" = "$starts" ] && echo same || echo different)"
-  tell "Put everything back. In the router, reserve $M1_IP for this laptop (Zorin) again, then turn its Wi-Fi off and on." \
+  tell "Put everything back. If you used the router, reserve $M1_IP for this laptop (Zorin) again, then turn its Wi-Fi off and on." \
+    "If you used nmcli: $NMCLI_AUTO" \
     "On the Mint laptop run:" \
     "    sudo sed -i '/[[:space:]]$NAME\$/s/^[^[:space:]]*/$M1_IP/' /etc/hosts"
   answer "Press Enter here when both are done."
@@ -535,7 +567,7 @@ jobs_done() { [ "$(db "SELECT count(*) FROM jobs WHERE state = 'SUCCEEDED' AND i
 step_T8() {
   local ids='<jobs>'
   begin 15 15 60
-  [ -n "$DRY" ] || [ "$(version_2)" = "HEALTHY, old version" ] || fail "T8: $W2 already runs the upgraded binary; this step cannot be repeated"
+  [ -n "$DRY" ] || [ "$(version_2)" = "HEALTHY, old version" ] || fail "T8: $W2 already runs the upgraded binary; put ~/minicloud-test/worker.prev back first (the message after this FAIL says how)"
   real mc admin worker drain "$W2" --wait --timeout 60s
   while_drained T8.while_drained
   tell "On the Mint laptop press Ctrl-C in the worker's terminal, then run:" \
@@ -572,6 +604,18 @@ declare -A RESULT=()
 STEP_PID=
 exec 3<&0
 STEPS=(T0 T1 T2 T3 T4 T5a T5b T6a T6b T7 T8 T9)
+NMCLI_AUTO="nmcli connection modify <conn> ipv4.method auto ipv4.addresses '' ipv4.gateway '' ipv4.dns ''; nmcli connection up <conn>"
+after_fail() { # after_fail <id>: what a failed step may have left changed
+  case "$1" in
+    T7) tell "T7 may have left addresses changed; the next steps need $M1_IP. Before again, next or stop:" \
+        "  this laptop (Zorin): if you used the router, reserve $M1_IP again and turn Wi-Fi off and on;" \
+        "  if you used nmcli: $NMCLI_AUTO" \
+        "  the Mint laptop: sudo sed -i '/[[:space:]]$NAME\$/s/^[^[:space:]]*/$M1_IP/' /etc/hosts" ;;
+    T8) tell "To repeat T8 (again), first put the old worker back on the Mint laptop: Ctrl-C the worker, then" \
+        "    cd ~/minicloud-test && mv worker worker.next && mv worker.prev worker && bash m2.sh start" \
+        "(m2.sh upgrade moved the old binary to ~/minicloud-test/worker.prev)" ;;
+  esac
+}
 run_step() { # run_step <id> <title>
   local id=$1 try=1 rc
   printf '\n==== %s: %s\n' "$id" "$2"
@@ -594,6 +638,7 @@ run_step() { # run_step <id> <title>
     if [ "$rc" = 0 ]; then RESULT[$id]="PASS$([ "$try" = 1 ] || echo " (try $try)")"; echo "PASS $id"; return; fi
     RESULT[$id]=FAIL
     echo "FAIL $id (try $try)"
+    after_fail "$id"
     [ -z "$DRY" ] || return 0
     [ "$id" != T1 ] || { echo "T1 cannot be repeated in one run. Stop the worker on the Mint laptop and start this script again."; return 1; }
     ask "If Wi-Fi is off somewhere, turn it on again. Then type: again (repeat $id), next (go on) or stop" "again|next|stop"

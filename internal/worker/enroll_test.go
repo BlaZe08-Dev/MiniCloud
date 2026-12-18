@@ -631,6 +631,47 @@ func TestWorker_RenewalCrashAtEachStep(t *testing.T) {
 	}
 }
 
+// TestWorker_RenewSaveFailureNoNewCredential (F-V3-4a-1): when the coordinator signs a renewal but
+// the worker cannot save the pair, the retries save that same pair and do not ask for another, so
+// node_credentials gains exactly one row however often the save fails. Once the save works the new
+// pair is used and installed. Control: the first renewal adds one row.
+func TestWorker_RenewSaveFailureNoNewCredential(t *testing.T) {
+	srv, repo, caFile, iss := authCoordinator(t)
+	ctx := context.Background()
+	cfg, old := approvedNodeOnDisk(t, srv.URL, caFile, repo, iss, 0)
+	a := worker.NewAgent(cfg, executor.NewRegistry())
+	if err := worker.SetupTLSForTest(a); err != nil {
+		t.Fatal(err)
+	}
+	rows := func() int { c, _ := repo.ListNodeCredentials(ctx); return len(c) }
+	before := rows()
+	full := errors.New("disk full")
+	restore := worker.SetRenewStepForTest(func(string) error { return full })
+	for i := range 4 {
+		if err := worker.RenewNodeCertForTest(ctx, a); !errors.Is(err, full) {
+			t.Fatalf("try %d: renew = %v, want the save error", i, err)
+		}
+		if got := rows(); got != before+1 {
+			t.Fatalf("try %d: %d credential rows, want %d (one signed renewal, not one per retry)", i, got, before+1)
+		}
+		if worker.NodeCertSerialForTest(a) != old.Serial {
+			t.Fatalf("try %d: an unsaved pair is in use", i)
+		}
+	}
+	restore()
+	if err := worker.RenewNodeCertForTest(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	serial := worker.NodeCertSerialForTest(a)
+	if serial == old.Serial || rows() != before+1 {
+		t.Fatalf("after the save works: serial %s (old %s), %d rows; want the signed pair and %d rows", serial, old.Serial, rows(), before+1)
+	}
+	disk, err := pki.LoadNodeCert(filepath.Join(cfg.NodeStateDir, "node.crt"), filepath.Join(cfg.NodeStateDir, "node.key"))
+	if err != nil || pki.CertSerial(disk.Leaf) != serial {
+		t.Fatalf("installed pair %v, err %v; want serial %s", disk, err, serial)
+	}
+}
+
 // TestWorker_RevokedStops (orchestrator decision, V3-2c fix round 1): an approved, registered worker
 // whose node is revoked stops on its next call (heartbeat or poll, now 401) and Run returns
 // ErrNodeRejected, whose message tells the owner to enroll again; it does not retry. Control: the
