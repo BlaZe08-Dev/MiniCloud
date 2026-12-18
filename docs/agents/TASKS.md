@@ -82,6 +82,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-4d | Two-machine test script `scripts/test-two-machine.sh` (ADR-0027 Section 9.2, T0 to T9); the run on machine 2 follows with the owner | Claude Code (claude) | Gemini | agent/claude/V3-4d | in progress |
 | V3-4d-audit | Audit V3-4d two-machine test script `scripts/test-two-machine.sh` (findings only) | Claude Code (claude) | Gemini | agent/gemini/V3-4d-audit | done |
 | V3-4e2 | ADR-0027 amendments (AM-3, AM-5, AM-6, AM-7, AM-8), Section 3.3 wording, build record, and AGENTS.md DB rules (docs only) | Gemini (gemini) | Claude Code | agent/gemini/V3-4e2 | done |
+| V3-4-close | Record the Part 6 systemd checks on machine 2 and close V3-4 (docs only) | Gemini (gemini) | Claude Code | agent/gemini/V3-4-close | done |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -393,6 +394,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 ### V3-4e1-audit — Audit V3-4e1 (two-machine run record, run fixes, worker systemd unit)
 - Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-4e1-audit`, from `origin/agent/claude/V3-4e1` (`a59adee`), merged `origin/main` (`4f18290`). Status: done, verdict APPROVE; 2 mutants on `renewPending` caught, `context.Canceled` test verified, unit/runbook/script/run-record checked, `make gate` and `make test-security` pass.
 - Owned files: `docs/agents/reviews/V3-4e1-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4e1-audit.md`.
+
+### V3-4-close — Record the Part 6 systemd checks on machine 2 and close V3-4 (docs only)
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-4-close`, from `origin/main` (`eb0d064`). Status: done.
+- Goal: record the 2026-12-18 owner-run, orchestrator-recorded Part 6 systemd service checks (`main` `eb0d064`) in `docs/runs/2026-12-18-two-machine.md`, update `docs/runbooks/remote-worker.md` (Steps 10–16 and Part 6), update ADR-0027 Section 16 (V3-4e PR #175 `eb0d064`, unit restart policy, Part 6 results, remove "in progress"), and mark V3-4 complete (next V3-5) in `docs/roadmap.md` and `docs/PROJECT_STATE.md`.
+- Owned files: `docs/runs/2026-12-18-two-machine.md`, `docs/runbooks/remote-worker.md`, `docs/adr/0027-multi-machine.md`, `docs/roadmap.md`, `docs/PROJECT_STATE.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4-close.md`.
 
 ## Done
 

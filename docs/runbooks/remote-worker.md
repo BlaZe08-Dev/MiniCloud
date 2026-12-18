@@ -299,7 +299,7 @@ enrollment token et_<id>, single use, expires <timestamp>; shown once, give it t
 
 ## Part 2: Machine 2 (Remote Worker)
 
-### Step 10: Preflight checks on machine 2 (read-only) — T3 `[Not run: needs machine 2]`
+### Step 10: Preflight checks on machine 2 (read-only) — T3 (run 2026-12-18, passed)
 
 Check the distribution, architecture, glibc version (informational — the static binary does not depend on it), clock, free disk, `curl`, and that no HTTP proxy is set (ADR-0027 Section 8.1 item 1, G11):
 
@@ -318,7 +318,7 @@ env | grep -i proxy || echo "no proxy env set"
 - `timedatectl` shows `System clock synchronized: yes`.
 - The last line is `no proxy env set`. If a proxy is set, unset it in T3 before going on, so worker traffic is not sent through it.
 
-### Step 11: Copy files to machine 2 and verify SHA-256 sums — T3 `[Changes machine 2]` `[Not run: needs machine 2]`
+### Step 11: Copy files to machine 2 and verify SHA-256 sums — T3 `[Changes machine 2]` (run 2026-12-18, passed)
 
 Copy **only** the static worker, `ca.crt` and `enroll.tok`. `scp` from machine 2 needs an SSH server on machine 1 (`systemctl is-active ssh` prints `active`; it was there in the 2026-12-18 run). Each `scp` asks for `neelesh`'s password on machine 1; the first one also asks you to accept machine 1's host key:
 
@@ -341,7 +341,7 @@ Now delete machine 1's copy of the token, in **T2**:
 rm -f "$HOME/.config/minicloud-tls/enroll.tok"
 ```
 
-### Step 12: Add `mc-coord` to `/etc/hosts` and write the worker settings — T3 `[Changes machine 2]` `[Needs sudo]` `[Not run: needs machine 2]`
+### Step 12: Add `mc-coord` to `/etc/hosts` and write the worker settings — T3 `[Changes machine 2]` `[Needs sudo]` (run 2026-12-18, passed)
 
 Machine 2 reaches machine 1 by the name `mc-coord` (OD-52 A+B). The static worker uses Go's own resolver, which reads `/etc/hosts`:
 
@@ -370,7 +370,7 @@ END
 
 Load `worker.env` again in every new terminal on machine 2 before running the worker.
 
-### Step 13: Check that 8443 is reachable and PostgreSQL is not (read-only) — T3 `[Not run: needs machine 2]`
+### Step 13: Check that 8443 is reachable and PostgreSQL is not (read-only) — T3 (run 2026-12-18, passed)
 
 Run both. The second result proves something only if the first one works:
 
@@ -391,7 +391,7 @@ If the first command fails, stop here. The enrollment token is still unused:
 - **Could not resolve host:** hosts file (Step 12).
 - **Certificate error:** wrong `ca.crt`, a missing name in the certificate (Step 4), or a wrong clock (Step 10).
 
-### Step 14: Enroll machine 2 and approve on machine 1 — T3, then T2 `[Changes machine 2]` `[Not run: needs machine 2]`
+### Step 14: Enroll machine 2 and approve on machine 1 — T3, then T2 `[Changes machine 2]` (run 2026-12-18, passed)
 
 In **T3**, enroll. This creates `~/.minicloud/` (mode `0700`) and `node.key` (mode `0600`, never leaves machine 2), and sends a signing request with the one-time token:
 
@@ -420,7 +420,7 @@ Approve only if this is the fingerprint the worker printed. Approve? [y/N] y
 node approved: <node_id> sha256:<fp>
 ```
 
-### Step 15: Start the worker by hand on machine 2 — T3 `[Not run: needs machine 2]`
+### Step 15: Start the worker by hand on machine 2 — T3 (run 2026-12-18, passed)
 
 ```bash
 . "$HOME/minicloud/worker.env"
@@ -429,7 +429,7 @@ node approved: <node_id> sha256:<fp>
 
 **Expected output:** JSON log lines that include `"msg":"worker successfully registered with coordinator","worker_id":"mint-1"`. Leave it running.
 
-### Step 16: Verify `HEALTHY` and run a smoke-test job — T2
+### Step 16: Verify `HEALTHY` and run a smoke-test job — T2 (run 2026-12-18, passed)
 
 ```bash
 ./bin/mc workers
@@ -563,7 +563,7 @@ Commands on machine 1 need `mc.env` (for `mc`) or `coordinator.env` (for `coordi
 
 ## Part 6: Run the Worker as a systemd Service (V3-4e)
 
-The unit file is [`deployments/systemd/minicloud-worker.service`](../../deployments/systemd/minicloud-worker.service) (ADR-0027 Section 8.1 item 7, OD-56 C). It runs the worker as `blazeee` with the settings of Step 12, starts it at boot after `network-online.target`, and restarts it 30 s after an error exit, at most 5 starts in 10 minutes. Why the limit: a revoked node and a failed first registration both exit with status 1, so a revoked worker would otherwise restart forever. A late network needs no restart: an approved worker retries `GET /v1/enroll/status` until the coordinator answers (`internal/worker/enroll.go` `waitApproved`). A stop (`systemctl stop`, or the worker's own clean exit) is not restarted. `[Not run: needs machine 2]`
+The unit file is [`deployments/systemd/minicloud-worker.service`](../../deployments/systemd/minicloud-worker.service) (ADR-0027 Section 8.1 item 7, OD-56 C). It runs the worker as `blazeee` with the settings of Step 12, starts it at boot after `network-online.target`, and restarts it 30 s after an error exit, at most 5 starts in 10 minutes. Why the limit: a revoked node and a failed first registration both exit with status 1, so a revoked worker would otherwise restart forever. A late network needs no restart: an approved worker retries `GET /v1/enroll/status` until the coordinator answers (`internal/worker/enroll.go` `waitApproved`). A stop (`systemctl stop`, or the worker's own clean exit) is not restarted (run 2026-12-18, passed; see [the run record](../runs/2026-12-18-two-machine.md#systemd-service-checks-v3-4e-runbook-part-6)).
 
 **Wi-Fi at boot.** The worker can only connect at boot if the Wi-Fi connection comes up before anyone logs in. That holds when the connection is for all users and its password is stored by the system, not in your keyring:
 
@@ -573,7 +573,7 @@ nmcli -g connection.permissions,802-11-wireless-security.psk-flags connection sh
 
 An empty first field and `0` mean yes. Otherwise: `nmcli connection modify "<conn>" connection.permissions '' 802-11-wireless-security.psk-flags 0`, which asks for the Wi-Fi password once (`[Needs sudo]` may apply).
 
-### Install — T3 `[Changes machine 2]` `[Needs sudo]` `[Not run: needs machine 2]`
+### Install — T3 `[Changes machine 2]` `[Needs sudo]` (run 2026-12-18, passed)
 
 Steps 10 to 14 are done, and the worker is stopped (`Ctrl-C`). Copy the unit from machine 1 and install it:
 
@@ -589,7 +589,7 @@ Expected: `Active: active (running)`, and in T2 `./bin/mc workers` shows `mint-1
 
 Upgrade (Part 3) with the service: replace `Ctrl-C` with `sudo systemctl stop minicloud-worker`, and "start it again" with `sudo systemctl start minicloud-worker`.
 
-### Test by hand — T3 and T2 `[Changes machine 2]` `[Needs sudo]` `[Not run: needs machine 2]`
+### Test by hand — T3 and T2 `[Changes machine 2]` `[Needs sudo]` (run 2026-12-18, passed)
 
 Three checks, each with what to expect. Run them in this order; the last one ends with a new enrollment.
 
@@ -608,7 +608,7 @@ Three checks, each with what to expect. Run them in this order; the last one end
    systemctl show minicloud-worker -p NRestarts
    journalctl -u minicloud-worker --since -5min | grep -c 'starting MiniCloud worker process'
    ```
-   Expected: `failed`, `NRestarts=5`, and `5` (the first start and four restarts; systemd refuses the fifth restart with `Start request repeated too quickly`). The same limit, checked on machine 1 with a stand-in that always fails (`systemd-run --user -p Restart=on-failure -p RestartSec=1 -p StartLimitIntervalSec=600 -p StartLimitBurst=5 /bin/false`), ended `failed` with `NRestarts=5` (V3-4e1). To use machine 2 again: Step 9 with `--node <node_id>`, Step 14 with `--force`, then `sudo systemctl reset-failed minicloud-worker` and `sudo systemctl start minicloud-worker`.
+   Expected: `failed`, `NRestarts` at most `5`, and the service stopped with `Start request repeated too quickly`. Note that the 5-in-10-minutes limit (`StartLimitBurst=5`, `StartLimitIntervalSec=600`) counts every start of the unit in the window, including the boot start and any manual restart (such as check 2). So run check 3 at least 10 minutes after the last start, or expect fewer automatic restarts (for example, in the 2026-12-18 run, boot + check 2's manual restart + 3 automatic restarts reached the burst limit, leaving `NRestarts=4` and `3` in the 5-minute grep). A stop with `Start request repeated too quickly` is the pass condition. The same limit, checked on machine 1 with a stand-in that always fails (`systemd-run --user -p Restart=on-failure -p RestartSec=1 -p StartLimitIntervalSec=600 -p StartLimitBurst=5 /bin/false`), ended `failed` with `NRestarts=5` (V3-4e1). To use machine 2 again: Step 9 with `--node <node_id>`, Step 14 with `--force`, then `sudo systemctl reset-failed minicloud-worker` and `sudo systemctl start minicloud-worker`.
 
 ### Uninstall — T3 `[Changes machine 2]` `[Needs sudo]` `[Not run: needs machine 2]`
 

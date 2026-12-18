@@ -426,7 +426,7 @@ Asked in Section 15 of the proposed version: does V3-4 close with the claim "tes
 - **Whether `off` survives, or the default changes.** ADR-0025 Section 12 leaves it until V3-4 exists. This ADR keeps both as they are.
 - **A second coordinator (SEC-028), or PostgreSQL on another machine.** Out of scope.
 
-## 16. Build record (V3-4a to V3-4d and two-machine run)
+## 16. Build record (V3-4a to V3-4e and two-machine run)
 
 [Decided: V3-4e2] Merged slices:
 
@@ -434,6 +434,7 @@ Asked in Section 15 of the proposed version: does V3-4 close with the claim "tes
 - **V3-4c** (PR #172 `ca494c6`): static worker build target (`build-worker-static`) and remote-worker runbook (`docs/runbooks/remote-worker.md`).
 - **V3-4d** (PR #173 `41bfb9f`): two-machine test script (`scripts/test-two-machine.sh`).
 - **V3-4b** (PR #174 `4f18290`): one-machine network fault tests over mTLS (Section 9.1, F1–F6).
+- **V3-4e** (PR #175 `eb0d064`, [Decided: orchestrator]): `deployments/systemd/minicloud-worker.service` (`Restart=on-failure`, `RestartSec=30`, `StartLimitBurst=5`, `StartLimitIntervalSec=600`), two-machine run record, script fixes, and ADR-0027 Section 13 amendments.
 
 **Two-machine run (2026-12-18, `main` `4f18290`):** recorded in [2026-12-18-two-machine.md](../runs/2026-12-18-two-machine.md) (V3-4e1).
 
@@ -443,4 +444,10 @@ Asked in Section 15 of the proposed version: does V3-4 close with the claim "tes
 
 **Owner decision 2026-12-18 (A):** accept the run. T6a is recorded as a hardware limit of machine 2: the Mint laptop rebooted instead of resuming. The first half of T6a (the job `LOST`, then finished once by machine 1) passed. Overall: no job failed, and none had two successful attempts, in any step.
 
-V3-4e is in progress: the systemd unit and its machine-2 test are still pending (V3-4e1, then the owner).
+**systemd service checks (2026-12-18, `main` `eb0d064`, owner-run, orchestrator-recorded; [2026-12-18-two-machine.md](../runs/2026-12-18-two-machine.md#systemd-service-checks-v3-4e-runbook-part-6)):** runbook Steps 2–16 and Part 6 all passed on Mint (`mint-1`):
+
+- **Boot:** PASS (`sudo reboot` without login; `mint-1` `HEALTHY` at 15:11:31).
+- **Late network:** PASS (Wi-Fi off, service restarted, Wi-Fi on after 90 s; `NRestarts=0`, `active`, `HEALTHY` later in the session).
+- **Revoke:** PASS (service stopped with `Start request repeated too quickly`, `failed`, `NRestarts=4`, 3 starts in 5 min after boot + check 2 manual restart + 3 automatic restarts reached `StartLimitBurst=5` in 600 s; re-enrolled and `HEALTHY` at 15:27:00).
+
+V3-4 is complete.

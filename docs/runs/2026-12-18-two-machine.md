@@ -48,6 +48,33 @@ The repeated `ERROR internal server error err=context_canceled` lines in the coo
 
 These lessons are in `docs/runbooks/remote-worker.md` (Step 1, Step 11, "Run the Two-Machine Test") and in the script since V3-4e1.
 
+## systemd service checks (V3-4e, runbook Part 6)
+
+Owner-run, orchestrator-recorded on 2026-12-18 (`main` `eb0d064`):
+
+**Real setup (runbook Steps 2–16):**
+- Coordinator on Zorin, started by hand in a terminal: `192.168.1.25:8443`, auth `on`, PostgreSQL.
+- Server certificate for `192.168.1.25`, `mc-coord`, and `127.0.0.1`.
+- `ufw` was inactive before; now active with only `22/tcp` and `8443/tcp` from `192.168.1.14`.
+- Step 1 was skipped: no router reservation. Both addresses come from DHCP as before (`.25`, `.14`).
+- Mint: node `f0bda6ea-dd9f-44de-b913-f998163a0ef9`, worker ID `mint-1`.
+  - Checksums of the worker and `ca.crt` matched.
+  - Port 5433 is unreachable from Mint.
+  - A smoke job `sleep` `SUCCEEDED` with output `{"slept_ms":200}`.
+- Service installed from `deployments/systemd/minicloud-worker.service`; Wi-Fi at boot check: empty permissions, `psk-flags` `0`.
+
+**Part 6 checks:**
+1. **Boot: PASS.** `sudo reboot` at about 15:11, no login. `mint-1` `HEALTHY` with a heartbeat at 15:11:31.
+2. **Late network: PASS.**
+   - Wi-Fi was turned off, the service restarted (15:13:41), and Wi-Fi turned back on 90 s later.
+   - Afterwards: `NRestarts=0`, `active`.
+   - Not separately reported by the owner: the exact time it was `HEALTHY` again after Wi-Fi came back. It was `HEALTHY` later in the session.
+3. **Revoke: PASS** (the service stopped; no endless restarts). Revoked at about 15:16.
+   - The journal shows the worker log `"worker stopping: the coordinator refused this ..."` at 15:16:43, then restarts at 15:17:13, 15:17:43, and 15:18:14 (each refused), then at 15:18:44 `"Start request repeated too quickly"`.
+   - Final state: `failed`, `NRestarts=4`, and `grep -c 'starting MiniCloud worker process'` over the last 5 min gave `3`.
+   - **Why not the runbook's 5/5:** `StartLimitBurst=5` in 600 s counts every start of the unit in the window: the boot start (about 15:11), the manual restart of check 2 (15:13:41), and the 3 automatic restarts. The limit still did its job.
+   - Re-enrolled afterwards: `enroll-token create --node`, `worker enroll --force`, approve with the new fingerprint, `reset-failed`, start. `mint-1` `HEALTHY` at 15:27:00.
+
 ## Environment
 
 | | Machine 1 (coordinator, worker `zorin-test`) | Machine 2 (worker `mint-test`) |
