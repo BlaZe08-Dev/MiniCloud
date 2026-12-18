@@ -13,7 +13,7 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 | V2-2b / C5 | OD-29 target scale and contention threshold |
 | V2 security gate | OD-27 request JSON strictness, OD-28 attempt response redaction |
 | V3-2 / V3-3 | OD-06 node and API authentication, OD-07 Node Agent deployment model, OD-20 workers per node and agent-process model, OD-13 sandbox (D2 covers the owner-only case), OD-25 first non-Linux target |
-| V3-5 | OD-26 recovery objectives (decided), OD-57 to OD-63 (answered), OD-64 to OD-66 (ADR-0028 Section 12) |
+| V3-5 | OD-26 recovery objectives (decided), OD-57 to OD-66 (answered; ADR-0028 Section 12) |
 | V4-0 / V4-1 | OD-10 workflow-to-job mapping, OD-11 artifact store, OD-12 workspace isolation |
 | V4-2 | OD-04 first provider, OD-05 verified CLI versions and invocation modes, OD-14 approval policy |
 | V4-4 | OD-02 planner model location, OD-03 planner credential ownership |
@@ -65,9 +65,9 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 | OD-61 | Run a Prometheus server | **Answered 2026-12-18: one Prometheus, on Mint**, scraping Zorin; graphs viewed over Tailscale (ADR-0028 Section 16). Owner: owner. | V3-5d |
 | OD-62 | Coordinator as a systemd service on Zorin | **Answered 2026-12-18: starts automatically under systemd, like the Mint worker**, with a local worker started with it (ADR-0028 Sections 15, 19). Owner: owner. |
 | OD-63 | How Mint's worker finds Zorin at home and away | **Answered 2026-12-18: both ways** (home Wi-Fi at home, Tailscale away), kept for reliability; generic features only, no Tailscale logic in Go (ADR-0028 Sections 14, 17). Owner: owner. | V3-5d, V3-5g |
-| OD-64 | How safe a public coordinator address must be before it is supported (remote developer access) | Not answered. Recommendation A: support VPN and public address, runbook recommends a VPN and states the public-address limits (ADR-0028 Sections 12, 18). Owner: owner. | V3-5h |
-| OD-65 | Keep some backups longer than 7 days (attack noticed late) | Not answered. Recommendation A: 7 days plus one per week for 8 weeks, on Mint (ADR-0028 Sections 12, 20.1). Owner: owner. | V3-5a |
-| OD-66 | Recovery time after a hacked coordinator | Not answered. Recommendation A: 1 hour stays for database loss; "same day" for a compromise (placeholder estimate 3 to 6 hours, ADR-0028 Section 20.5). Owner: owner. | V3-5d | V3-5d |
+| OD-64 | How safe a public coordinator address must be before it is supported (remote developer access) | **Answered 2026-12-18: B, with limits the deployment controls**: per-address connection limit, ban after failed logins, ban length, allowlist, all settings with documented defaults, `0` = off (ADR-0028 Section 18.4). Owner: owner. | V3-5k |
+| OD-65 | Keep some backups longer than 7 days (attack noticed late) | **Answered 2026-12-18: retention is a setting** (days plus weekly dumps, never fewer than the newest N, run on Mint); owner's own setup 7 days + 4 weekly (ADR-0028 Section 20.1). Owner: owner. | V3-5a |
+| OD-66 | Recovery time after a hacked coordinator | **Answered 2026-12-18: A, as a principle**: each deployment chooses; MiniCloud gives the tools and enforces no time. Owner's own target "same day"; 1 hour stays for database loss (ADR-0028 Section 20.5). Owner: owner. | V3-5d | V3-5d |
 
 ## Approval rule
 
