@@ -127,6 +127,8 @@ machine 1 (Zorin)                              machine 2 (Mint)
 
 Issue the certificate with every name that may be used, for example `--host 192.168.1.20 --host mc-coord --host 127.0.0.1`. Adding a name later needs `issue-server --force` and a coordinator restart. Workers need no change, because they trust the CA and not the server certificate.
 
+[Decided: V3-4e2] An address change needs no new certificate for the worker (it uses `mc-coord`, which T7 proved on 2026-12-18). `mc` on machine 1 does need a new server certificate if it uses the IP and the new address is not already in the certificate's SANs.
+
 ## 4. Security
 
 ### 4.1 What the code enforces
@@ -423,3 +425,22 @@ Asked in Section 15 of the proposed version: does V3-4 close with the claim "tes
 - **How timers behave across a real suspend on either laptop.** G1, F6 and F7 rest on documented Linux behaviour and were not run.
 - **Whether `off` survives, or the default changes.** ADR-0025 Section 12 leaves it until V3-4 exists. This ADR keeps both as they are.
 - **A second coordinator (SEC-028), or PostgreSQL on another machine.** Out of scope.
+
+## 16. Build record (V3-4a to V3-4d and two-machine run)
+
+[Decided: V3-4e2] Merged slices:
+
+- **V3-4a** (PR #171 `50c24bc`): certificate renewal loop waits at most 1 hour at a time and recomputes the due time (G1, G2).
+- **V3-4c** (PR #172 `ca494c6`): static worker build target (`build-worker-static`) and remote-worker runbook (`docs/runbooks/remote-worker.md`).
+- **V3-4d** (PR #173 `41bfb9f`): two-machine test script (`scripts/test-two-machine.sh`).
+- **V3-4b** (PR #174 `4f18290`): one-machine network fault tests over mTLS (Section 9.1, F1–F6).
+
+**Two-machine run (2026-12-18, `main` `4f18290`):** recorded in [2026-12-18-two-machine.md](../runs/2026-12-18-two-machine.md) (V3-4e1).
+
+- **PASS:** T0, T1, T2, T5a, T5b, T7, T8, T9.
+- **PASS on a later try:** T3 (try 2), T4 (try 3), T6b (try 2).
+- **FAIL:** T6a.
+
+**Owner decision 2026-12-18 (A):** accept the run. T6a is recorded as a hardware limit of machine 2: the Mint laptop rebooted instead of resuming. The first half of T6a (the job `LOST`, then finished once by machine 1) passed. Overall: no job failed, and none had two successful attempts, in any step.
+
+V3-4e is in progress: the systemd unit and its machine-2 test are still pending (V3-4e1, then the owner).

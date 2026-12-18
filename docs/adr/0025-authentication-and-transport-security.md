@@ -221,6 +221,8 @@ Node certificate content [Proposed]: `Subject.CommonName` = node UUID; one URI S
 
 No CRL or OCSP: the coordinator is the only relying party and holds the revocation list in its own database.
 
+[Decided: V3-4e2] (ADR-0027 AM-3; implemented in V3-4a, PR #171 `50c24bc`, not previously applied here): the worker certificate renewal loop waits at most 1 hour at a time and recomputes the due time on each wake, so suspend and clock skew do not delay renewal.
+
 ## 5. API client authentication
 
 ### 5.1 Method
