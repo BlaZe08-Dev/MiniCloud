@@ -353,9 +353,18 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-4a-audit`, from `origin/agent/claude/V3-4a` (`ae1d7eb`). Status: done (Verdict: APPROVE).
 - Owned files: `docs/agents/reviews/V3-4a-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4a-audit.md`.
 
+### V3-4b — One-machine network fault tests over mTLS (ADR-0027 F1–F6)
+- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4b`, from `origin/main` (`50c24bc`). Status: in progress (ready for audit).
+- Goal: implement the seven mTLS network fault tests (ADR-0027 Section 6 F1–F6, Section 9.1) with real coordinator and worker binaries, `MINICLOUD_AUTH_MODE=on`, node certificates, `sectest.FaultProxy`, `minicloud_gemini_test`, 3 s lease, proxy traffic checks, positive controls / mutants, 20× run, and `tests/security-tests.list` updates. No production Go code change.
+- Owned files: `tests/faultinject/tls_realproc_test.go`, `tests/internal/sectest/proxy.go`, `tests/security-tests.list`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4b.md`.
+
 ### V3-4c-fix1 — Remote-worker runbook fixes
 - Builder: Claude Code (`claude`). Reviewer: orchestrator. Branch: `agent/claude/V3-4c-fix1`, based on `origin/agent/claude/V3-4c-audit` at `b19da47`. Status: done; F-1 to F-9 fixed, static worker is now `bin/worker-static`.
 - Owned files: `docs/runbooks/remote-worker.md`, `Makefile` (F-9 only), `docs/agents/TASKS.md` (END), `reports/claude/V3-4c-fix1.md`.
+
+### V3-4b-audit — Audit of the one-machine mTLS network fault tests
+- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-4b-audit`, from `origin/agent/gemini/V3-4b` (`d32c2a7`), merged `origin/main` (`ca494c6`). Status: done; CHANGES REQUIRED (2 major, 7 minor; tests only, no production bug).
+- Owned files: `docs/agents/reviews/V3-4b-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4b-audit.md`.
 
 ### V3-4d — Two-machine test script
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4d`, based on `origin/main` at `ca494c6`. Status: in progress: script written, **not yet run against machine 2**; V3-4 stays open until that run passes.
@@ -366,6 +375,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-4d-audit`, from `origin/agent/claude/V3-4d` (`d79787e`), merged `origin/main` (`ca494c6`). Status: done (Verdict: APPROVE, 2 minor findings).
 - Goal: audit `scripts/test-two-machine.sh` before the owner runs it on real laptops: safety, owner instructions, `--dry-run` / `--self-test` / `bash -n`, 5 meaningfulness checks, timing consistency, signal cleanup, and `make gate`.
 - Owned files: `docs/agents/reviews/V3-4d-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4d-audit.md`.
+
+### V3-4b-fix1 — Fix round 1 for V3-4b one-machine mTLS network fault tests
+- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4b`, merged `origin/agent/claude/V3-4b-audit` (`d67bb45`) and `origin/main` (`41bfb9f`). Status: done; F-1 to F-9 fixed, 20x `-race` pass, 6 mutant proofs pass, `make test-security` and `make gate` pass.
+- Owned files: `tests/faultinject/tls_realproc_test.go`, `tests/faultinject/realproc_test.go`, `docs/fault-injection-plan.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4b-fix1.md`.
 
 ## Done
 

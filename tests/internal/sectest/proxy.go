@@ -47,6 +47,8 @@ type FaultProxy struct {
 	Accepted atomic.Int64
 	// ClientChunks counts reads from the client side (each is one flight toward the database).
 	ClientChunks atomic.Int64
+	// ForwardedChunks counts chunks actually written to the upstream (zero when partitioned).
+	ForwardedChunks atomic.Int64
 }
 
 // NewFaultProxy starts a proxy to upstream on 127.0.0.1:0 in ModeForward and stops it on cleanup.
@@ -200,6 +202,9 @@ func (p *FaultProxy) serve(client net.Conn) {
 				}
 				if _, werr := dst.Write(buf[:n]); werr != nil {
 					return
+				}
+				if dst == up {
+					p.ForwardedChunks.Add(1)
 				}
 			}
 			if err != nil {

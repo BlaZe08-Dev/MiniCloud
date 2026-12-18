@@ -2,7 +2,9 @@ package faultinject_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"math/rand"
 	"net/http"
 	"path/filepath"
@@ -27,12 +29,14 @@ type realEnv struct {
 	bin    string
 	addr   string
 	url    string
+	client *http.Client
+	bearer string
 }
 
 func newRealEnv(t *testing.T) *realEnv {
 	t.Helper()
 	pg := sectest.NewPGSchema(t) // skips when the database URL is unset
-	e := &realEnv{t: t, pg: pg, bin: sectest.Binaries(t), addr: sectest.FreePort(t)}
+	e := &realEnv{t: t, pg: pg, bin: sectest.Binaries(t), addr: sectest.FreePort(t), client: http.DefaultClient}
 	e.url = "http://" + e.addr
 	e.reader = sectest.NewRig(t, sectest.KindPostgres, sectest.Options{PG: pg})
 	return e
@@ -58,11 +62,36 @@ func redact(s, secret string) string { return strings.ReplaceAll(s, secret, "<db
 
 func (e *realEnv) submit(task, payload string, maxAttempts int) string {
 	e.t.Helper()
-	resp := sectest.DoURL(e.t, http.DefaultClient, e.url, "POST", "/v1/jobs", fmt.Sprintf(`{"task_type":%q,"payload":%s,"max_attempts":%d}`, task, payload, maxAttempts))
-	if resp.Status != http.StatusCreated {
-		e.t.Fatalf("submit: %s", resp)
+	body := fmt.Sprintf(`{"task_type":%q,"payload":%s,"max_attempts":%d}`, task, payload, maxAttempts)
+	if e.bearer == "" {
+		resp := sectest.DoURL(e.t, e.client, e.url, "POST", "/v1/jobs", body)
+		if resp.Status != http.StatusCreated {
+			e.t.Fatalf("submit: %s", resp)
+		}
+		return sectest.JobID(resp)
 	}
-	return sectest.JobID(resp)
+	req, err := http.NewRequest(http.MethodPost, e.url+"/v1/jobs", strings.NewReader(body))
+	if err != nil {
+		e.t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+e.bearer)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := e.client.Do(req)
+	if err != nil {
+		e.t.Fatalf("submit: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusCreated {
+		e.t.Fatalf("submit status %d: %s", resp.StatusCode, raw)
+	}
+	var res struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil || res.ID == "" {
+		e.t.Fatalf("submit decode %q: %v", raw, err)
+	}
+	return res.ID
 }
 
 func (e *realEnv) job(id string) *domain.Job {

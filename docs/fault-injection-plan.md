@@ -179,7 +179,67 @@ ADR-0020 (V2-0b) adds FS-25 to FS-28 for a pass that reserves up to the worker's
 
 Related executed tests: `TestProperty_AssignmentSubState_ModelConformance` (`internal/coordinator/assignment_test.go`) and `TestPollTiming_AcceptWindowExceedsBackoff` (`internal/worker/poll_timing_test.go`, INV-17).
 
-## 5. Operating Rules for Running These Suites
+## 5. ADR-0027 mTLS Network Fault Scenarios (V3-4b)
+
+All seven tests live in `tests/faultinject/tls_realproc_test.go`, run real `coordinator`, `worker`, and `mc` binaries with `MINICLOUD_AUTH_MODE=on` and enrolled node certificates, and are run by `make test-security`.
+
+### F1: Short Partition Over mTLS (Attempt Survives)
+- **Executed Test Identifier**: `TestFault_TLS_PartitionShort_AttemptSurvives` (`tests/faultinject/tls_realproc_test.go`, executed).
+- **Target Fault Scenario**: A full network partition shorter than the 3 s lease interrupts a running worker's mTLS renewals while the job runs for 6 s; control keeps the partition past the sweep.
+- **Injection Mechanism**: `sectest.FaultProxy` in `ModeBlackhole` between worker and coordinator for 1.1 s after a renewal (control holds `ModeBlackhole` until attempt 1 is swept).
+- **Expected Outcome**: Renewals fail and retry without aborting the task; after healing, attempt 1 renews and commits `COMPLETED` with zero `LEASE_EXPIRED` events (control: attempt 1 swept `LOST`).
+- **Evidence Collected**: Proxy `ForwardedChunks` unchanged and `ClientChunks + Accepted` grew during fault; single `COMPLETED` attempt, `LEASE_EXPIRED == 0`, 1 result row, `sectest.CheckInvariants` clean.
+- **Recovery Mode**: Autonomous (self-healing).
+
+### F2 / F2b: Long Partition Over mTLS (Retry, Abort on 409, and Late Result)
+- **Executed Test Identifier**: `TestFault_TLS_PartitionLong_RetryAndLate409` (`tests/faultinject/tls_realproc_test.go`, executed).
+- **Target Fault Scenario**: A long partition sweeps attempt 1 `LOST` and retries on `wb`; on heal, `wz` either aborts on 409 renewal (F2) or delivers a late result and gets 409 (F2b). Controls cover healing before expiry and healing before the sweep after task completion.
+- **Injection Mechanism**: `sectest.FaultProxy` in `ModeBlackhole` between `wz` and coordinator past the 3 s lease sweep (or 1.1 s / 1.6 s for the heal-before-expiry / heal-before-sweep controls).
+- **Expected Outcome**: F2 logs abort on 409 with `DIAGNOSTIC_LATE_RESULT == 0`; F2b logs `DIAGNOSTIC_LATE_RESULT == 1`; both end with attempt 1 `LOST`, attempt 2 `COMPLETED`, and 1 result row. Controls end with a single `COMPLETED` attempt on `wz` and `LEASE_EXPIRED == 0`.
+- **Evidence Collected**: Worker log abort line, `DIAGNOSTIC_LATE_RESULT` count, attempt states, result row count, proxy traffic counters, and `sectest.CheckInvariants`.
+- **Recovery Mode**: Autonomous (self-healing).
+
+### F3: Coordinator Restart During Partition Over mTLS
+- **Executed Test Identifier**: `TestFault_TLS_CoordinatorRestartDuringPartition` (`tests/faultinject/tls_realproc_test.go`, executed).
+- **Target Fault Scenario**: Coordinator is killed with `SIGKILL` while the worker is partitioned and the lease expires; healing within startup grace (8 s) lets attempt 1 commit, while healing after startup grace (3 s) sweeps attempt 1 `LOST`.
+- **Injection Mechanism**: `sectest.FaultProxy` in `ModeBlackhole`, `c1.Kill9()`, forced `UPDATE attempts SET lease_expires_at = clock_timestamp() - interval '1 second'`, and coordinator restart on the same schema.
+- **Expected Outcome**: Within grace, coordinator logs `held back by grace` and attempt 1 commits `COMPLETED` on heal; after grace, attempt 1 is swept `LOST` and attempt 2 completes.
+- **Evidence Collected**: Coordinator log line, attempt states, 1 result row, proxy traffic counters, and `sectest.CheckInvariants`.
+- **Recovery Mode**: Autonomous (self-healing).
+
+### F4 (Flapping): Flapping Link Over mTLS
+- **Executed Test Identifier**: `TestFault_TLS_FlappingLink` (`tests/faultinject/tls_realproc_test.go`, executed).
+- **Target Fault Scenario**: Link flaps across 3 cycles: 800 ms down / 1600 ms up allows renewal; control uses 2000 ms down / 50 ms up (too short for renewal).
+- **Injection Mechanism**: `sectest.FaultProxy` alternating `ModeDrop` and `ModeForward` over 3 cycles.
+- **Expected Outcome**: With 1600 ms up periods, attempt 1 commits `COMPLETED` and `w1` returns to `HEALTHY`; with 50 ms up periods, attempt 1 is swept `LOST` and retried.
+- **Evidence Collected**: Proxy traffic counters per cycle, attempt states, worker `HEALTHY` status, 1 result row, and `sectest.CheckInvariants`.
+- **Recovery Mode**: Autonomous (self-healing).
+
+### F4 (Slow Link): Slow Link Over mTLS
+- **Executed Test Identifier**: `TestFault_TLS_SlowLink` (`tests/faultinject/tls_realproc_test.go`, executed).
+- **Target Fault Scenario**: 200 ms one-way delay succeeds; 1500 ms one-way delay exceeds server HTTP timeouts (2 s `ReadHeaderTimeout` / 5 s `ReadTimeout`) so a new worker fails cleanly without exiting; removing the delay lets it recover without restart.
+- **Injection Mechanism**: `sectest.FaultProxy` in `ModeDelay` with `SetDelay(200ms)` then `SetDelay(1500ms)` for 25 s, then `ModeForward`.
+- **Expected Outcome**: `job1` succeeds under 200 ms delay; `w2` fails to register and `job2` stays `QUEUED` during 25 s of 1500 ms delay while `w2` stays alive; removing delay lets `w2` register and complete `job2`.
+- **Evidence Collected**: `GetWorker("w2")` error during 1500 ms phase, `job2` state `QUEUED`, `w2.Alive()`, final `SUCCEEDED` for `job1` and `job2`, and `sectest.CheckInvariants`.
+- **Recovery Mode**: Autonomous (self-healing).
+
+### F5: Server Name Change / Certificate Mismatch Over mTLS
+- **Executed Test Identifier**: `TestFault_TLS_ServerNameChange` (`tests/faultinject/tls_realproc_test.go`, executed).
+- **Target Fault Scenario**: Worker connects to `https://localhost:<port>` against a server certificate issued only for `127.0.0.1`; reissuing the server certificate with `localhost` and restarting the coordinator lets it recover.
+- **Injection Mechanism**: `worker` started with `https://localhost:<port>` against a `127.0.0.1`-only cert, then `coordinator ca issue-server --host 127.0.0.1 --host localhost --force` and coordinator restart.
+- **Expected Outcome**: Worker logs `x509:` / `certificate` name verification error and does not register; after cert reissue and coordinator restart, `w1` becomes `HEALTHY` and completes a submitted job.
+- **Evidence Collected**: Worker log TLS verification error, `GetWorker("w1")` error before reissue, `w1` `HEALTHY` and job `SUCCEEDED` after reissue, and `sectest.CheckInvariants`.
+- **Recovery Mode**: Operator action (certificate reissue and coordinator restart), followed by autonomous worker reconnection.
+
+### F6: Worker Frozen (`SIGSTOP` / `SIGCONT`) Over mTLS
+- **Executed Test Identifier**: `TestFault_TLS_WorkerFrozen` (`tests/faultinject/tls_realproc_test.go`, executed).
+- **Target Fault Scenario**: `SIGSTOP` shorter than the 3 s lease (1 s) lets attempt 1 commit on `SIGCONT`; `SIGSTOP` longer than the lease sweeps attempt 1 `LOST` and retries on `w2`.
+- **Injection Mechanism**: `syscall.SIGSTOP` and `syscall.SIGCONT` sent to `w1.PID`.
+- **Expected Outcome**: Short freeze ends with single `COMPLETED` attempt and `LEASE_EXPIRED == 0`; long freeze sweeps attempt 1 `LOST` and completes attempt 2 on `w2`.
+- **Evidence Collected**: Attempt states, `LEASE_EXPIRED` count, 1 result row, and `sectest.CheckInvariants`.
+- **Recovery Mode**: Autonomous (self-healing).
+
+## 6. Operating Rules for Running These Suites
 
 - **One test process per database.** The assignment pass lock is one advisory key per database, not per schema (ADR-0017 implementation note 15). Two test processes that share a database also share the key, and a pass in one skips while the other holds it. Run one database-backed `make` target at a time per test database. `make test`, `make test-race` and `make test-security` pass `-p 1` (see the `Makefile`); do not start a second target against the same database while one runs.
 - **`make test-outage` is destructive.** It stops and starts the shared `minicloud-postgres` container, so every worktree using `127.0.0.1:5433` loses its database during the run. It refuses to run without `CONFIRM=minicloud-postgres`. Run it only with all agents idle: `make test-outage CONFIRM=minicloud-postgres`.
