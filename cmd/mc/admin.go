@@ -29,7 +29,7 @@ const adminUsage = `Usage:
   mc admin node revoke <node_id>
   mc admin worker drain <worker_id> [--wait [--timeout 10m]]
   mc admin worker undrain <worker_id>
-  mc admin audit [--since 24h] [--limit 100]`
+  mc admin audit [--since 24h] [--limit 100] [--after-id <n>] [--json]`
 
 // maxTokenExpiry is storage.MaxTokenExpiry (OD-42 A); the coordinator enforces it too.
 const maxTokenExpiry = 8760 * time.Hour
@@ -232,20 +232,44 @@ func adminList(path, key, header string, row func(map[string]any) []any) error {
 	return w.Flush()
 }
 
-// adminAudit lists audit events newest first (GET /v1/admin/audit, ADR-0025 Section 9).
+// adminAudit lists audit events newest first, or oldest first with --after-id (GET /v1/admin/audit,
+// ADR-0025 Section 9, ADR-0028 Section 20.2).
 func adminAudit(args []string) error {
 	fs := flag.NewFlagSet("admin audit", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	since := fs.Duration("since", 0, "only events newer than this, such as 24h (0: all)")
 	limit := fs.Int("limit", 100, "at most this many events, 1..1000")
+	afterID := fs.Int64("after-id", 0, "only events with id > this, oldest first")
+	jsonOut := fs.Bool("json", false, "output raw JSON")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return fmt.Errorf("bad arguments\n%s", adminUsage)
 	}
-	if *since < 0 || *limit < 1 || *limit > 1000 {
-		return fmt.Errorf("--since must be 0 or more and --limit 1..1000")
+	hasAfterID := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "after-id" {
+			hasAfterID = true
+		}
+	})
+	if *since < 0 || *limit < 1 || *limit > 1000 || (hasAfterID && *afterID < 0) {
+		return fmt.Errorf("--since must be 0 or more, --limit 1..1000, and --after-id 0 or more")
 	}
 	q := url.Values{"since": {since.String()}, "limit": {strconv.Itoa(*limit)}}
-	return adminList("/v1/admin/audit?"+q.Encode(), "events", "AT\tEVENT\tACTOR\tTARGET\tDETAILS",
+	if hasAfterID {
+		q.Set("after_id", strconv.FormatInt(*afterID, 10))
+	}
+	path := "/v1/admin/audit?" + q.Encode()
+	if *jsonOut {
+		out, err := adminDo("GET", path, nil)
+		if err != nil {
+			return err
+		}
+		if len(out) > 0 && out[len(out)-1] != '\n' {
+			out = append(out, '\n')
+		}
+		_, err = stdout.Write(out)
+		return err
+	}
+	return adminList(path, "events", "AT\tEVENT\tACTOR\tTARGET\tDETAILS",
 		func(m map[string]any) []any {
 			details, _ := json.Marshal(m["details"])
 			return []any{m["at"], m["event"], fmt.Sprint(m["actor_kind"], ":", m["actor_id"]), m["target"], string(details)}
