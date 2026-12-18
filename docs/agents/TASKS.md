@@ -83,6 +83,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-4d-audit | Audit V3-4d two-machine test script `scripts/test-two-machine.sh` (findings only) | Claude Code (claude) | Gemini | agent/gemini/V3-4d-audit | done |
 | V3-4e2 | ADR-0027 amendments (AM-3, AM-5, AM-6, AM-7, AM-8), Section 3.3 wording, build record, and AGENTS.md DB rules (docs only) | Gemini (gemini) | Claude Code | agent/gemini/V3-4e2 | done |
 | V3-4-close | Record the Part 6 systemd checks on machine 2 and close V3-4 (docs only) | Gemini (gemini) | Claude Code | agent/gemini/V3-4-close | done |
+| V3-5i | Off-machine audit pull: `audit:read` scope, `after_id` oldest-first on `GET /v1/admin/audit`, `mc admin audit --after-id --json`, `scripts/audit-pull.sh` with anchor check and `--reset-cursor`, systemd units, `docs/runbooks/audit-pull.md`, AM-14 (ADR-0028 Section 20.2) | Gemini (gemini) | Claude Code | agent/gemini/V3-5i | in progress |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.

@@ -365,6 +365,7 @@ Needs an ADR-0014 amendment and a CHANGELOG "Behaviour change" entry listing the
 | `jobs:cancel_all` | cancel any job |
 | `cluster:read` | `GET /v1/workers`, `GET /v1/nodes`, `GET /v1/nodes/{node_id}` |
 | `container:submit` | additionally submit `task_type: container` (Section 7.4, OD-41) |
+| `audit:read` | `GET /v1/admin/audit` (AM-14, ADR-0028 Section 20.2) |
 | `admin` | the admin routes (Section 5.4); implies every other scope |
 
 The default for `mc admin client create` without `--scopes` is `jobs:submit jobs:read jobs:cancel`.
