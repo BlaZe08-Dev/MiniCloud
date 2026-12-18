@@ -1,0 +1,12 @@
+# Every 6 hours, plus once as soon as possible after a slot missed while machine 1 was off or asleep
+# (ADR-0028 Section 3.3, OD-26 RPO 6 h, OD-58). docs/runbooks/backup.md.
+[Unit]
+Description=MiniCloud database backup every 6 hours
+
+[Timer]
+OnCalendar=*-*-* 00/6:00:00
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+# Retries the copy every hour (ADR-0028 Section 3.5 step 6); it sends nothing when every local dump is
+# already in the sent list. docs/runbooks/backup.md.
+[Unit]
+Description=MiniCloud backup copy retry every hour
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target
