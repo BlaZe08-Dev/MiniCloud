@@ -1,0 +1,18 @@
+# MiniCloud database backup on machine 1 (ADR-0028 Section 3.3, slice V3-5a): one local dump of the
+# minicloud database, its checks and local retention; on success it starts minicloud-backup-copy.service.
+# Install and test: docs/runbooks/backup.md. Written with the owner's values (user neelesh, checkout
+# /home/neelesh/MiniCloud); change both together if they differ.
+[Unit]
+Description=MiniCloud database backup (local dump)
+After=docker.service
+# The copy runs as its own unit, so a failed copy shows there and never marks the dump as failed.
+OnSuccess=minicloud-backup-copy.service
+
+[Service]
+Type=oneshot
+# The owner can already run docker exec on minicloud-postgres; no password or URL is needed.
+User=neelesh
+ExecStart=/home/neelesh/MiniCloud/scripts/backup-db.sh dump
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full

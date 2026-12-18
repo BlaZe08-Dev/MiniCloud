@@ -410,6 +410,15 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5-ADR-audit`, from `origin/agent/claude/V3-5-ADR` (`f62d5ba`). Status: done, verdict APPROVE WITH FINDINGS (4 major, 5 minor; 17 code/stdlib citations verified; `make test-docs` pass).
 - Owned files: `docs/agents/reviews/V3-5-ADR-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5-ADR-audit.md`.
 
+### V3-5a — Backup script, backup and copy timers, backup runbook (ADR-0028 slice V3-5a)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5a`, from `origin/main` (`813def1`, ADR-0028 merged). Status: built, awaiting audit.
+- Goal: ADR-0028 Sections 3.2 to 3.7 and the Zorin side of 20.1: `scripts/backup-db.sh` (`dump`, `copy`), the four unit templates, the runbook part (CIFS `fstab` lines, credentials file, marker file as owner setup); the ten tests of the slice row with mutation proofs. Not the Mint mover (later slice).
+- Owned files: `scripts/backup-db.sh`, `deployments/systemd/minicloud-backup.service`, `deployments/systemd/minicloud-backup.timer`, `deployments/systemd/minicloud-backup-copy.service`, `deployments/systemd/minicloud-backup-copy.timer`, `docs/runbooks/backup.md`, `tests/integration/backup_script_test.go`, `tests/db-integration-tests.list` (one line), `docs/agents/TASKS.md` (END), `reports/claude/V3-5a.md`.
+
+### V3-5a-audit — Audit V3-5a backup script, systemd templates, and backup runbook
+- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5a-audit`, from `origin/agent/claude/V3-5a` (`7999dd3`) + `origin/main` (`813def1`). Status: done, verdict APPROVE (0 blocker, 0 major, 2 minor notes; 10 fake-docker + 1 real-DB tests pass, 5 new mutants caught).
+- Owned files: `docs/agents/reviews/V3-5a-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a-audit.md`.
+
 ## Done
 
 | ID | Title | Merged in |

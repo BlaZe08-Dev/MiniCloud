@@ -1,0 +1,16 @@
+# MiniCloud backup copy to the drop box on machine 2 (ADR-0028 Sections 3.5 and 20.1, slice V3-5a):
+# sends every local dump missing from the sent list. Started hourly by its timer and after each dump.
+# Install and test: docs/runbooks/backup.md. Written with the owner's values (user neelesh, checkout
+# /home/neelesh/MiniCloud, mounts /mnt/mint-lan then /mnt/mint-ts); change them together if they differ.
+[Unit]
+Description=MiniCloud backup copy to the drop box
+
+[Service]
+Type=oneshot
+User=neelesh
+# Tried in order; the first one holding .minicloud-backup-target is used (home Wi-Fi first, then Tailscale).
+Environment="MINICLOUD_BACKUP_COPY_DIRS=/mnt/mint-lan /mnt/mint-ts"
+ExecStart=/home/neelesh/MiniCloud/scripts/backup-db.sh copy
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
