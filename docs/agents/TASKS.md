@@ -384,6 +384,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4e1`, based on `origin/main` at `4f18290`. Runs in parallel with V3-4e2 (Gemini). Status: done, awaiting audit; run of 2026-12-18 recorded (accepted by the owner, T6a a hardware limit of machine 2), F-V3-4a-1 fixed, cancelled requests logged at INFO, script fixes (F-V3-4d-audit-1, F-V3-4d-audit-2, T4 keep-off, T7 `nmcli`), unit file and runbook Part 6. The unit test on machine 2 is not run.
 - Owned files: `docs/runs/2026-12-18-two-machine.md`, `scripts/test-two-machine.sh`, `deployments/systemd/minicloud-worker.service`, `docs/runbooks/remote-worker.md`, `internal/worker/enroll.go`, `internal/worker/client.go`, `internal/worker/enroll_test.go`, `internal/api/handlers.go`, `internal/api/cancel_log_internal_test.go`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4e1.md`.
 
+### V3-4e1-audit — Audit V3-4e1 (two-machine run record, run fixes, worker systemd unit)
+- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-4e1-audit`, from `origin/agent/claude/V3-4e1` (`a59adee`), merged `origin/main` (`4f18290`). Status: done, verdict APPROVE; 2 mutants on `renewPending` caught, `context.Canceled` test verified, unit/runbook/script/run-record checked, `make gate` and `make test-security` pass.
+- Owned files: `docs/agents/reviews/V3-4e1-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4e1-audit.md`.
+
 ## Done
 
 | ID | Title | Merged in |
