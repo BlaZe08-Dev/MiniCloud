@@ -1,0 +1,15 @@
+# MiniCloud database backup mover on machine 2 (ADR-0028 Section 20.1, OD-65, slice V3-5a2):
+# verifies dumps in the drop box, moves them to the archive without overwriting, enforces the daily
+# byte limit, and runs archive retention.
+# Install and test: docs/runbooks/backup.md. Written with the owner's values (user blazeee, script
+# in /home/blazeee/minicloud, folders under /srv/minicloud); change them together if they differ.
+[Unit]
+Description=MiniCloud database backup mover (drop box to archive)
+
+[Service]
+Type=oneshot
+User=blazeee
+ExecStart=/home/blazeee/minicloud/backup-mover.sh --incoming /srv/minicloud/incoming --archive /srv/minicloud/archive --quarantine /srv/minicloud/quarantine --keep-days 7 --keep-weekly 4 --keep-min 28
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
