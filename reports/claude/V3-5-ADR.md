@@ -127,3 +127,33 @@ Owner questions still open:
 - OD-64, safety of a public address: A, support it and recommend a VPN, no new code (recommended); B, add per-IP connection and login-failure limits first; C, public only behind a company reverse proxy.
 - OD-65, longer backups: A, 7 days plus one per week for 8 weeks (recommended); B, 7 days only; C, A plus a monthly USB copy.
 - OD-66, recovery time after a compromise: A, "same day", for example 8 hours, with 1 hour kept for database loss (recommended); B, 4 hours plus a rehearsal; C, 1 hour with a standby machine.
+
+## Revision 4 (2026-12-18)
+
+Work tip (last commit before this section): `1d1a65c`.
+
+Input: `206d_V3-5-ADR-security_claude.md` (owner security decisions).
+
+What changed:
+- Part 1 (hacked coordinator) confirms Revision 3. Added: the Mint mover is stated as a generic feature with options `--incoming`, `--archive`, `--keep-days` and `--keep-min`, with the Samba setup as the owner example. The firewall is marked "already done".
+- Section 21 (new), `worker distrust`:
+  - The command records the CA fingerprint in a list that only grows, writes a `DISTRUSTED` marker, and deletes the node key and certificate.
+  - The worker obeys the marker at startup (exit 78, no network call) and while running (checked once per second; it cancels attempts, sends nothing more to the coordinator, and exits 78).
+  - Unit templates gain `RestartPreventExitStatus=78`, so there is no restart loop.
+  - Undo: `worker enroll` against a new CA; it refuses a distrusted CA.
+  - Remote use: SSH into Mint over Tailscale (owner setup).
+  - Planned tests with mutation proofs. Slice V3-5j, part of the V3-5 exit.
+  - Option B (signed emergency notice on a second channel) is recorded as a later ADR with its risks. Option C (automatic distrust) is recorded as considered and not chosen.
+- Runbook Section 20.4, steps 1 and 7, now use `worker distrust` and re-enrollment.
+- `docs/agents/TASKS.md`: status.
+- No Go code.
+
+Evidence [confirmed by code reading]:
+- The worker's node key and certificate live in the state directory, or at the paths in `MINICLOUD_NODE_CERT_FILE` / `MINICLOUD_NODE_KEY_FILE` (`internal/worker/enroll.go:38-70`).
+- Trust comes from `MINICLOUD_CA_FILE` only (`internal/worker/enroll.go:74-104`).
+- The worker stops on the first 401 (`internal/worker/enroll.go:111-123`).
+- Mint's unit restarts on failure, at most 5 starts in 10 minutes.
+
+Unknown, needs Mint: whether Mint has an SSH server today.
+
+Owner questions still open: OD-64, OD-65, OD-66 (unchanged; listed in Revision 3).
