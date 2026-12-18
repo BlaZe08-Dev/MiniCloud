@@ -409,6 +409,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5-ADR-audit`, from `origin/agent/claude/V3-5-ADR` (`f62d5ba`). Status: done, verdict APPROVE WITH FINDINGS (4 major, 5 minor; 17 code/stdlib citations verified; `make test-docs` pass).
 - Owned files: `docs/agents/reviews/V3-5-ADR-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5-ADR-audit.md`.
 
+### V3-5e — Reproducible release from a clean checkout
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5e`, from `origin/main` (`813def1`). Status: done.
+- Goal: implement ADR-0028 slice V3-5e (`make build` with `-trimpath`, `make release`, `make verify-release`, README "From a clean checkout", AM-6 in `docs/release/RELEASE_CHECKLIST.md`) and record a clean-clone run with two `make release` runs and identical checksums.
+- Owned files: `Makefile`, `README.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
+
 ## Done
 
 | ID | Title | Merged in |
