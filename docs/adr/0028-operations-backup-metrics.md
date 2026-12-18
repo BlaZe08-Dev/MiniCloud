@@ -4,13 +4,15 @@
 
 **Proposed (2026-12-18; design only, not implemented).** Task V3-5-ADR (branch `agent/claude/V3-5-ADR`, based on `origin/main` at `a8a46b1`). Builder: Claude Code.
 
-Design only. No Go code, no migration, no script and no unit file ships with this ADR. Apart from the OD-26 row and the new OD rows in `docs/post-v1/OPEN_DECISIONS.md`, it edits no other document: every other change is listed as AM-n (Section 11) and applied by the slice that implements it. Owner questions are OD-57 to OD-62 (Section 12).
+**Revision 2 (2026-12-18, same day).** The owner answered OD-57 to OD-62, said that Zorin travels between Kolkata and Durgapur, and that Tailscale is installed on both machines. Revision 2 records those answers (Section 12), changes Sections 1 to 6 and 8 to 13 to match, and adds Sections 14 to 18: network in both places (an ADR-0027 amendment, AM-9), the coordinator service, Prometheus on Mint, a table that marks every network feature as **generic product feature** or **owner setup only**, remote developer access as a generic product requirement (Section 18), and Zorin working alone with a local worker (Section 19), both owner requirements of the same day. OD-63 was asked and answered the same day ("both ways"); OD-64 is open.
+
+Design only. No Go code, no migration, no script and no unit file ships with this ADR. Apart from the OD-26 row and the OD rows in `docs/post-v1/OPEN_DECISIONS.md`, it edits no other document: every other change is listed as AM-n (Section 11) and applied by the slice that implements it. Owner questions are OD-57 to OD-64 (Section 12); OD-57 to OD-63 are answered, OD-64 is open.
 
 Builds on [ADR 0009](0009-postgres-persistence-and-driver.md) (PostgreSQL 16, pgx v5, image pinning), [ADR 0010](0010-migrations-policy.md) (forward-only migrations), [ADR 0012](0012-security-and-adversarial-testing-workflow.md) (gates, no invented numbers), [ADR 0025](0025-authentication-and-transport-security.md) (`on` mode, tokens, scopes) and [ADR 0027](0027-multi-machine.md) (the two-machine setup).
 
 ### Labels
 
-- **[Decided: owner, 2026-12-18]**: an owner answer given for this task.
+- **[Decided: owner, 2026-12-18]**: an owner answer given for this task (Revision 1 or 2).
 - **[Decided: source]**: an accepted ADR, the roadmap, `AGENTS.md`, a run record, or merged code at `a8a46b1` (confirmed by code reading unless marked otherwise).
 - **[Proposed]**: this ADR's design choice; the implementing slice may refine it and records any change in its report.
 - **[Proposed; placeholder]**: a number chosen for the design, not measured.
@@ -18,13 +20,14 @@ Builds on [ADR 0009](0009-postgres-persistence-and-driver.md) (PostgreSQL 16, pg
 - **[Inferred]**: reasoning from the cited code, tool documentation or general system knowledge, not run.
 - **needs owner** / **needs Mint**: the step can only be done by the owner, or with machine 2 (Mint).
 - A label on the first line of a section or table covers every statement in it that has no label of its own.
+- **generic product feature** / **owner setup only** (Section 17): whether a network-related item is MiniCloud code, scripts or unit files that work for any user, or a setting the owner makes on their own machines, router or Tailscale account. **No Go code may contain Tailscale-specific or owner-specific logic** [Decided: owner, 2026-12-18]; the two-place setup uses only generic features plus owner setup.
 
 No size, duration or throughput in this ADR is measured. The database size and the dump and restore times are unknown until V3-5a and the drill (Section 4.4).
 
 ## 1. Context
 
 - V3-5 is "Prometheus metrics, operational docs, reproducible release from a clean checkout ... Backup procedure and a tested restore drill with a recorded result, designed to the RPO/RTO in OD-26 (C8 ...)", with the exit criterion "clean-checkout setup from the README" [Decided: `docs/post-v1/ROADMAP.md` V3-5 row]. The V3 gate also needs "Restore drill result recorded (C8, after OD-26)" [Decided: same file, V3 gate row].
-- **OD-26 RPO: at most 6 hours of data loss** [Decided: owner, 2026-12-18]. The RTO was not stated; this ADR proposes 1 hour (OD-57).
+- **OD-26: RPO at most 6 hours of data loss, RTO back within 1 hour** [Decided: owner, 2026-12-18; RTO through OD-57].
 - `AGENTS.md` Hard rule 11: a database URL is exported, never put on a command line. Hard rule 12: no agent reads, dumps or copies the owner's `minicloud` database [Decided: `AGENTS.md` section 3]. So every step in this ADR that touches `minicloud` is **owner-run**; agents build and test the same scripts only against their own `minicloud_<agent>_test` database.
 
 ### 1.1 The real setup
@@ -33,13 +36,14 @@ No size, duration or throughput in this ADR is measured. The database size and t
 
 | Item | Fact |
 |---|---|
-| Machine 1 (Zorin) | Laptop. May be off or asleep at any scheduled time [Decided: owner, 2026-12-18]. |
+| Machine 1 (Zorin) | Laptop. May be off or asleep at any scheduled time. **Travels between Kolkata (home, with Mint) and Durgapur**; in Durgapur it does not have `192.168.1.25` [Decided: owner, 2026-12-18]. Interfaces today: `wlo1` `192.168.1.25/24` plus global IPv6 addresses, `tailscale0` `100.80.20.31/32` [Executed: `ip -br addr`]. |
+| Tailscale | Installed on both machines: Zorin `100.80.20.31`, Mint `100.86.149.114`. The owner already reaches Mint's Samba share over Tailscale when away [Decided: owner, 2026-12-18]. Not used by MiniCloud before this ADR (ADR-0027 Section 1). |
 | PostgreSQL | Container `minicloud-postgres`, image `postgres:16-alpine`, published on `127.0.0.1:5433` only (`deployments/docker-compose.yml:11`), data in the named volume `minicloud_pgdata` (`deployments/docker-compose.yml:13`), `restart: unless-stopped`. The owner database name defaults to `minicloud` (`deployments/docker-compose.yml:9`). The same volume holds the test databases. |
 | Coordinator | Started by hand in a terminal with `coordinator.env` (runbook Step 3), `MINICLOUD_AUTH_MODE=on`, bound to `192.168.1.25:8443`. The database URL is read from `~/MiniCloud/.env` into the environment, never typed. |
 | TLS files | `~/.config/minicloud-tls/` on Zorin: `ca.crt`, `ca.key`, `server.crt`, `server.key`, `admin.tok` (runbook Steps 3 to 5). These are files, not database rows. |
-| Firewall | `ufw` active on Zorin: incoming only `22/tcp` and `8443/tcp` from `192.168.1.14`. An SSH server runs on Zorin. |
-| Machine 2 (Mint) | The owner's always-on home file server on the same Wi-Fi, `192.168.1.14`; suspend masked, lid closed; runs `minicloud-worker` under systemd. How files reach Mint today (SSH server on Mint? Samba or NFS share?) is **unknown** (OD-59). |
-| Tools on Zorin | `gpg`, `rsync`, systemd 255 [Executed: `which`, `systemctl --user --version`]. Tools on Mint: unknown. |
+| Firewall | `ufw` active on Zorin: incoming only `22/tcp` and `8443/tcp` from `192.168.1.14`. An SSH server runs on Zorin. `/etc/default/ufw` has `IPV6=yes` [Executed: `grep`]. |
+| Machine 2 (Mint) | The owner's always-on home file server in Kolkata, `192.168.1.14`; suspend masked, lid closed; runs `minicloud-worker` as a system service under the owner's account `blazeee` with `MINICLOUD_COORDINATOR_URL=https://mc-coord:8443` (`deployments/systemd/minicloud-worker.service`). `mc-coord` comes from Mint's `/etc/hosts` (runbook Step 12). Files reach Mint through its **Samba shared folder** [Decided: owner, 2026-12-18]. |
+| Tools on Zorin | `gpg`, `rsync`, systemd 255, `mount.cifs`, `smbclient`, `tailscale` [Executed: `which`, `systemctl --user --version`]. Tools on Mint beyond Samba and Tailscale: unknown. |
 
 ### 1.2 What exists today
 
@@ -58,12 +62,13 @@ No size, duration or throughput in this ADR is measured. The database size and t
 | Objective | Value | Label |
 |---|---|---|
 | RPO | at most 6 hours of committed data | [Decided: owner, 2026-12-18] |
-| RTO | 1 hour from "decide to restore" to "the coordinator serves `/readyz` and a job reaches `SUCCEEDED`" on machine 1 with Docker and the repository still working | [Proposed; placeholder] (OD-57) |
-| Out of RTO scope | Reinstalling the OS on a new disk, installing Docker and Go, cloning the repository | [Proposed] (OD-57 C covers it) |
+| RTO | back within 1 hour | [Decided: owner, 2026-12-18] (OD-57) |
+| What the hour covers | From "decide to restore" to "the coordinator serves `/readyz` and a job reaches `SUCCEEDED`" on machine 1 with Docker and the repository still working | [Proposed] |
+| Out of RTO scope | Reinstalling the OS on a new disk, installing Docker and Go, cloning the repository | [Proposed] |
 
 Why 6 hours is easy here [Inferred]: the database only changes while Zorin is awake, because PostgreSQL and the coordinator both run on Zorin. A dump every 6 hours of wall-clock time, with a catch-up run when the laptop wakes, therefore never leaves more than 6 hours of writes unprotected. While Zorin sleeps no data is written, so a missed slot loses nothing.
 
-**The off-machine part of the RPO holds only while both machines are on the home Wi-Fi.** If Zorin is away from home, local dumps still run every 6 hours, but they protect against database damage, not against loss of the laptop. The copy to Mint catches up when Zorin is home again (Section 3.5). [Proposed; disclosed limit]
+**The off-machine part of the RPO holds while Zorin can reach Mint**: over the home Wi-Fi in Kolkata, over Tailscale in Durgapur (Section 3.5). If neither path works (no internet in Durgapur, Tailscale logged out, Mint off), local dumps still run every 6 hours, but they protect against database damage, not against loss of the laptop; the copy catches up as soon as a path works again. [Proposed; disclosed limit]
 
 ## 3. Backup
 
@@ -95,18 +100,19 @@ docker exec minicloud-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$1" -Fc' s
 
 ### 3.3 Schedule and catch-up
 
-[Proposed] Every 6 hours at 00:00, 06:00, 12:00 and 18:00 local time, plus once as soon as possible after a missed slot. **Who runs it is OD-58.** The recommended form (OD-58 A) is a systemd **user** timer on Zorin:
+**Automatic, with catch-up after Zorin was off or asleep** [Decided: owner, 2026-12-18, OD-58]. [Proposed] Every 6 hours at 00:00, 06:00, 12:00 and 18:00 local time, plus once as soon as possible after a missed slot, by a systemd **system** timer on Zorin whose service runs as the owner (`User=neelesh`):
 
 ```ini
-# ~/.config/systemd/user/minicloud-backup.timer (sketch, V3-5a writes the real file)
+# /etc/systemd/system/minicloud-backup.timer (sketch, V3-5a writes the real file)
 [Timer]
 OnCalendar=*-*-* 00/6:00:00
 Persistent=true
 RandomizedDelaySec=5min
 ```
 
-- `Persistent=true` runs a missed slot at the next boot or login; a slot that passes during suspend runs right after resume [Inferred: `systemd.timer(5)`].
-- A user timer runs only while the owner's user manager runs (logged in, or `loginctl enable-linger`). On a laptop where the owner logs in, that covers the time the database is written [Inferred].
+- `Persistent=true` runs a missed slot at the next boot; a slot that passes during suspend runs right after resume [Inferred: `systemd.timer(5)`].
+- **Why a system timer and not the user timer of Revision 1:** the coordinator now starts at boot without a login (Section 15), so the database can be written while no user manager runs; a user timer would then miss writes unless lingering is on. A system timer needs no login, matches the coordinator unit, and its service runs as the owner, who can already run `docker exec` on `minicloud-postgres` (`AGENTS.md` section 9). Installing it needs `sudo` once (owner). [Proposed]
+- The unit, its `User=` and paths are a **generic product feature** shipped as a template in `deployments/systemd/` (like `minicloud-worker.service`); the values filled in are **owner setup only**.
 - **Before every migration** (`./bin/migrate`, a release upgrade) the owner runs the same backup by hand first: migrations are forward-only, so a dump is the only way back (ADR-0010) [Proposed; runbook step].
 
 ### 3.4 Where the copies go and how long they stay
@@ -115,28 +121,46 @@ RandomizedDelaySec=5min
 
 | Copy | Location | Retention |
 |---|---|---|
-| Local | `~/minicloud-backups/` on Zorin, directory `0700`, files `0600` | the last 8 dumps (48 h) |
-| Off-machine | a directory on Mint (OD-59), owned by one account, `0700` / `0600` | the last 8 dumps plus the newest dump of each of the last 14 days |
-| Before a migration | `~/minicloud-backups/pre-migrate/` | kept until the owner deletes it |
+| Local | `~/minicloud-backups/` on Zorin, directory `0700`, files `0600` | **the last 7 days** (about 28 dumps) [Decided: owner, 2026-12-18] |
+| Off-machine | `minicloud-backups/` in the owner's Samba share on Mint (Section 3.5), owner-only `0700` / `0600` on Mint's disk | **the last 7 days** [Decided: owner, 2026-12-18] |
+| Before a migration | `~/minicloud-backups/pre-migrate/` | kept until the owner deletes it [Proposed] |
+
+Pruning on either side deletes only dumps older than 7 days, and never a local dump that is not yet on Mint (Section 3.5 item 5) [Proposed].
 
 Local copies protect against a damaged database or volume (a bad migration, `docker volume rm`, a corrupt page). They do not protect against losing the laptop's disk; the Mint copy does. Disk use is unknown until the first dump (Section 4.4).
 
-### 3.5 Getting the copy to Mint, and when Mint is unreachable
+### 3.5 Getting the copy to Mint over Samba, and when Mint is unreachable
 
-[Proposed; transport is OD-59]
+**Transport: the existing Samba/SMB shared folder on Mint, over the home Wi-Fi in Kolkata and over Tailscale when away** [Decided: owner, 2026-12-18, OD-59]. [Proposed] How:
+
+**Mounting, without a password in any script or command line.** Zorin gets two `/etc/fstab` entries for the **same** share, one per path, both mounted on demand by systemd (owner setup only, `sudo` once):
+
+```text
+//192.168.1.14/<share>   /mnt/mint-lan  cifs  credentials=/etc/minicloud/smb-backup.cred,uid=neelesh,gid=neelesh,dir_mode=0700,file_mode=0600,noauto,nofail,_netdev,x-systemd.automount,x-systemd.mount-timeout=15s,x-systemd.idle-timeout=10min  0 0
+//100.86.149.114/<share> /mnt/mint-ts   cifs  (same options)  0 0
+```
+
+- The Samba user name and password live only in `/etc/minicloud/smb-backup.cred` (`root:root`, `0600`), the format `mount.cifs(8)` reads through `credentials=`. The mount is done by systemd as root; the backup script never sees the password and never calls `mount` [Inferred: `mount.cifs(8)`, `systemd.mount(5)`]. `mount.cifs` is present on Zorin [Executed: `which`].
+- `<share>` and the Samba account are the owner's existing ones; V3-5g records them in the run record, never the password.
+- `uid=`, `dir_mode=` and `file_mode=` only change what Zorin shows. **What protects the files on Mint is Mint's side** [Inferred: CIFS semantics]: the `minicloud-backups/` directory belongs to the owner's Unix account on Mint with mode `0700`, the share writes new files `0600` (`create mask = 0600`, `directory mask = 0700`), and the share allows no guest. V3-5g checks this on Mint, read-only (`ls -ld`, `testparm -s`) — **needs Mint**.
+
+**Choosing the path (generic product feature).** The backup script reads an ordered list of copy destinations, `MINICLOUD_BACKUP_COPY_DIRS="/mnt/mint-lan/minicloud-backups /mnt/mint-ts/minicloud-backups"`, and uses the **first one that contains the marker file `.minicloud-backup-target`**. The marker is created once by the owner on Mint. Without it, a failed mount would leave an empty local directory that looks writable, and dumps would silently land on Zorin's own disk. The script knows nothing about Wi-Fi or Tailscale: in Kolkata the first entry answers; in Durgapur the first times out after `x-systemd.mount-timeout` and the second answers. [Proposed]
+
+**Steps**
 
 1. The dump and checks complete locally first. The copy step runs after, and its failure never deletes or hides the local dump.
-2. The copy step sends **every local dump that Mint does not have yet** (`rsync` of the directory, not of the newest file), so a missed copy is caught up by the next run.
-3. After the copy, the `.sha256` is checked **on Mint** (or by reading the file back), and only then is the run marked "off-machine OK".
-4. If Mint is unreachable (off, other network, Zorin away from home): the unit exits non-zero, the journal records `offsite copy failed: <class>` (no paths of secrets, no URLs), and the local retention keeps at least every dump not yet copied, up to 7 days, before the oldest is pruned. [Proposed; placeholder]
-5. The owner checks with one command (`systemctl --user list-timers` and the last `offsite OK` line in `journalctl --user -u minicloud-backup`); the ops runbook (V3-5d) says so.
+2. The copy step sends **every local dump that Mint does not have yet** (`rsync -rt --ignore-existing` of the directory, not of the newest file), so a missed copy is caught up by the next run.
+3. After the copy, each new file's `.sha256` is checked by reading the file back through the mount, and only then is the run marked "off-machine OK".
+4. **Retry:** a second timer, `minicloud-backup-copy.timer`, runs the copy step alone every hour (`Persistent=true`); it sends nothing when Mint is up to date. So a copy missed because Mint or Tailscale was down is retried within an hour of the path coming back, not only at the next 6-hourly dump. [Proposed; placeholder interval]
+5. **Mint or Tailscale unreachable:** every destination fails within its mount timeout. The local dump stays, the copy unit exits non-zero, and the journal records `offsite copy failed: no reachable destination` (no paths of secrets, no URLs, no credentials). Local pruning never deletes a dump that is not yet on Mint, even past 7 days. Dumps kept for that reason are named in the journal. [Proposed]
+6. **Warning:** a failed copy unit shows in `systemctl --failed`. Once the newest copy on Mint is older than 24 hours, every run also logs `offsite copy stale since <UTC time>` at warning level. The owner checks with `systemctl list-timers 'minicloud-backup*'` and `journalctl -u minicloud-backup-copy -n 5`; the ops runbook (V3-5d) says so. A desktop notification is **owner setup only**, if wanted. [Proposed; placeholder 24 h]
 
 ### 3.6 What the dump contains, and how it is protected
 
 [Decided: migrations `000001` to `000017`] A dump of `minicloud` contains every table: `jobs` (payloads), `results` (task output), `attempts` (lease token **hashes**), `api_clients` and `api_tokens` (token SHA-256 digests), `enrollment_tokens`, `node_credentials` (certificate fingerprints), `nodes`, `node_telemetry`, `workers`, `audit_events`, `job_events`. The digests cannot be turned back into tokens, but **a restored copy accepts every token that was live when it was dumped** [Inferred]. So:
 
-- **Permissions** [Proposed]: `umask 077`; directories `0700`, files `0600`, on both machines; the Mint directory belongs to one account, not a share open to the household.
-- **Encryption of the off-machine copy is OD-60.** Local copies stay unencrypted on the owner's own disk (same protection as the live volume).
+- **Permissions: private files, owner-only, on both machines; no encryption** [Decided: owner, 2026-12-18, OD-60]. [Proposed] `umask 077`; directories `0700`, files `0600`; on Mint, enforced by the share and directory settings of Section 3.5, not by Zorin's mount options.
+- Consequence [Inferred]: anyone with root on Mint, or with the owner's Samba password, can read job payloads and outputs in the dumps. The owner accepted this with OD-60.
 - **Not in the dump** [Proposed]: the files in `~/.config/minicloud-tls/`. `ca.key` is the root of trust, so it is not copied off the laptop by default. After a total loss of Zorin the owner makes a new CA and re-enrolls Mint, which the runbook already covers (Mint was re-enrolled after the revoke check of the 2026-12-18 run, `HEALTHY` again at 15:27:00, `docs/runs/2026-12-18-two-machine.md`; that run did not time re-enrollment on its own).
 
 ### 3.7 Integrity check
@@ -243,11 +267,11 @@ This proves the file is a complete archive, not that it restores. Only the drill
 
 - The scraper's token is created with `mc admin client create prometheus --scopes metrics:read` and `mc admin token create`, stored in a `0600` file; Prometheus reads it with `authorization.credentials_file` and trusts `ca.crt` with `tls_config.ca_file` [Inferred: Prometheus scrape configuration]. The scope is code only: `api_clients.scopes` is a `TEXT[]` with no check constraint (`internal/storage/postgres/migrations/000013_api_clients_tokens.sql`), so no migration [Decided: code].
 - The token is subject to the normal per-client rate limit (ADR-0025 Section 8); a 15 s to 60 s scrape interval is far below it [Inferred].
-- Firewall: see OD-61. No option needs a new `ufw` rule on Zorin for the coordinator.
+- Firewall: Prometheus on Mint scrapes the existing port `8443`; the rules are in Section 14.4. No new port on Zorin.
 
 ### 5.4 Whether to run a Prometheus server
 
-OD-61. The endpoint (C9) is built in every option.
+**One Prometheus, on Mint** [Decided: owner, 2026-12-18, OD-61]. Design in Section 16.
 
 ## 6. Operations docs
 
@@ -255,7 +279,7 @@ OD-61. The endpoint (C9) is built in every option.
 
 - A new docs/runbooks/README.md (planned): an index of runbooks, one line each: remote worker, rootless Docker for `mcworker`, coordinator start and stop (new), backup (new), restore and drill (new), metrics scrape (new), release (pointer to `docs/release/RELEASE_CHECKLIST.md`).
 - A new docs/runbooks/coordinator.md (planned): start (load `coordinator.env`, run `./bin/coordinator`), check (`/readyz`, `mc workers`), stop (Ctrl-C in its terminal; SIGTERM drains as today), upgrade (backup by hand, `./bin/migrate`, restart, ADR-0026 drain for workers), and what to do when Zorin was asleep (workers reconnect; ADR-0027 T6b passed).
-- **Whether the coordinator becomes a systemd service on Zorin is OD-62.** Until then it stays started by hand [Decided: run record].
+- **The coordinator starts automatically under systemd on Zorin, like the Mint worker** [Decided: owner, 2026-12-18, OD-62]. Design in Section 15. Until V3-5g installs it, it stays started by hand [Decided: run record]. The coordinator runbook then covers both: `systemctl status/stop/start minicloud-coordinator`, and "stop the service before starting by hand", because both would use port `8443`.
 
 ## 7. Reproducible release from a clean checkout
 
@@ -293,14 +317,17 @@ The clean-clone run must not start a second compose project against the owner's 
 
 | Slice | Content | Needs owner / Mint | Depends on |
 |---|---|---|---|
-| V3-5a | `scripts/backup-db.sh` (Sections 3.2 to 3.7), `deployments/systemd/minicloud-backup.{service,timer}` (if OD-58 A), runbook part; tests against the agent's own test database: name guard refuses other names, failed dump leaves no final file, `pg_restore --list` check, retention keeps uncopied dumps, unreachable target does not fail the local dump | answers to OD-58, OD-59, OD-60; no Mint to write it | — |
-| V3-5b | `scripts/restore-drill.sh` and the restore runbook (Section 4), G1 break-glass step; rehearsal on a dump of the agent's own test database, recorded | answer to OD-57 for the pass mark | V3-5a |
+| V3-5a | `scripts/backup-db.sh` (Sections 3.2 to 3.7: dump, checks, ordered copy destinations with marker file, 7-day retention), `deployments/systemd/minicloud-backup.{service,timer}` and `minicloud-backup-copy.{service,timer}` as templates, runbook part (including the CIFS `fstab` lines and credentials file as owner setup); tests against the agent's own test database and local temporary directories standing in for the mounts: name guard refuses other names, failed dump leaves no final file, `pg_restore --list` check, retention keeps uncopied dumps, a destination without the marker is skipped, the second destination is used when the first is missing, no reachable destination does not fail the local dump | none (OD-58 to OD-60 answered); no Mint to write it | — |
+| V3-5b | `scripts/restore-drill.sh` and the restore runbook (Section 4), G1 break-glass step; rehearsal on a dump of the agent's own test database, recorded | none (RTO 1 h decided) | V3-5a |
 | V3-5c | `/metrics` (Section 5): `internal/metrics`, series, `metrics:read`, pool and query timing, cardinality and leak tests, mutation proofs | none | — |
-| V3-5d | Runbook index, coordinator runbook, metrics scrape runbook (per OD-61), coordinator unit (if OD-62 B or C) | answers to OD-61, OD-62 | V3-5c |
+| V3-5d | Runbook index, coordinator runbook, `deployments/systemd/minicloud-coordinator.service` and local worker unit templates (Sections 15, 19), metrics runbook with an example Prometheus scrape configuration for Mint (Section 16), two-place network runbook (Section 14) with each step marked generic or owner setup | answer to OD-63 for the Mint `/etc/hosts` step | V3-5c |
 | V3-5e | `make release`, `make verify-release`, `make build -trimpath`, README "From a clean checkout", recorded clean-clone run | none | — |
-| V3-5f | **Owner run:** install the backup timer, first copy to Mint, the restore drill on the real dump timed against the RTO, recorded in `docs/runs/<date>-restore-drill.md`; ADR build record, AM-n | **yes, owner and Mint** | V3-5a, V3-5b merged |
+| V3-5f | **Owner run:** install the backup timers, first copy to Mint, the restore drill on the real dump timed against the RTO, recorded in `docs/runs/<date>-restore-drill.md`; ADR build record, AM-n | **yes, owner and Mint** | V3-5a, V3-5b merged; V3-5g Kolkata part (the CIFS mounts) |
+| V3-5g | **Owner run, two places:** in Kolkata: reissue the server certificate, coordinator bind `0.0.0.0:8443`, `ufw` rules per interface, Tailscale firewall check, Mint `/etc/hosts` per OD-63, CIFS mounts and marker file, coordinator service, Prometheus on Mint; local worker `zorin-1` enrolled and started with the coordinator (Section 19); prove a job reaches `SUCCEEDED` and Prometheus shows `up == 1`, then turn Wi-Fi off and prove a job still succeeds on `zorin-1` (Section 19.2). In Durgapur, on the next trip: Zorin boots with no file edited, the coordinator starts, Mint's worker is `HEALTHY` again over Tailscale, a job succeeds, a backup copy lands through `/mnt/mint-ts`. Recorded in `docs/runs/<date>-two-places.md` | **yes, owner and Mint; Durgapur part needs the trip** | V3-5a, V3-5c, V3-5d merged |
 
-V3-5a, V3-5c and V3-5e can run in parallel. **Gate (V3-5 exit and the C8 part of the V3 gate):** V3-5f's recorded drill within the RTO, V3-5c merged with its tests, and the V3-5e clean-clone run recorded.
+| V3-5h | RA-1 several listen addresses (`internal/config`, `cmd/coordinator`, `docs/configuration.md`), RA-6 ordered coordinator URLs in the worker and `mc` (`internal/worker`, `cmd/mc`), RA-2 remote-access runbook, RA-5 runbook note; RA-3 only per OD-64 | answer to OD-64 for RA-3 | — |
+
+V3-5a, V3-5c, V3-5e and V3-5h can run in parallel. **Gate (V3-5 exit and the C8 part of the V3 gate):** V3-5f's recorded drill within the RTO, V3-5c merged with its tests, the V3-5e clean-clone run recorded, the Kolkata part of V3-5g recorded, and V3-5h merged (owner requirement, Section 18; not part of the C8 condition). The Durgapur part of V3-5g is recorded when the owner next travels; it is not a gate condition, because a gate must not wait for a trip [Proposed].
 
 ## 9. Security review of this design
 
@@ -310,20 +337,30 @@ V3-5a, V3-5c and V3-5e can run in parallel. **Gate (V3-5 exit and the C8 part of
 |---|---|
 | Password in `ps`, shell history or a script | Backup and drill use `docker exec` and the container socket; the drill's own password is in a `0600` env file (Sections 3.2, 4.1). |
 | Dump read by another local account (for example `mcworker`) | `umask 077`, `0700` directories, `0600` files (Section 3.6). |
-| Dump read on Mint by another household account or a share | One owner account, `0700`; encryption is OD-60. |
+| Dump read on Mint by another household account or a share | Owner-only `0700`/`0600` on Mint, share with no guest, checked in V3-5g; no encryption by owner choice (OD-60). |
 | Restored copy reachable on the LAN while it accepts live tokens | Drill container has no published port, or only `127.0.0.1`; drill coordinator in `off` is loopback-only (Section 4.2). |
 | Drill overwrites the live database | Separate container on tmpfs; a real restore goes into a new database name (Sections 4.1, 4.3). |
 | Agent reads owner data | Owner-run steps only; agents test with `minicloud_<agent>_test` (Hard rule 12). |
 | `/metrics` leaks IDs, payloads, tokens, or grows without bound | Closed label sets, no ID labels, cached DB counts, planned cardinality and leak tests (Section 5.2). |
 | Unauthenticated scrape in `on` | `metrics:read` token required (Section 5.3). |
-| Backup copy credentials give Mint or Zorin a full shell on the other | OD-59: the SSH key is limited to one directory with `restrict` and `rrsync` in `authorized_keys` [Inferred: OpenSSH and rsync documentation]. |
+| Samba password in a script, a unit or `ps` | Only in `/etc/minicloud/smb-backup.cred` (`root`, `0600`), read by `mount.cifs` through `credentials=`; the script only uses mounted paths (Section 3.5). |
+| Failed mount makes dumps land on Zorin's disk while the run reports "off-machine OK" | Marker file `.minicloud-backup-target` required in the destination (Section 3.5). |
+| Coordinator on `0.0.0.0` is served on a foreign network in Durgapur, and on global IPv6 | `ufw` default deny for IPv4 and IPv6 (`IPV6=yes`), allow rules only per interface and source; mTLS and tokens on every route but health (ADR-0025). A device on a foreign `192.168.1.0/24` that holds `192.168.1.14` passes `ufw` and still meets mTLS and tokens (Section 14.4, disclosed). |
+| Tailscale's own firewall rules accept tailnet traffic before `ufw` | Not verified; V3-5g checks the `ts-input` chain read-only. If it accepts all `tailscale0` traffic, every device on the owner's tailnet reaches `8443` (and any other port) on Zorin; the answer is a Tailscale access rule (owner setup) plus mTLS and tokens (Section 14.4). |
+| `metrics:read` token stolen from Mint | Read-only counts; revocable with `mc admin token revoke`; file `0600` owned by the Prometheus account (Section 16). |
+| A developer leaves or loses a laptop | `mc admin client revoke` ends every token of that person; `mc admin node revoke` ends their worker (Section 18.1); runbook RA-2. |
+| Several listen addresses widen exposure by mistake | RA-1 refuses unbindable or duplicate entries and keeps `off` loopback-only for every entry (Section 18.2). |
+| Coordinator on a public address is starved by one internet host | Not solved in V3-5 unless OD-64 B; disclosed (RA-3). |
+| A developer's worker sees other people's payloads | Known limit RA-4: approve such a worker only for people who may see every job. |
+| Prometheus UI on Mint has no login | Bound to Mint's Tailscale address only, not the Wi-Fi; readable by the owner's tailnet devices (Section 16, disclosed). |
 
-Not covered: ransomware or a mistake that deletes both copies at once (no offline or write-once copy); OD-60 C partly answers it.
+Not covered: ransomware or a mistake that deletes both copies at once (no offline or write-once copy); the owner chose no encryption and no offline copy (OD-60).
 
 ## 10. Consequences
 
 - Positive: the owner's 6 h RPO is met with one tool already present (`pg_dump` in the pinned image), no server change, and no new Go dependency; the drill gives the V3 gate a recorded result; operators get pool and database latency for the C4/C5 work.
-- Negative: two more owner-run routines (timer, drill); the off-machine copy depends on being at home; a lost `ca.key` means re-enrolling every worker; hand-written exposition code instead of the standard Prometheus library.
+- Negative: more owner-run setup (timers, CIFS mounts, firewall rules per interface, Tailscale check, Prometheus on Mint, the drill); the coordinator now listens on all addresses and relies on `ufw` plus mTLS and tokens on foreign networks; a lost `ca.key` means re-enrolling every worker; hand-written exposition code instead of the standard Prometheus library.
+- Two places with "home Wi-Fi at home, Tailscale away" cost more than "Tailscale always" (Section 14.6); OD-63 puts that back to the owner.
 
 ## 11. Proposed amendments (not applied here)
 
@@ -337,12 +374,19 @@ Not covered: ransomware or a mistake that deletes both copies at once (no offlin
 | AM-6 | `docs/release/RELEASE_CHECKLIST.md` | Use `make release` and `make verify-release` | V3-5e |
 | AM-7 | `README.md` | "From a clean checkout" | V3-5e |
 | AM-8 | `docs/PROJECT_STATE.md`, `docs/roadmap.md` | V3-5 progress | each slice |
+| AM-9 | ADR-0027 Section 3.2 | "Bind to the one address machine 2 uses, not `0.0.0.0`" → "bind `0.0.0.0:8443` in `on` mode; `ufw` allows only per interface and source" (Section 14.1), with the reason: one address cannot exist in both places | V3-5d |
+| AM-10 | ADR-0027 Section 3.3, Section 1, Section 9 | Tailscale is now used as the second path, not only "kept for comparison"; record the Tailscale facts; the loopback URL for a machine 1 worker, rejected there because of the LAN-only bind, is now used (Section 19) | V3-5d |
+| AM-11 | `docs/runbooks/remote-worker.md` | Steps 4 (certificate names), 6 (`ufw` rules per interface), 3 (`mc.env` to `https://127.0.0.1:8443`), 12 (Mint `/etc/hosts` per OD-63), and the "LAN IP changed" row | V3-5d |
+| AM-13 | ADR-0025 Section 3.5, `docs/configuration.md` | Remote developer access over a VPN or a public address is supported through RA-1 and the runbook; `MINICLOUD_HTTP_ADDR` list syntax | V3-5h |
+| AM-12 | `deployments/systemd/minicloud-worker.service` | none needed: it already uses `https://mc-coord:8443` (recorded so nobody adds a Tailscale address to it) | — |
 
 ## 12. Owner questions
 
-Each has a recommendation; nothing here is decided until the owner answers.
+OD-57 to OD-63 were answered on 2026-12-18 [Decided: owner, 2026-12-18]; the answer is the first line of each, and the options are kept as the record of what was asked. OD-64 is open.
 
 ### OD-57: How fast must a restore be (RTO)?
+
+**Answered: back within 1 hour** (option A).
 
 | Option | Meaning | Example |
 |---|---|---|
@@ -352,6 +396,8 @@ Each has a recommendation; nothing here is decided until the owner answers.
 
 ### OD-58: Who runs the 6-hourly backup?
 
+**Answered: automatic, with catch-up after Zorin was off or asleep.** Built as a systemd system timer with `Persistent=true` whose service runs as the owner (Section 3.3): option A's catch-up, as a system unit because the coordinator now runs without a login.
+
 | Option | Meaning | Example |
 |---|---|---|
 | **A (recommended)** | A systemd **user** timer on Zorin with `Persistent=true` | `systemctl --user enable --now minicloud-backup.timer`; a 06:00 slot missed while the lid was shut runs right after you open it. |
@@ -359,6 +405,8 @@ Each has a recommendation; nothing here is decided until the owner answers.
 | C | Mint pulls on its own timer | Mint's timer runs `ssh zorin backup-db.sh` every hour and keeps the newest; Zorin's SSH server and the `ufw` rule for port 22 from `192.168.1.14` already exist, but Mint then holds a key that can run a command on Zorin. |
 
 ### OD-59: How do copies reach Mint?
+
+**Answered: the existing Samba/SMB shared folder, over the home Wi-Fi in Kolkata and over Tailscale when away** (option B, Section 3.5).
 
 Today's way to put files on Mint is unknown; the 2026-12-18 run copied files with `scp` run **on Mint**, which used Zorin's SSH server.
 
@@ -371,6 +419,8 @@ Today's way to put files on Mint is unknown; the 2026-12-18 run copied files wit
 
 ### OD-60: Encrypt the copy on Mint?
 
+**Answered: no encryption, private files (owner-only permissions)** (option A); retention the last 7 days.
+
 | Option | Meaning | Example |
 |---|---|---|
 | **A (recommended)** | No encryption; owner-only `0700`/`0600` on Mint | Mint is your own server, at home; anyone with root on Mint could read job payloads and outputs. |
@@ -378,6 +428,8 @@ Today's way to put files on Mint is unknown; the 2026-12-18 run copied files wit
 | C | B, plus one extra offline copy now and then | Once a month, copy the newest encrypted dump to a USB disk kept unplugged. |
 
 ### OD-61: Run a Prometheus server?
+
+**Answered: one Prometheus, on Mint** (option C), scraping Zorin; graphs viewed from Zorin over Tailscale (Section 16).
 
 | Option | Meaning | Example |
 |---|---|---|
@@ -387,14 +439,324 @@ Today's way to put files on Mint is unknown; the 2026-12-18 run copied files wit
 
 ### OD-62: Should the coordinator become a systemd service on Zorin?
 
+**Answered: it starts automatically under systemd, like the Mint worker** (option C, as a system service; Section 15 runs it as the owner's account, as Mint's worker does, instead of a new account).
+
 | Option | Meaning | Example |
 |---|---|---|
 | **A (recommended for V3-5)** | Stay started by hand | You open a terminal, load `coordinator.env`, run `./bin/coordinator`; the runbook (V3-5d) documents it. |
 | B | systemd **user** service | Starts when you log in, restarts on a crash; `journalctl --user -u minicloud-coordinator` shows logs. |
 | C | system service under its own account | Starts at boot without a login, like Mint's worker (`deployments/systemd/minicloud-worker.service`); needs `sudo`, a new account, and the TLS files and `.env` moved where that account can read them. |
 
+### OD-63: How does Mint find Zorin in each place?
+
+**Answered: both ways, home Wi-Fi at home and Tailscale away, kept for reliability** (option A now; when RA-6 ships, the owner may switch Mint to its address list, which also survives F3). The owner reaffirmed this after seeing the cost table in Section 14.6.
+
+The owner chose "home Wi-Fi at home, Tailscale away" over "Tailscale always". Section 14.6 shows that "both" costs more and has more ways to fail. This question asks the owner to confirm it now that the cost is known. Every option keeps the worker setting `MINICLOUD_COORDINATOR_URL=https://mc-coord:8443` and puts no Tailscale logic into Go code.
+
+| Option | Meaning | Example |
+|---|---|---|
+| **A (recommended, keeps your choice)** | Two lines for `mc-coord` in Mint's `/etc/hosts`, home address first. Go tries them in that order | `192.168.1.25 mc-coord` then `100.80.20.31 mc-coord`. At home the worker uses the Wi-Fi. In Durgapur the first try fails within a few seconds and the worker uses Tailscale. If Tailscale is down at home, the worker still works. Needs the check in V3-5g that the order holds on Mint. |
+| B | Tailscale always | One line, `100.80.20.31 mc-coord`. The same in both places, nothing to switch. Fewer changes. But if Tailscale is down or logged out, the worker is offline even when both machines sit on the same Wi-Fi. |
+| C | A generic worker setting with a list of coordinator URLs, tried in order | `MINICLOUD_COORDINATOR_URLS=https://mc-coord-lan:8443,https://mc-coord-ts:8443`. This is new Go code in the worker with its own tests and audit. Only worth it if A's check fails and you still want "both". |
+
+### OD-64: How safe must a public address be before it is supported?
+
+Remote developers can reach the coordinator through a VPN or through a public address (Section 18.3). A VPN keeps strangers out before they reach MiniCloud. A public address lets anyone on the internet open connections. Tokens stop them from doing anything, but one host can still hold every connection slot and lock everyone out (RA-3).
+
+| Option | Meaning | Example |
+|---|---|---|
+| **A (recommended for V3-5)** | Support both routes. The runbook recommends a VPN, and lists the public-address limits plainly | A company puts it behind its WireGuard VPN. A company that opens port `8443` to the internet reads that one host can slow everyone down, and accepts it. No new code. |
+| B | Before public use is supported, add per-address limits: open connections per source address and failed logins per source address | A later slice adds `MINICLOUD_MAX_CONNS_PER_IP=16` and a short ban after many 401s. New Go code, tests and an audit. |
+| C | Public only behind a reverse proxy the company runs | The company's nginx or Caddy on the public address forwards to the coordinator on the office LAN. MiniCloud documents it but adds no code; the proxy sets the limits. |
+
 ## 13. What this ADR could not decide
 
 - The database size, dump time and restore time: unknown until the first owner dump and drill (Hard rule 12 forbids an agent from measuring `minicloud`).
-- What tools Mint has (SSH server, Samba, NFS, `gpg`, `rsync`) and which account would own the backup directory: owner input for OD-59.
-- Whether the owner's user manager on Zorin runs at the backup times without a login (lingering): V3-5a checks it on machine 1 (`loginctl show-user`), read-only.
+- The name of the owner's Samba share, its account, and its settings on Mint (`create mask`, guest access): owner input, checked read-only in V3-5g (needs Mint).
+- Whether Tailscale's firewall rules on Zorin accept all `tailscale0` traffic before `ufw`: checked read-only in V3-5g (`sudo iptables -S ts-input`, owner).
+- Whether the Mint worker really tries the `/etc/hosts` addresses in file order, and how long the first try takes when Zorin is away: confirmed by reading the Go source (Section 14.3), not run; V3-5g runs it.
+- Zorin's Tailscale MagicDNS name: not needed by the design (the worker uses `mc-coord`); it is added to the certificate only if the owner wants to use it from other devices.
+
+## 14. Network in both places (amends ADR-0027 Sections 3.2 and 3.3: AM-9, AM-10)
+
+**The requirement:** Zorin works in Kolkata and Durgapur, and Mint stays in Kolkata. The worker and the coordinator use the home Wi-Fi when both are at home, and Tailscale when Zorin is away [Decided: owner, 2026-12-18]. Zorin must start in either place **without editing a file**. **No Go code may contain Tailscale-specific or owner-specific logic** [Decided: owner, 2026-12-18]. Section 17 marks each item below as generic or owner setup.
+
+**The problem today** [Decided: run record, runbook Step 3]: `MINICLOUD_HTTP_ADDR=192.168.1.25:8443`. In Durgapur, Zorin does not have that address, so the coordinator fails to start there. Mint's `mc-coord` points only at `192.168.1.25`, so Mint could not reach Zorin there anyway.
+
+### 14.1 Coordinator bind address: `0.0.0.0:8443`
+
+[Proposed] `MINICLOUD_HTTP_ADDR=0.0.0.0:8443`, the same in both places.
+
+- Already supported: `on` mode accepts any address (`internal/config/config.go:496-503`), and real binaries have run with `on` on `0.0.0.0` (ADR-0027 Section 1, `TestEnrollE2E_RealBinariesPostgres`). **No Go change** [Decided: code].
+- Go listens on `[::]` dual-stack for a wildcard address, so the coordinator is served on every IPv4 **and IPv6** address of Zorin, including the global IPv6 addresses on `wlo1` [Decided: go1.27.4 `net/ipsock_posix.go:148-150`, code reading; Executed: `ip -br addr` shows global IPv6 on `wlo1`]. The firewall must therefore cover IPv6 too (Section 14.4).
+- The unit needs no wait for an address: binding a wildcard address works before Wi-Fi or Tailscale is up, which suits a boot-time service (Section 15) [Inferred].
+- This reverses ADR-0027 Section 3.2, which bound one address so that the port was not served on other networks. That protection moves to `ufw` plus mTLS and tokens (Section 14.4). AM-9 records the change.
+- **Several listen addresses** (RA-1, Section 18.2) are a generic product feature in this ADR, for servers with fixed addresses. They do not solve the laptop case: in Durgapur `192.168.1.25` does not exist, and RA-1 refuses to start when a listed address cannot bind (no silent skipping). So the owner's laptop keeps the wildcard [Proposed].
+- `coordinator ca --force` checks the port with `net.Listen` on `MINICLOUD_HTTP_ADDR` (`cmd/coordinator/ca.go:96-103`). With `0.0.0.0:8443` it still sees a running coordinator (`EADDRINUSE`) [Inferred].
+
+### 14.2 Server certificate names
+
+[Proposed] Reissue once (owner, runbook Step 4 with `--force`, coordinator stopped):
+
+```bash
+./bin/coordinator ca issue-server --host mc-coord --host 192.168.1.25 --host 100.80.20.31 --host 127.0.0.1 --force
+```
+
+- Several `--host` values are an existing generic product feature (runbook Step 4 already uses three) [Decided: runbook].
+- `mc-coord` is the name the worker and Prometheus use in both places (Section 14.3), so it carries the design. The two addresses allow a direct `https://<ip>:8443` for checks with `curl`.
+- Zorin's MagicDNS name is optional. Add it only if the owner wants to reach the coordinator by that name from other devices (Section 13).
+- Workers need no change after a reissue: they trust the CA, not the server certificate (ADR-0027 Section 3.3).
+
+### 14.3 How Mint reaches the right address
+
+[Proposed; OD-63] Mint keeps its one `MINICLOUD_COORDINATOR_URL=https://mc-coord:8443` (the unit file is unchanged, AM-12). Only what `mc-coord` resolves to changes, in Mint's `/etc/hosts` (owner setup only, `sudo` once):
+
+```text
+192.168.1.25    mc-coord
+100.80.20.31    mc-coord
+```
+
+Why this gives "Wi-Fi first, then Tailscale" with no MiniCloud code:
+
+- The worker is a static `CGO_ENABLED=0` build (runbook Step 9, `Makefile:21`), so it uses Go's own resolver, which reads `/etc/hosts` (runbook Step 12) [Decided: runbook].
+- Go returns every address listed for the name and sorts them by RFC 6724 with a **stable** sort. The rule that could reorder two IPv4 addresses (rule 9, longest matching prefix) is applied only to IPv6. Two IPv4 addresses therefore keep the file order [Decided: go1.27.4 `net/hosts.go:129`, `net/dnsclient_unix.go:617-628`, `net/addrselect.go:35,183-207`, code reading].
+- Go dials the addresses one after the other and gives each a share of the remaining deadline (`net/dial.go:754-788`, code reading). The worker's HTTP client allows 15 s per request (`internal/worker/client.go:242`), so the home address gets about half of that [Inferred].
+- At home the first address answers. In Durgapur nothing on the home LAN has `192.168.1.25`, because the router reserves it for Zorin [Decided: OD-52 A, ADR-0027 Section 3.3]. The connect attempt fails within a few seconds (no ARP answer) [Inferred], and Go tries `100.80.20.31` over Tailscale. Open connections are reused, so this delay is paid only on a new connection.
+- Not run: V3-5g runs both cases on Mint and records how long the fallback takes (planned check).
+
+### 14.4 Zorin firewall
+
+[Proposed; owner setup only] Replace the two address-only rules for `8443` with rules per interface, and keep `22` as it is:
+
+```bash
+sudo ufw allow in on wlo1 from 192.168.1.14 to any port 8443 proto tcp
+sudo ufw allow in on tailscale0 from 100.86.149.114 to any port 8443 proto tcp
+sudo ufw delete allow from 192.168.1.14 to any port 8443 proto tcp
+```
+
+- The default stays `deny incoming` for IPv4 and IPv6 (`IPV6=yes`, Section 1.1). The rules allow IPv4 sources only, so the coordinator's IPv6 listener gets no inbound traffic from outside [Inferred; V3-5g checks `sudo ufw status verbose`].
+- **Disclosed:** in Durgapur, if the local network also uses `192.168.1.0/24` and a device there holds `192.168.1.14`, it passes the `wlo1` rule. It then still needs a node certificate or a token (ADR-0025) [Inferred].
+- **Disclosed, not verified:** Tailscale installs its own `iptables` chain (`ts-input`). Depending on version and settings, that chain may accept `tailscale0` traffic before `ufw` sees it. If so, every device on the owner's tailnet reaches every port on Zorin, and the `tailscale0` rule above does not limit anything. V3-5g reads `sudo iptables -S ts-input` (owner, read-only). If it accepts everything, the limit is a Tailscale access rule that lets only Mint reach Zorin's `8443`. That rule is **owner setup only**, in the owner's Tailscale admin settings. mTLS and tokens stay the real guard either way [Inferred].
+- PostgreSQL is not affected: it is published on `127.0.0.1:5433` only (`deployments/docker-compose.yml:11`).
+
+### 14.5 `mc` on Zorin
+
+[Proposed] `mc.env` uses `https://127.0.0.1:8443` (already in the certificate). With a wildcard bind, `127.0.0.1` works in both places, while `192.168.1.25` does not work in Durgapur. Generic product feature, no change in code.
+
+### 14.6 Cost: "Wi-Fi at home, Tailscale away" against "Tailscale always"
+
+[Proposed; honest comparison for OD-63]
+
+| | Both (OD-63 A) | Tailscale always (OD-63 B) |
+|---|---|---|
+| Zorin bind | `0.0.0.0:8443` | `0.0.0.0:8443` (same reasons) |
+| Certificate | `mc-coord`, both addresses, `127.0.0.1` | `mc-coord`, `100.80.20.31`, `127.0.0.1` |
+| Zorin `ufw` | two `8443` rules (`wlo1`, `tailscale0`) | one (`tailscale0`); the Wi-Fi port can be closed |
+| Mint `/etc/hosts` | two lines, order matters | one line |
+| Router reservation of `192.168.1.25` | **required** (F2, F3) | not needed |
+| Checks in V3-5g | resolver order and fallback time, in both places | reachability, in both places |
+| F1: Zorin away | each new connection first waits for the home address to fail (a few seconds) | no delay |
+| F2: another home device gets `192.168.1.25` with nothing on `8443` | quick refusal, then Tailscale | not affected |
+| F3: another home device gets `192.168.1.25` and serves `8443` | TLS fails, Go does not try the next address: **worker offline** until fixed | not affected |
+| F4: Tailscale down, both at home | still works over Wi-Fi | **worker offline** |
+| F5: Tailscale down, Zorin away | offline | offline |
+| F6: foreign `192.168.1.14` in Durgapur | passes `ufw`, stopped by mTLS and tokens | port closed on Wi-Fi |
+| Go code | none | none |
+
+Summary [Inferred]: "both" is not much more code (none in either case). It has three more owner steps (second hosts line, second firewall rule, keeping the router reservation) and two failure cases that "Tailscale always" does not have (F1 delay, F3). In return it survives F4, Tailscale being down at home. Neither is fragile enough to overrule the owner. The owner kept A for reliability (OD-63). B is the fallback if V3-5g's check of A fails, and RA-6 (Section 18.2) removes F3 once built.
+
+## 15. Coordinator service on Zorin
+
+[Decided: owner, 2026-12-18: starts automatically under systemd, like the Mint worker.] [Proposed] A **system** service that starts at boot and runs as the owner's account, the same pattern as `deployments/systemd/minicloud-worker.service` (`User=blazeee`). The template ships as `deployments/systemd/minicloud-coordinator.service` (generic product feature). The values filled in are owner setup.
+
+```ini
+# sketch; V3-5d writes the real file
+[Unit]
+Description=MiniCloud coordinator
+Wants=docker.service
+After=docker.service network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=neelesh
+# KEY=value lines (no "export"), 0600, holds MINICLOUD_DATABASE_URL: never on a command line (Hard rule 11)
+EnvironmentFile=/home/neelesh/.config/minicloud/coordinator.service.env
+# PostgreSQL in Docker must accept connections first; a failure here is retried by Restart=
+ExecStartPre=/usr/bin/docker exec minicloud-postgres pg_isready -q
+ExecStart=/home/neelesh/minicloud-run/coordinator
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
+```
+
+- **PostgreSQL first:** `After=docker.service` orders the unit after the Docker daemon. `minicloud-postgres` comes back by itself (`restart: unless-stopped`, `deployments/docker-compose.yml`), unless the owner stopped the compose project. `ExecStartPre` waits until it accepts connections. If the coordinator starts too early anyway, it exits 1 on the failed ping (`cmd/coordinator/main.go:243-245`) and `Restart=on-failure` tries again [Decided: code for the exit; Proposed for the unit].
+- **Both places:** the environment file sets `MINICLOUD_HTTP_ADDR=0.0.0.0:8443` (Section 14.1), so it holds nothing that depends on the place and starts the same in Kolkata and Durgapur. `network-online.target` is only an ordering hint here: the wildcard bind needs no address.
+- **Environment file:** `coordinator.env` from runbook Step 3 uses `export` lines, which `EnvironmentFile=` does not accept [Inferred: `systemd.exec(5)`]. V3-5d writes a plain `KEY=value` file, `0600`, and copies the database URL into it **by the owner**, never by an agent (Hard rule 12 covers the owner's database).
+- **Binary:** the service runs a copy in `~/minicloud-run/`, so `make build` in `~/MiniCloud` does not replace a running binary. An upgrade is: backup by hand, `./bin/migrate`, copy, `sudo systemctl restart minicloud-coordinator` (runbook) [Proposed].
+- **Sleep:** suspend pauses the service and resume continues it; workers reconnect (ADR-0027 T6b passed) [Decided: run record].
+- **SIGTERM** on stop drains as today (`cmd/coordinator/main.go:304`).
+- A dedicated account (OD-62 C as first written) was not taken. The owner asked for "like the Mint worker", which runs as the owner's account, and a new account would mean moving `ca.key` and the TLS files. Recorded as a possible later hardening step [Proposed].
+
+## 16. Prometheus on Mint
+
+[Decided: owner, 2026-12-18: one Prometheus, on Mint, scraping Zorin; graphs viewed from Zorin over Tailscale.] [Proposed; all **owner setup only** except the `/metrics` endpoint and `metrics:read`, which are generic product features (Section 5)]
+
+- **Install:** Mint's distribution package, as a system service under its own `prometheus` account (needs `sudo` on Mint, owner).
+- **Reaching `/metrics`:** the target is `mc-coord:8443`, so it follows the same Wi-Fi or Tailscale path as the worker (Section 14.3) with no second mechanism. Whether Prometheus resolves through Go's resolver or the C library depends on how the package was built; both read `/etc/hosts`, and both keep the home address first for Mint's sources [Inferred]. V3-5g checks it.
+
+```yaml
+# /etc/prometheus/prometheus.yml on Mint (sketch; the runbook carries the real example)
+scrape_configs:
+  - job_name: minicloud-coordinator
+    scheme: https
+    scrape_interval: 30s
+    scrape_timeout: 15s
+    static_configs:
+      - targets: ['mc-coord:8443']
+    tls_config:
+      ca_file: /etc/prometheus/minicloud/ca.crt
+      server_name: mc-coord
+    authorization:
+      credentials_file: /etc/prometheus/minicloud/metrics.tok   # 0600, owner prometheus
+```
+
+- **Auth in `on` mode:** a bearer token with scope `metrics:read` (Section 5.3), created on Zorin with `mc admin client create prometheus --scopes metrics:read` and `mc admin token create`, then copied to Mint (`0600`, owned by `prometheus`). The token is never put in the YAML file or on a command line.
+- **Firewall:** no new rule on Zorin. The scrape comes from `192.168.1.14` on `wlo1` or `100.86.149.114` on `tailscale0`, which are the same two `8443` rules as the worker (Section 14.4). Mint's own firewall state is unknown; the UI rule below is the only inbound port added on Mint.
+- **Graphs from Zorin:** Prometheus's web UI listens on Mint's Tailscale address only (`--web.listen-address=100.86.149.114:9090`), not on the Wi-Fi. Zorin opens `http://100.86.149.114:9090` in both places, because Tailscale also works at home [Inferred]. The UI has no login. Every device on the owner's tailnet can read it, and it shows counts, no payloads or secrets (Section 5.2). If Prometheus starts before Tailscale has its address, the bind fails and the service's restart policy retries [Inferred]. V3-5g records that it comes up after a Mint reboot.
+- **Zorin off or asleep is normal:** the target shows `up == 0` and the graphs have gaps. **No Alertmanager and no alert rules in V3-5**, so nothing alerts, endlessly or otherwise. If alerts are added later, each rule includes `up == 1`. That way a sleeping laptop never fires an alert, and only a problem seen while Zorin is up does [Proposed].
+- **Retention:** the package default (15 days in upstream Prometheus) [Inferred]; disk use on Mint is unknown until V3-5g.
+
+## 17. Generic product feature or owner setup only
+
+[Proposed; the constraint itself Decided: owner, 2026-12-18] Every network item of this ADR. "Generic" means MiniCloud code, script or unit template that works for any user and names no Tailscale, owner address or place. "Owner setup" means a value or setting on the owner's machines, router or Tailscale account, written down in a runbook.
+
+| Item | Class | Exists today? |
+|---|---|---|
+| Wildcard bind `0.0.0.0:8443` in `on` mode | generic product feature | yes (`internal/config/config.go:496-503`) |
+| Server certificate with several names and addresses (`ca issue-server --host ...`) | generic product feature | yes (runbook Step 4) |
+| Worker reaches the coordinator by a host name (`MINICLOUD_COORDINATOR_URL`) | generic product feature | yes |
+| Several addresses for one name, tried in file order | generic Go and OS behaviour, no MiniCloud code | yes (Go resolver, Section 14.3) |
+| `mc` through `https://127.0.0.1:8443` | generic product feature | yes |
+| `/metrics` with `metrics:read` | generic product feature | no (V3-5c) |
+| Coordinator, backup and copy unit templates in `deployments/systemd/` | generic product feature | no (V3-5a, V3-5d) |
+| Backup script: ordered copy destinations plus marker file | generic product feature | no (V3-5a) |
+| Ordered list of coordinator URLs in the worker and `mc` (RA-6) | generic product feature | no (V3-5h) |
+| Local worker on Zorin through `https://127.0.0.1:8443` (Section 19) | generic product feature (worker, unit template); its values owner setup | worker yes, unit no (V3-5d) |
+| Several listen addresses in `MINICLOUD_HTTP_ADDR` (RA-1) | generic product feature | no (V3-5h); not used by the owner's laptop |
+| Per-person clients, scopes, expiring and revocable tokens, node enrollment and revocation | generic product feature | yes (V3-2, Section 18.1) |
+| The two `mc-coord` lines in Mint's `/etc/hosts` | owner setup only | partly (one line, runbook Step 12) |
+| Router reservation of `192.168.1.25` for Zorin | owner setup only | yes (OD-52 A) |
+| `ufw` rules per interface on Zorin | owner setup only | no (today: source only) |
+| Tailscale install, login, key expiry, access rules, the `ts-input` check | owner setup only | installed; rest no |
+| CIFS `fstab` entries, `/etc/minicloud/smb-backup.cred`, marker file, Samba share settings on Mint | owner setup only | no |
+| Values in the unit files (`User=`, paths) and the environment file | owner setup only | no |
+| Prometheus install, scrape configuration, UI bound to Mint's Tailscale address | owner setup only | no |
+
+## 18. Remote developer access (generic product requirement)
+
+**The requirement** [Decided: owner, 2026-12-18]: a company runs the coordinator in its office. Developers on leave or at home must keep using MiniCloud (`mc`, and their own workers if the company wants) through whatever route the company picks, a VPN or a public address, safely. It is built only from generic features: several listen addresses, several certificate names, per-person tokens that can be revoked, and **no VPN-specific code**. The owner's own setup (Zorin on the LAN plus Tailscale, Section 14) is one example of it.
+
+This stays inside `AGENTS.md` section 1: per-person clients of **one** cluster, not multi-tenancy (ADR-0025 Section 3.5). There is no separation of quotas, data or schedules between companies.
+
+### 18.1 What already exists (V3-2, ADR-0025)
+
+[Decided: code and ADR-0025, confirmed by code reading at `a8a46b1`]
+
+| Need | Exists | Where |
+|---|---|---|
+| Any address in `on` mode, TLS on every route | yes | `internal/config/config.go:496-503`; ADR-0025 Section 4.1 |
+| Several certificate names (VPN address, public DNS name, office name) | yes, `ca issue-server --host` repeated; adding a name needs a reissue and a restart, never a change on clients | runbook Step 4; ADR-0027 Section 3.3 |
+| One client per person, with scopes | yes: `mc admin client create <name> [--scopes ...]`; default `jobs:submit,jobs:read,jobs:cancel` | `cmd/mc/admin.go:18`; ADR-0025 Section 7.1 |
+| Tokens that expire | yes: `mc admin token create --client <name> [--expires]`, default 90 days, at most 1 year | `cmd/mc/admin.go:169-174`; OD-42 |
+| Revoke one token, or a whole person | yes: `mc admin token revoke <id>`, `mc admin client revoke <client_id>` | `cmd/mc/admin.go:20-24` |
+| A person sees and cancels only their own jobs | yes, 404 for others' jobs without `jobs:read_all` | ADR-0025 Section 7.2 (OD-46 A) |
+| Who did what | yes: `mc admin audit` | ADR-0025 Section 9 |
+| Abuse limits | per-client submit rate and open-job limit (429), global open-job limit (503), connection cap | ADR-0025 Section 8 |
+| A developer's own worker | yes: one-time enrollment token (`mc admin enroll-token create`, at most 24 h), owner approval with fingerprint, per-node certificate, `mc admin node revoke` | `cmd/mc/admin_node.go:55-60`; ADR-0025 Section 6 |
+| `mc` over any route | partly: `mc` and the worker take **one** URL (`MINICLOUD_COORDINATOR_URL`, `cmd/mc/main.go:25`, `internal/config/config.go:658`); a developer who switches routes edits it (RA-6) | ADR-0025 Section 5.5 |
+
+### 18.2 What is missing
+
+[Proposed]
+
+| ID | Gap | Proposal | Class |
+|---|---|---|---|
+| RA-1 | **One listen address only.** An office server that should listen on its LAN address and its VPN address, but not on a third interface, must today use `0.0.0.0` and rely on the firewall alone. | `MINICLOUD_HTTP_ADDR` accepts a comma-separated list, for example `10.0.0.5:8443,10.8.0.1:8443`. One HTTP server with one TLS configuration serves all of them. Rules: every address must bind, or startup fails naming the one that failed (no silent skipping); duplicates are refused; in `off` mode **every** entry must be a loopback IP (OD-40 A unchanged); `NodeLocalOnly` is true only if every entry is loopback; the `ca --force` guard checks each entry. No VPN, interface or provider names in code. Slice V3-5h, with table-driven tests and a mutation proof for the `off` rule. | generic product feature |
+| RA-2 | **No runbook** for giving a person access and taking it away. | A remote-access runbook: create client and token per person, deliver the token once (`0600`), set `mc.env` per route, add a name to the certificate, offboarding (`mc admin client revoke`, `mc admin node revoke`, check `mc admin audit`). The owner's Section 14 is the worked example. | documentation (generic) |
+| RA-3 | **A public address is not hardened for the open internet.** ADR-0025 Section 8.3 has no per-IP limit, and the connection cap is global. One host on the internet can hold every connection slot and lock out all developers, and `/healthz`, `/readyz` and the enrollment route answer anyone. | OD-64. | generic product feature (if built) |
+| RA-4 | **A developer's worker receives the payload of any job assigned to it.** Nothing restricts which jobs go to which node beyond the existing requirement fields (OD-24). Labels "may come later". | Out of V3-5. Recorded as a known limit in the runbook: approve a developer's worker only if that person may see every job's payload and output. A later ADR adds node labels and job constraints. | later (generic) |
+| RA-6 | **One coordinator URL per worker and per `mc`.** Someone who moves between office, VPN and home edits the setting each time. A host-file trick (Section 14.3) covers it, but not the case where the first address answers with the wrong TLS server (F3). | `MINICLOUD_COORDINATOR_URL` accepts a comma-separated, ordered list in the worker and in `mc`, for example `https://10.0.0.5:8443,https://coord.vpn.example:8443`. Each URL must be `https://` when more than one is given. A request goes to the URL that last worked. Only when the connection or the TLS handshake fails, before any request byte is sent, does the client move to the next URL and send the request there. An HTTP answer (401, 503, ...) or an error after the request was sent goes to the caller's existing retry logic unchanged, so a job submit or a result commit is never sent twice by this feature. The client never sends the request body, token or node certificate to a URL whose server certificate fails verification. All URLs must name the same coordinator: same CA, and each host in the server certificate. Leases, attempts and the at-least-once rules do not change, because there is still one coordinator. Slice V3-5h, table-driven tests, a test that a TLS failure on URL 1 moves to URL 2 without sending the token to URL 1, and mutation proofs. | generic product feature |
+| RA-5 | **Token expiry is not pushed to the person.** An expired token simply gets 401. | `mc admin token list` already shows `expires_at` (`cmd/mc/admin.go:68`). The runbook tells the admin to check it monthly. No code in V3-5. | documentation |
+
+The owner's own setup needs none of RA-1 to RA-5: a laptop's addresses differ by place, so it keeps the wildcard bind of Section 14.1, and RA-1 is for servers with fixed addresses. RA-6 is optional for the owner: Mint's worker may keep `mc-coord` with two host lines (OD-63 A), or switch to `https://192.168.1.25:8443,https://100.80.20.31:8443` once V3-5h ships (both addresses are in the certificate, Section 14.2).
+
+### 18.3 Routes the company may pick
+
+[Proposed; every row is **company setup only** except the MiniCloud parts named]
+
+| Route | Coordinator listens on | Certificate names | Firewall | Developer's `mc.env` |
+|---|---|---|---|---|
+| VPN (WireGuard, OpenVPN, Tailscale or any other) | office LAN address + VPN address (RA-1) | office name, VPN address or VPN DNS name | allow `8443` from the VPN range on the VPN interface | `https://<vpn name>:8443` |
+| Public address | the public or port-forwarded address (RA-1) | the public DNS name | allow `8443` from anywhere; OD-64 limits apply | `https://<public name>:8443` |
+| Owner's example (Section 14) | `0.0.0.0` (laptop) | `mc-coord`, LAN address, Tailscale address, `127.0.0.1` | per interface | `https://127.0.0.1:8443` on Zorin |
+
+The private CA stays the trust root in every route; developers get `ca.crt` along with their token. A publicly trusted certificate (ACME) stays out of scope (ADR-0025 Section 3.5).
+
+## 19. Zorin works alone
+
+**Requirement** [Decided: owner, 2026-12-18]: Zorin runs a local worker, started automatically with the coordinator under systemd, so jobs run with no network at all. Mint is an optional extra worker. Backups stay local first and are copied to Mint when it is reachable (Section 3.5 already works that way).
+
+### 19.1 Local worker on Zorin
+
+[Proposed] A second system unit, `minicloud-worker-local.service`, from the same generic template as Mint's worker (`deployments/systemd/minicloud-worker.service`). The template is a generic product feature; the values are owner setup:
+
+```ini
+# sketch; V3-5d writes the real file
+[Unit]
+Description=MiniCloud local worker
+# start and stop together with the coordinator
+After=minicloud-coordinator.service
+PartOf=minicloud-coordinator.service
+
+[Service]
+User=neelesh
+Environment=MINICLOUD_COORDINATOR_URL=https://127.0.0.1:8443
+Environment=MINICLOUD_CA_FILE=/home/neelesh/.config/minicloud-tls/ca.crt
+Environment=MINICLOUD_WORKER_ID=zorin-1
+Environment=MINICLOUD_NODE_STATE_DIR=/home/neelesh/.local/state/minicloud-worker
+ExecStart=/home/neelesh/minicloud-run/worker
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=minicloud-coordinator.service
+```
+
+- **Loopback URL:** `127.0.0.1` is in the server certificate (runbook Step 4), and the wildcard bind (Section 14.1) serves it, so the worker needs no network interface at all. ADR-0027 Section 9 rejected a loopback URL for the machine 1 worker only because the coordinator was bound to the LAN address; AM-10 records that this reason is gone.
+- **Identity:** in `on` mode a worker needs a node certificate. `zorin-1` enrolls once like Mint did: `mc admin enroll-token create --node zorin-1`, the worker sends its CSR, the owner approves with `mc admin node approve` (ADR-0025 Section 6.2). The certificate and key live in `MINICLOUD_NODE_STATE_DIR` (`0700`). Owner step in V3-5g.
+- **Tasks:** in-process allowlisted tasks only. The container task stays off (`MINICLOUD_WORKER_CONTAINER_ENABLED` unset), as on Mint. Turning it on later follows ADR-0025 Section 7.4 and the `mcworker` runbook.
+- **Started with the coordinator:** `WantedBy=` and `After=` start it after the coordinator. `PartOf=` stops and restarts it with the coordinator. If the worker starts before the coordinator listens, it retries (`Restart=on-failure`; an approved worker also waits on `GET /v1/enroll/status`, `deployments/systemd/minicloud-worker.service` comment) [Decided: unit comment; Proposed: this unit].
+- **Placement:** both workers are ordinary workers of one cluster; the existing dispatch policy chooses (ADR-0017 and later). No rule prefers one machine. When Mint is unreachable its leases expire and the jobs are retried on `zorin-1` (at-least-once, ADR-0014; ADR-0027 T3 ran this case with a machine 1 worker) [Decided: ADR-0027 T3].
+
+### 19.2 What works where
+
+[Proposed; every cell is design, not run. V3-5g runs the Kolkata rows, and the Durgapur rows on the next trip.] "Coordinator + local worker" includes `mc` on Zorin (`https://127.0.0.1:8443`).
+
+| Place and network | Coordinator + local worker, `mc` on Zorin | Mint worker | Backup dump (local) | Copy to Mint | Prometheus on Mint scrapes Zorin | Graphs viewed from Zorin |
+|---|---|---|---|---|---|---|
+| Kolkata, Wi-Fi, Tailscale up | yes | yes, over Wi-Fi | yes | yes, `/mnt/mint-lan` | yes, over Wi-Fi | yes, over Tailscale |
+| Kolkata, Wi-Fi, Tailscale down | yes | yes, over Wi-Fi (the "both ways" choice) | yes | yes, `/mnt/mint-lan` | yes, over Wi-Fi | no (the UI is on Mint's Tailscale address only, Section 16) |
+| Durgapur, internet, Tailscale up | yes | yes, over Tailscale (first address fails, F1 delay) | yes | yes, `/mnt/mint-ts` | yes, over Tailscale | yes |
+| Durgapur, internet, Tailscale down | yes | no: idle and retrying; its leases expire and jobs move to `zorin-1` | yes | no: kept locally, retried hourly (Section 3.5) | no: `up == 0`, no alert | no |
+| Anywhere, no network at all | yes | no (as above) | yes | no (as above) | no | no |
+| Zorin off or asleep | no | idle, retrying | missed slot runs on wake (`Persistent=true`) | after the dump | `up == 0`, no alert | no |
+
+Not covered by "works alone": restoring from Mint needs a path to Mint (Section 4.2 step 1 then uses a local dump). Enrolling a new worker needs the coordinator reachable by that worker.
