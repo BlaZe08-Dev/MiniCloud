@@ -400,6 +400,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: record the 2026-12-18 owner-run, orchestrator-recorded Part 6 systemd service checks (`main` `eb0d064`) in `docs/runs/2026-12-18-two-machine.md`, update `docs/runbooks/remote-worker.md` (Steps 10–16 and Part 6), update ADR-0027 Section 16 (V3-4e PR #175 `eb0d064`, unit restart policy, Part 6 results, remove "in progress"), and mark V3-4 complete (next V3-5) in `docs/roadmap.md` and `docs/PROJECT_STATE.md`.
 - Owned files: `docs/runs/2026-12-18-two-machine.md`, `docs/runbooks/remote-worker.md`, `docs/adr/0027-multi-machine.md`, `docs/roadmap.md`, `docs/PROJECT_STATE.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4-close.md`.
 
+### V3-5-ADR — Operations, metrics, reproducible release, backup and restore design, ADR-0028 Proposed (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5-ADR`, from `origin/main` (`a8a46b1`). Status: done, awaiting audit and owner answers OD-57 to OD-62.
+- Goal: ADR-0028 (backup to the OD-26 RPO of 6 hours, restore drill for C8, `/metrics` for C9, ops docs, reproducible release and README clean-checkout setup, slices V3-5a to V3-5f, owner questions); record the OD-26 RPO answer and the new questions in `docs/post-v1/OPEN_DECISIONS.md`. Design only: no Go code, migration or script.
+- Owned files: `docs/adr/0028-operations-backup-metrics.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5-ADR.md`.
+
 ## Done
 
 | ID | Title | Merged in |
