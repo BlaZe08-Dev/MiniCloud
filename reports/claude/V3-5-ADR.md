@@ -90,3 +90,40 @@ Owner questions still open:
 go test ./tests/docs
 ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.870s
 ```
+
+## Revision 3 (2026-12-18)
+
+Work tip (last commit before this section): `c4279b0`.
+
+Input: owner security requirement, plan for a hacked coordinator machine.
+
+What changed:
+- `docs/adr/0028-operations-backup-metrics.md`, Section 20 (new):
+  - 20.1, append-only backups on Mint. Zorin writes only into a drop-box share with its own Samba account `mcbackup`. A mover on Mint verifies each dump and moves it into an archive that is in no share. It never overwrites a file, and it runs retention on Mint: 7 days, but never fewer than the newest 28. A byte limit per day guards against flooding.
+  - 20.2, audit log off the coordinator. Mint pulls the events every 5 minutes, so Zorin holds no credential for that copy. New generic features: `audit:read` scope, `after_id` oldest-first, `mc admin audit --after-id --json`.
+  - 20.3, the coordinator runs under its own account `minicloud`, which is not in `docker`. This changes Section 15.
+  - 20.4, a "coordinator compromised" runbook in 11 steps.
+  - 20.5, timing. Placeholder estimate of 3 to 6 hours, not measured: the 1-hour RTO cannot cover a compromise.
+  - 20.6, hardening table, each item marked exists or new.
+  - Sections 3.4, 3.5, 9, 11 (AM-14, AM-15), 12 (OD-65, OD-66) and slices (V3-5i, plus additions to V3-5a, V3-5d and V3-5g) updated.
+- `docs/post-v1/OPEN_DECISIONS.md`: OD-65 and OD-66 added.
+- `docs/agents/TASKS.md`: status.
+- No Go code, migration, script or unit file.
+
+Evidence gathered [executed on Zorin, read-only]:
+- `lsblk`: root is plain `ext4` on `nvme0n1p2`, with no LUKS.
+- `systemctl is-enabled/is-active unattended-upgrades`: enabled, active. `/etc/apt/apt.conf.d/20auto-upgrades` has `Unattended-Upgrade "1"`.
+- `id`: the owner is in `sudo`, `docker` and `sambashare`.
+- `grep` on `/etc/ssh/sshd_config`: `KbdInteractiveAuthentication no`, and `PasswordAuthentication` is not set (the OpenSSH default is yes; inferred).
+- Code reading: the audit route is admin only and newest first, at most 1000 per call (`internal/api/server.go:201`, `internal/api/audit.go:94`).
+
+Findings:
+- F-R3-1, major, executed: no disk encryption on Zorin. A stolen laptop gives away the database, `ca.key` and the local dumps.
+- F-R3-2, major, confirmed by code reading and `id`: the Revision 2 coordinator unit ran as an account in `docker`, which is root-equivalent. Fixed in design by Section 20.3.
+- F-R3-3, major, inferred: the Revision 2 Samba design let a hacked Zorin delete the Mint backups. Fixed in design by Section 20.1.
+- F-R3-4, minor, inferred: SSH password login is probably allowed on Zorin, but only Mint can reach port 22.
+
+Owner questions still open:
+- OD-64, safety of a public address: A, support it and recommend a VPN, no new code (recommended); B, add per-IP connection and login-failure limits first; C, public only behind a company reverse proxy.
+- OD-65, longer backups: A, 7 days plus one per week for 8 weeks (recommended); B, 7 days only; C, A plus a monthly USB copy.
+- OD-66, recovery time after a compromise: A, "same day", for example 8 hours, with 1 hour kept for database loss (recommended); B, 4 hours plus a rehearsal; C, 1 hour with a standby machine.
