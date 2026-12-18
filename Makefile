@@ -18,7 +18,7 @@ build:
 # name because `make build` writes the dynamic worker to bin/worker.
 build-worker-static:
 	@mkdir -p $(BIN_DIR)
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/worker-static ./cmd/worker
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/worker-static ./cmd/worker
 	@echo "Static worker build complete: $(BIN_DIR)/worker-static"
 
 # -p 1: ./... runs the PostgreSQL, faultinject and abuse packages as parallel test processes. When
@@ -302,7 +302,13 @@ release: go-version
 			-ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=$(TAG)" \
 			-o "$$STAGE/$$bin" "./cmd/$$bin"; \
 	done; \
-	cp README.md "$$STAGE/"; \
+	MOD_VER=$$(go version -m "$$STAGE/coordinator" | awk '$$1 == "mod" { print $$3; exit }'); \
+	if [ "$$MOD_VER" != "$(TAG)" ]; then \
+		rm -rf "$$STAGE"; \
+		echo "ERROR: tag '$(TAG)' is not reproducible: go build stamped module version '$$MOD_VER' instead of '$(TAG)' (go.mod module path has no /vN suffix, so v2+ or non-semver tags fall back to a pseudo-version that differs between full and --depth 1 clones)" >&2; \
+		exit 1; \
+	fi; \
+	cp README.md "$$STAGE/"; \ \
 	tar --sort=name --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
 		--mtime="@$$SOURCE_DATE_EPOCH" -C "$(DIST_DIR)" -cf - "minicloud-$(TAG)-linux-amd64" \
 		| gzip -n > "$(DIST_DIR)/$$TARBALL"; \
@@ -316,7 +322,9 @@ verify-release: go-version
 	if ! git rev-parse -q --verify "refs/tags/$(TAG)" >/dev/null; then echo "ERROR: git tag '$(TAG)' does not exist" >&2; exit 1; fi; \
 	TMP1=$$(mktemp -d /tmp/mc-verify-a.XXXXXX); \
 	TMP2=$$(mktemp -d /tmp/mc-verify-longer-b.XXXXXX); \
-	trap 'rm -rf "$$TMP1" "$$TMP2"' EXIT; \
+	TMP_CUR=$$(mktemp -d /tmp/mc-verify-cur.XXXXXX); \
+	trap 'rm -rf "$$TMP1" "$$TMP2" "$$TMP_CUR"' EXIT; \
+	trap 'rm -rf "$$TMP1" "$$TMP2" "$$TMP_CUR"; exit 130' INT TERM HUP; \
 	git clone --branch "$(TAG)" --depth 1 "file://$(CURDIR)" "$$TMP1/src" >/dev/null 2>&1; \
 	git clone --branch "$(TAG)" --depth 1 "file://$(CURDIR)" "$$TMP2/src" >/dev/null 2>&1; \
 	$(MAKE) -C "$$TMP1/src" release TAG="$(TAG)" DIST_DIR="$$TMP1/dist"; \
@@ -328,4 +336,29 @@ verify-release: go-version
 	cmp "$$TMP1/dist/minicloud-$(TAG)-linux-amd64.tar.gz" "$$TMP2/dist/minicloud-$(TAG)-linux-amd64.tar.gz"; \
 	echo "cmp OK: minicloud-$(TAG)-linux-amd64.tar.gz"; \
 	diff -u "$$TMP1/dist/SHA256SUMS.txt" "$$TMP2/dist/SHA256SUMS.txt"; \
+	TAG_COMMIT=$$(git rev-parse "$(TAG)^{commit}"); \
+	HEAD_COMMIT=$$(git rev-parse HEAD); \
+	if [ "$$HEAD_COMMIT" = "$$TAG_COMMIT" ] && [ -z "$$(git status --porcelain)" ]; then \
+		$(MAKE) -C "$(CURDIR)" release TAG="$(TAG)" DIST_DIR="$$TMP_CUR/dist"; \
+		for bin in coordinator worker mc migrate; do \
+			cmp "$$TMP_CUR/dist/minicloud-$(TAG)-linux-amd64/$$bin" "$$TMP1/dist/minicloud-$(TAG)-linux-amd64/$$bin"; \
+			echo "cmp current tree OK: $$bin"; \
+		done; \
+		cmp "$$TMP_CUR/dist/minicloud-$(TAG)-linux-amd64.tar.gz" "$$TMP1/dist/minicloud-$(TAG)-linux-amd64.tar.gz"; \
+		echo "cmp current tree OK: minicloud-$(TAG)-linux-amd64.tar.gz"; \
+		diff -u "$$TMP_CUR/dist/SHA256SUMS.txt" "$$TMP1/dist/SHA256SUMS.txt"; \
+	fi; \
+	if [ -f "$(DIST_DIR)/SHA256SUMS.txt" ]; then \
+		diff -u "$(DIST_DIR)/SHA256SUMS.txt" "$$TMP1/dist/SHA256SUMS.txt"; \
+		if [ -f "$(DIST_DIR)/minicloud-$(TAG)-linux-amd64.tar.gz" ]; then \
+			cmp "$(DIST_DIR)/minicloud-$(TAG)-linux-amd64.tar.gz" "$$TMP1/dist/minicloud-$(TAG)-linux-amd64.tar.gz"; \
+			echo "cmp $(DIST_DIR) OK: minicloud-$(TAG)-linux-amd64.tar.gz"; \
+		fi; \
+		if [ -d "$(DIST_DIR)/minicloud-$(TAG)-linux-amd64" ]; then \
+			for bin in coordinator worker mc migrate; do \
+				cmp "$(DIST_DIR)/minicloud-$(TAG)-linux-amd64/$$bin" "$$TMP1/dist/minicloud-$(TAG)-linux-amd64/$$bin"; \
+				echo "cmp $(DIST_DIR) OK: $$bin"; \
+			done; \
+		fi; \
+	fi; \
 	echo "verify-release PASSED for $(TAG)"
