@@ -8,6 +8,8 @@
 
 **Revision 3 (2026-12-18, same day).** The owner added a security requirement: plan for a hacked coordinator machine. Section 20 adds append-only backups on Mint (a drop box plus a mover on Mint, which replaces Zorin's direct write access of Section 3.5), the audit log pulled off the coordinator by Mint, a "coordinator compromised" runbook with an honest time estimate, and machine hardening. It changes Section 15: the coordinator runs under its own account, not the owner's, which is in `docker`. New owner questions: OD-65, OD-66.
 
+**Revision 4 (2026-12-18, same day).** Owner security decisions confirm Section 20 and add a worker-side kill switch: `worker distrust` now in V3-5 (Section 21, slice V3-5j); a signed emergency notice later in its own ADR; automatic distrust not chosen.
+
 Design only. No Go code, no migration, no script and no unit file ships with this ADR. Apart from the OD-26 row and the OD rows in `docs/post-v1/OPEN_DECISIONS.md`, it edits no other document: every other change is listed as AM-n (Section 11) and applied by the slice that implements it. Owner questions are OD-57 to OD-66 (Section 12); OD-57 to OD-63 are answered, OD-64 to OD-66 are open.
 
 Builds on [ADR 0009](0009-postgres-persistence-and-driver.md) (PostgreSQL 16, pgx v5, image pinning), [ADR 0010](0010-migrations-policy.md) (forward-only migrations), [ADR 0012](0012-security-and-adversarial-testing-workflow.md) (gates, no invented numbers), [ADR 0025](0025-authentication-and-transport-security.md) (`on` mode, tokens, scopes) and [ADR 0027](0027-multi-machine.md) (the two-machine setup).
@@ -333,9 +335,11 @@ The clean-clone run must not start a second compose project against the owner's 
 
 | V3-5i | `audit:read` scope, `after_id` oldest-first on `GET /v1/admin/audit`, `mc admin audit --after-id --json`, the Mint puller unit template and runbook part (Section 20.2); tests and mutation proofs | none | — |
 
+| V3-5j | `worker distrust` (Section 21): `cmd/worker`, `internal/worker` (startup check, once-per-second marker check, exit 78, refuse enroll against a distrusted CA), `RestartPreventExitStatus=78` in the worker unit templates, runbook; tests of Section 21.5 with mutation proofs | Mint for the owner check only (V3-5g) | — |
+
 V3-5a also builds the Mint mover with its no-overwrite, never-newest-28 and byte-limit tests (Section 20.1), and V3-5d also writes the "coordinator compromised" runbook with its revoke-everything SQL, tested against an agent test database (Section 20.4). V3-5g installs the drop box, the mover, the puller and the `minicloud` account.
 
-V3-5a, V3-5c, V3-5e, V3-5h and V3-5i can run in parallel. **Gate (V3-5 exit and the C8 part of the V3 gate):** V3-5f's recorded drill within the RTO, V3-5c merged with its tests, the V3-5e clean-clone run recorded, the Kolkata part of V3-5g recorded, V3-5h and V3-5i merged (owner requirements, Sections 18 and 20; not part of the C8 condition). The Durgapur part of V3-5g is recorded when the owner next travels; it is not a gate condition, because a gate must not wait for a trip [Proposed].
+V3-5a, V3-5c, V3-5e, V3-5h and V3-5i can run in parallel. **Gate (V3-5 exit and the C8 part of the V3 gate):** V3-5f's recorded drill within the RTO, V3-5c merged with its tests, the V3-5e clean-clone run recorded, the Kolkata part of V3-5g recorded, V3-5h, V3-5i and V3-5j merged (owner requirements, Sections 18, 20 and 21; not part of the C8 condition). The Durgapur part of V3-5g is recorded when the owner next travels; it is not a gate condition, because a gate must not wait for a trip [Proposed].
 
 ## 9. Security review of this design
 
@@ -364,6 +368,8 @@ V3-5a, V3-5c, V3-5e, V3-5h and V3-5i can run in parallel. **Gate (V3-5 exit and 
 | Hacked Zorin erases its own audit trail | Mint pulls audit events every 5 min with `audit:read`; Zorin holds no credential for that copy (Section 20.2). |
 | Bug in the coordinator gives root through `docker` | Coordinator under `minicloud`, not in `docker` (Section 20.3). |
 | Stolen laptop | No disk encryption today (Section 20.6); LUKS at the next reinstall. |
+| Hacked coordinator keeps commanding workers after the owner notices | `worker distrust` on each worker: no further request to that coordinator, no restart, old CA refused forever (Section 21). |
+| `worker distrust` itself misused by someone with a shell on Mint | That person can already stop the worker; the effect is one re-enrollment (Section 21.4). |
 | Prometheus UI on Mint has no login | Bound to Mint's Tailscale address only, not the Wi-Fi; readable by the owner's tailnet devices (Section 16, disclosed). |
 
 Not covered: ransomware or a mistake that deletes both copies at once (no offline or write-once copy); the owner chose no encryption and no offline copy (OD-60).
@@ -688,6 +694,8 @@ scrape_configs:
 | Local worker on Zorin through `https://127.0.0.1:8443` (Section 19) | generic product feature (worker, unit template); its values owner setup | worker yes, unit no (V3-5d) |
 | Several listen addresses in `MINICLOUD_HTTP_ADDR` (RA-1) | generic product feature | no (V3-5h); not used by the owner's laptop |
 | Per-person clients, scopes, expiring and revocable tokens, node enrollment and revocation | generic product feature | yes (V3-2, Section 18.1) |
+| `worker distrust` and `RestartPreventExitStatus=78` | generic product feature | no (V3-5j) |
+| SSH path into Mint from anywhere (Tailscale SSH or `openssh-server` over Tailscale) | owner setup only | unknown (V3-5g) |
 | The two `mc-coord` lines in Mint's `/etc/hosts` | owner setup only | partly (one line, runbook Step 12) |
 | Router reservation of `192.168.1.25` for Zorin | owner setup only | yes (OD-52 A) |
 | `ufw` rules per interface on Zorin | owner setup only | no (today: source only) |
@@ -841,6 +849,8 @@ The mover works through each dump in `incoming/` that has a matching `.sha256`:
 - Zorin cannot list `archive/`. It counts a dump as "on Mint" once it has written it to `incoming/` and read it back correctly (Section 3.5 item 3). It records that in a local list. The mover's journal on Mint is the proof that the dump was archived.
 - Local retention and the never-prune-uncopied rule (Section 3.5) are unchanged.
 
+**Generic product feature with an owner-setup example:** the mover takes `--incoming`, `--archive`, `--keep-days` and `--keep-min` and knows nothing about Samba or Tailscale. Any transport that can only write into `incoming/` works with it: Samba, `rsync` into a restricted SSH account, NFS. The owner's example is the Samba share `minicloud-incoming`, reached over the home Wi-Fi or Tailscale through the two mounts of Section 3.5.
+
 **Considered: Mint pulls from Zorin over SSH.** Zorin would then hold no credential for Mint at all. Rejected for now: it needs a key on Mint that can read Zorin, and an SSH path over Tailscale, and the owner chose Samba (OD-59). The drop box gives the same guarantee for old backups [Proposed].
 
 | Item | Exists or new |
@@ -898,7 +908,7 @@ Limit [Inferred]: this protects against a bug in the coordinator, not against a 
 1. **Decide and isolate.**
    - On Zorin: turn Wi-Fi off and unplug the cable. On another device: remove Zorin from the tailnet in the Tailscale admin page.
    - On Mint:
-     - `sudo systemctl stop minicloud-worker`
+     - `worker distrust --reason "coordinator compromised"` over SSH (Section 21.3). This stops the worker, forgets the old CA and node key, and keeps it from restarting.
      - `sudo smbpasswd -d mcbackup` (Zorin can no longer write)
      - stop the audit puller
    - Do not power Zorin off yet if a disk image for later analysis is wanted (owner choice; record it).
@@ -918,8 +928,8 @@ Limit [Inferred]: this protects against a bug in the coordinator, not against a 
    - Create a new client and token per person, plus new `metrics:read` and `audit:read` tokens for Mint, and deliver them.
    - V3-5d writes the exact SQL into the runbook and tests it against an agent test database.
    - Possible later generic product feature, not in V3-5: `coordinator admin revoke-all` with local database access.
-7. **Re-enroll workers.**
-   - Mint: remove the old state directory and `ca.crt`, install the new `ca.crt`, create a new enrollment token, and approve the new node after checking its fingerprint (runbook Steps 10 to 14). Do the same for `zorin-1`.
+7. **Re-enroll workers** (this is also the undo of `worker distrust`, Section 21.4).
+   - Mint: install the new `ca.crt`, create a new enrollment token, run `worker enroll`, and approve the new node after checking its fingerprint (runbook Steps 10 to 14). Do the same for `zorin-1` on the rebuilt Zorin.
 8. **Other secrets that were on Zorin.**
    - On Mint: new `mcbackup` Samba password, then re-enable it.
    - New Tailscale login for Zorin (new node key).
@@ -958,9 +968,119 @@ Limit [Inferred]: this protects against a bug in the coordinator, not against a 
 | Security updates | `unattended-upgrades` enabled and active; `APT::Periodic::Unattended-Upgrade "1"` [Executed] | Keep. Also update Docker images on a schedule: `postgres:16-alpine` is pinned (ADR-0009), so update it deliberately and re-run the drill | updates exist; image routine new |
 | Disk encryption | **None**: root is plain `ext4` on `nvme0n1p2`, no LUKS [Executed: `lsblk`] | Full-disk encryption (LUKS) at the next reinstall. A stolen laptop now gives away the database, `ca.key` and every local dump. Adding it in place needs a reinstall | new (owner) |
 | Accounts | Owner `neelesh` is in `sudo`, `docker`, `sambashare` [Executed: `id`] | Coordinator under `minicloud`, not in `docker` (Section 20.3). Keep the owner's account out of daily root use where possible; `docker` membership is root-equivalent [Inferred] | new |
-| Firewall | `ufw` active, default deny, `IPV6=yes` (Section 1.1) | Per-interface rules (Section 14.4); Tailscale access rule if `ts-input` bypasses `ufw` | exists; changes new |
+| Firewall | `ufw` active, default deny, `IPV6=yes` (Section 1.1); already done [Decided: owner, 2026-12-18] | Per-interface rules (Section 14.4); Tailscale access rule if `ts-input` bypasses `ufw` | exists; changes new |
 | SSH server | Running; `KbdInteractiveAuthentication no`; `PasswordAuthentication` not set, which means **yes** by default [Executed: `grep`; default Inferred]; port 22 open only to Mint | `PasswordAuthentication no` and keys only. Or turn the SSH server off if Mint no longer needs `scp` from Zorin | new (owner) |
 | Secrets on disk | TLS files `0600`, `.env` ignored by git, tokens in `0600` files (runbook) | Move to `/etc/minicloud/` for the `minicloud` account (Section 20.3) | exists; move new |
 | Backups the attacker cannot delete | none | Drop box and mover (Section 20.1) | new |
 | Off-machine audit and metrics | none | Section 20.2, Section 16 | new |
 | Mint | not checked by this ADR | The same list applies on Mint. It holds `archive/`, the audit copy and the `metrics:read`/`audit:read` tokens. Owner check in V3-5g | new (needs Mint) |
+
+## 21. Worker-side kill switch: `worker distrust`
+
+**Requirement** [Decided: owner, 2026-12-18]:
+- **Option A now, in V3-5, as a generic product feature.** One command on a worker stops it and removes its trust in the current CA and coordinator. The worker then cannot reconnect, even if systemd restarts it, until it is re-enrolled with a new CA. No restart loop under the systemd unit. It must say how to undo it, needs a test, and must be usable remotely by the owner.
+- **Option B later, in its own ADR.**
+- **Option C is not chosen.**
+
+### 21.1 What exists today
+
+[Decided: code, confirmed by code reading]
+
+| Item | Exists |
+|---|---|
+| Node key and certificate in the node state directory (`node.crt`, `node.key`, or the paths in `MINICLOUD_NODE_CERT_FILE` / `MINICLOUD_NODE_KEY_FILE`) | yes (`internal/worker/enroll.go:38-70`) |
+| The worker trusts the coordinator only through `MINICLOUD_CA_FILE` | yes (`internal/worker/enroll.go:74-104`) |
+| The worker stops on the first 401, which happens when the **coordinator** revokes the node | yes (`rejectWatch`, `internal/worker/enroll.go:111-123`) |
+| A worker-side way to stop trusting a coordinator | **no** |
+| Mint's unit restarts on any error exit, at most 5 starts in 10 minutes, then stays failed | yes (`deployments/systemd/minicloud-worker.service`) |
+
+Today the only worker-side action is `systemctl stop`. That survives until the next boot or `systemctl start`. After that the worker trusts the hacked coordinator again, because its CA file and node key are unchanged.
+
+### 21.2 Design
+
+[Proposed; slice V3-5j; **generic product feature**; no Tailscale or owner logic]
+
+```text
+worker distrust [--reason <text>] [--state-dir <dir>] [--ca-file <file>]
+```
+
+`--state-dir` and `--ca-file` default to `MINICLOUD_NODE_STATE_DIR` (or the platform default) and `MINICLOUD_CA_FILE`, so the command needs no coordinator URL and no network. The command does, in this order, and each step is safe to repeat:
+
+1. **Record the distrusted CA.** It appends the SHA-256 fingerprint of the CA certificate in `--ca-file` to `distrusted-cas` in the state directory (`0600`, one line per CA, with UTC time and the reason). The list only grows: a CA once distrusted is never trusted again by this worker.
+2. **Write the marker** `DISTRUSTED` in the state directory (`0600`, same content).
+3. **Destroy the node identity.** It deletes `node.key` and `node.crt` (and any half-finished renewal pair, `internal/worker/enroll.go:353-375`). Without the key, the old identity cannot be used again by this worker or anyone who later copies the directory.
+4. **Print** what it did and the undo (Section 21.4). Exit 0.
+
+The worker binary obeys the marker in two places:
+
+- **At startup**, before any network call: if `DISTRUSTED` exists, or if the CA in `MINICLOUD_CA_FILE` is in `distrusted-cas`, the worker logs `worker distrusted: <time> <reason>; re-enroll with a new CA (worker enroll)` and exits with **status 78** (`EX_CONFIG`).
+- **While running:** the agent checks for the marker once per second [placeholder] with a plain `stat`, so no new dependency is needed. When the marker appears, the worker:
+  - cancels running attempts through their context and stops any container through the existing executor cancel path;
+  - sends **nothing more** to the coordinator: no result, no heartbeat, no decline, no graceful drain. The coordinator is not trusted any more, and its leases simply expire;
+  - exits with status 78.
+  - It does **not** use the SIGTERM path, because that one drains and reports to the coordinator.
+
+**systemd, no restart loop:** the worker unit template gains `RestartPreventExitStatus=78`. `Restart=on-failure` then does not restart after status 78, and a manual `systemctl start` exits 78 again at once [Inferred: `systemd.service(5)`]. The existing `StartLimitBurst=5` stays as a backstop. The local worker unit on Zorin (Section 19.1) gets the same line.
+
+**Why not just `systemctl stop` / `disable`:** those depend on systemd and are undone by a `start` or a reinstall. Destroying the key and blacklisting the CA is undone only by a new enrollment against a different CA.
+
+### 21.3 Remote use
+
+[**Owner setup only**] The owner needs a way into Mint from anywhere. Examples:
+- Tailscale SSH, enabled on Mint.
+- `openssh-server` on Mint, keys only, reachable over Tailscale.
+
+The owner then runs one command, from a phone or a laptop:
+
+```bash
+ssh blazeee@100.86.149.114 '/home/blazeee/minicloud/worker distrust --ca-file /home/blazeee/minicloud/ca.crt --reason "coordinator compromised"'
+```
+
+- It runs as `blazeee`, the account of Mint's worker, so it uses the same default state directory as the service.
+- It needs no `sudo` and no network to Zorin, so it works while Zorin is unreachable or hostile.
+- Whether Mint has an SSH server today is unknown; V3-5g sets one up and records it (needs Mint).
+
+### 21.4 Undo: re-enroll with a new CA
+
+[Proposed] The runbook of Section 20.4 steps 5 and 7:
+1. Put the **new** `ca.crt` in place.
+2. Create an enrollment token on the rebuilt coordinator.
+3. Run `worker enroll --token-file <file>`.
+
+`worker enroll` refuses while the CA in `MINICLOUD_CA_FILE` is in `distrusted-cas`, with the message `this CA was distrusted on <time>; install the new CA first`. Once enrollment succeeds against a CA that is not on the list, it removes `DISTRUSTED` (the list stays), and the service can be started again.
+
+There is no `undistrust` command. Trusting the same CA again would defeat the purpose, and a mistaken distrust costs only one re-enrollment with the same coordinator after it makes a new CA.
+
+### 21.5 Tests (planned, V3-5j)
+
+[Proposed] Table-driven, `-race`, each with a mutation proof (`AGENTS.md` section 6):
+
+- `distrust` writes the marker and the CA fingerprint, deletes `node.key` and `node.crt`, and running it twice gives the same state.
+- Startup with the marker: exit status 78, and **zero requests** reach a test HTTPS server (`httptest` with a request counter).
+- Startup with a CA that is on `distrusted-cas` but no marker: exit 78.
+- A running agent with an in-process attempt: marker written, the agent exits 78 within 2 s, and the test server sees **no** result, heartbeat or decline after the marker time.
+- `worker enroll` against a distrusted CA is refused. Against a new CA it succeeds and clears the marker.
+- The unit template contains `RestartPreventExitStatus=78` (a check in the style of the existing docs tests).
+- **Owner check in V3-5g, needs Mint:** run `distrust` over SSH. `systemctl status minicloud-worker` then shows the unit failed with status 78 and not restarting; a manual `start` exits 78 again. Undo by re-enrolling against a throwaway CA, or wait for a real rebuild.
+
+### 21.6 Option B, later (own ADR): signed "stop trusting this coordinator" notice
+
+[Proposed as future work; not V3-5]
+
+**Idea:**
+- An **emergency key**, made offline and never stored on Zorin, signs a short notice: "stop trusting the CA with fingerprint X, issued at time T".
+- Every worker has the emergency **public** key and checks a **second channel** for notices on its own. Examples: a file on a web host, a DNS TXT record, a Git repository.
+- When it sees a valid notice for its CA, it runs the same steps as `worker distrust`.
+- Advantage: one action stops every worker, including ones the owner cannot reach by SSH.
+
+**Risks the later ADR must answer:**
+- **Keeping the key safe and usable:** offline, but at hand in an emergency, with a backup. Losing it removes the feature; theft gives an attacker a way to stop every worker (a denial of service).
+- **The second channel:** it must not depend on the coordinator or Zorin. Workers must reach it from every network. Replay must be prevented (time and CA fingerprint in the notice). It must fail safe: an unreachable channel means "keep working", never "distrust".
+- **Rollout:** each worker needs the public key at enrollment, and a key change needs its own procedure.
+
+### 21.7 Option C, considered, not chosen
+
+[Decided: owner, 2026-12-18] Automatic distrust when the coordinator "behaves suspiciously" (for example odd task types, bursts of work, certificate changes). Not chosen:
+- **False positives** would stop workers during normal operation.
+- A careful attacker can **stay inside** any rule.
+- The rule itself becomes a lever an attacker can pull to **stop the cluster**.
