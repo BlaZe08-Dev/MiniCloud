@@ -8,9 +8,14 @@
 
 **Revision 3 (2026-12-18, same day).** The owner added a security requirement: plan for a hacked coordinator machine. Section 20 adds append-only backups on Mint (a drop box plus a mover on Mint, which replaces Zorin's direct write access of Section 3.5), the audit log pulled off the coordinator by Mint, a "coordinator compromised" runbook with an honest time estimate, and machine hardening. It changes Section 15: the coordinator runs under its own account, not the owner's, which is in `docker`. New owner questions: OD-65, OD-66.
 
-**Revision 4 (2026-12-18, same day).** Owner security decisions confirm Section 20 and add a worker-side kill switch: `worker distrust` now in V3-5 (Section 21, slice V3-5j); a signed emergency notice later in its own ADR; automatic distrust not chosen.
+**Revision 4 (2026-12-18, same day).** Owner security decisions confirm Section 20 and add a worker-side kill switch: `worker distrust` now in V3-5 (Section 21, slice V3-5j); a signed emergency notice later in its own ADR; automatic distrust not chosen. The owner also answered OD-64 to OD-66 (Section 12):
+- **OD-64:** per-address limits that each deployment sets (Section 18.4, slice V3-5k).
+- **OD-65:** backup retention is a setting; the owner's own value is 7 days plus 4 weekly (Section 20.1).
+- **OD-66:** the recovery time after a compromise is each deployment's own choice; the owner's own target is "same day" (Section 20.5).
 
-Design only. No Go code, no migration, no script and no unit file ships with this ADR. Apart from the OD-26 row and the OD rows in `docs/post-v1/OPEN_DECISIONS.md`, it edits no other document: every other change is listed as AM-n (Section 11) and applied by the slice that implements it. Owner questions are OD-57 to OD-66 (Section 12); OD-57 to OD-63 are answered, OD-64 to OD-66 are open.
+The principle behind all three: **"the coordinator controls the workers, but the user must control the coordinator"** [Decided: owner, 2026-12-18].
+
+Design only. No Go code, no migration, no script and no unit file ships with this ADR. Apart from the OD-26 row and the OD rows in `docs/post-v1/OPEN_DECISIONS.md`, it edits no other document: every other change is listed as AM-n (Section 11) and applied by the slice that implements it. Owner questions are OD-57 to OD-66 (Section 12); all are answered.
 
 Builds on [ADR 0009](0009-postgres-persistence-and-driver.md) (PostgreSQL 16, pgx v5, image pinning), [ADR 0010](0010-migrations-policy.md) (forward-only migrations), [ADR 0012](0012-security-and-adversarial-testing-workflow.md) (gates, no invented numbers), [ADR 0025](0025-authentication-and-transport-security.md) (`on` mode, tokens, scopes) and [ADR 0027](0027-multi-machine.md) (the two-machine setup).
 
@@ -69,6 +74,7 @@ No size, duration or throughput in this ADR is measured. The database size and t
 | RTO | back within 1 hour | [Decided: owner, 2026-12-18] (OD-57) |
 | What the hour covers | From "decide to restore" to "the coordinator serves `/readyz` and a job reaches `SUCCEEDED`" on machine 1 with Docker and the repository still working | [Proposed] |
 | Out of RTO scope | Reinstalling the OS on a new disk, installing Docker and Go, cloning the repository | [Proposed] |
+| After a compromise | each deployment's choice; owner's own target "same day" | [Decided: owner, 2026-12-18] (OD-66, Section 20.5) |
 
 Why 6 hours is easy here [Inferred]: the database only changes while Zorin is awake, because PostgreSQL and the coordinator both run on Zorin. A dump every 6 hours of wall-clock time, with a catch-up run when the laptop wakes, therefore never leaves more than 6 hours of writes unprotected. While Zorin sleeps no data is written, so a missed slot loses nothing.
 
@@ -126,7 +132,7 @@ RandomizedDelaySec=5min
 | Copy | Location | Retention |
 |---|---|---|
 | Local | `~/minicloud-backups/` on Zorin, directory `0700`, files `0600` | **the last 7 days** (about 28 dumps) [Decided: owner, 2026-12-18] |
-| Off-machine | `archive/` on Mint, outside every share, filled by the mover from the drop box (Section 20.1), owner-only `0700` / `0600` | **the last 7 days** [Decided: owner, 2026-12-18], but never fewer than the newest 28, applied **on Mint** (Section 20.1); longer copies are OD-65 |
+| Off-machine | `archive/` on Mint, outside every share, filled by the mover from the drop box (Section 20.1), owner-only `0700` / `0600` | settings, applied **on Mint**; owner's setup **7 days + 4 weekly**, never fewer than the newest 28 [Decided: owner, 2026-12-18, OD-60, OD-65] (Section 20.1) |
 | Before a migration | `~/minicloud-backups/pre-migrate/` | kept until the owner deletes it [Proposed] |
 
 Pruning on either side deletes only dumps older than 7 days, and never a local dump that is not yet on Mint (Section 3.5 item 5) [Proposed].
@@ -331,7 +337,8 @@ The clean-clone run must not start a second compose project against the owner's 
 | V3-5f | **Owner run:** install the backup timers, first copy to Mint, the restore drill on the real dump timed against the RTO, recorded in `docs/runs/<date>-restore-drill.md`; ADR build record, AM-n | **yes, owner and Mint** | V3-5a, V3-5b merged; V3-5g Kolkata part (the CIFS mounts) |
 | V3-5g | **Owner run, two places:** in Kolkata: reissue the server certificate, coordinator bind `0.0.0.0:8443`, `ufw` rules per interface, Tailscale firewall check, Mint `/etc/hosts` per OD-63, CIFS mounts and marker file, coordinator service, Prometheus on Mint; local worker `zorin-1` enrolled and started with the coordinator (Section 19); prove a job reaches `SUCCEEDED` and Prometheus shows `up == 1`, then turn Wi-Fi off and prove a job still succeeds on `zorin-1` (Section 19.2). In Durgapur, on the next trip: Zorin boots with no file edited, the coordinator starts, Mint's worker is `HEALTHY` again over Tailscale, a job succeeds, a backup copy lands through `/mnt/mint-ts`. Recorded in `docs/runs/<date>-two-places.md` | **yes, owner and Mint; Durgapur part needs the trip** | V3-5a, V3-5c, V3-5d merged |
 
-| V3-5h | RA-1 several listen addresses (`internal/config`, `cmd/coordinator`, `docs/configuration.md`), RA-6 ordered coordinator URLs in the worker and `mc` (`internal/worker`, `cmd/mc`), RA-2 remote-access runbook, RA-5 runbook note; RA-3 only per OD-64 | answer to OD-64 for RA-3 | — |
+| V3-5h | RA-1 several listen addresses (`internal/config`, `cmd/coordinator`, `docs/configuration.md`), RA-6 ordered coordinator URLs in the worker and `mc` (`internal/worker`, `cmd/mc`), RA-2 remote-access runbook, RA-5 runbook note | none | — |
+| V3-5k | RA-3 per-address limits (Section 18.4): settings and their validation, the limit at accept, the failure counter and ban, allowlist, IPv6 prefix, table bound, metric, runbook "choosing the limits"; tests of Section 18.4 with mutation proofs; audit by Gemini | none | V3-5c (metric) |
 
 | V3-5i | `audit:read` scope, `after_id` oldest-first on `GET /v1/admin/audit`, `mc admin audit --after-id --json`, the Mint puller unit template and runbook part (Section 20.2); tests and mutation proofs | none | — |
 
@@ -339,7 +346,7 @@ The clean-clone run must not start a second compose project against the owner's 
 
 V3-5a also builds the Mint mover with its no-overwrite, never-newest-28 and byte-limit tests (Section 20.1), and V3-5d also writes the "coordinator compromised" runbook with its revoke-everything SQL, tested against an agent test database (Section 20.4). V3-5g installs the drop box, the mover, the puller and the `minicloud` account.
 
-V3-5a, V3-5c, V3-5e, V3-5h and V3-5i can run in parallel. **Gate (V3-5 exit and the C8 part of the V3 gate):** V3-5f's recorded drill within the RTO, V3-5c merged with its tests, the V3-5e clean-clone run recorded, the Kolkata part of V3-5g recorded, V3-5h, V3-5i and V3-5j merged (owner requirements, Sections 18, 20 and 21; not part of the C8 condition). The Durgapur part of V3-5g is recorded when the owner next travels; it is not a gate condition, because a gate must not wait for a trip [Proposed].
+V3-5a, V3-5c, V3-5e, V3-5h and V3-5i can run in parallel. **Gate (V3-5 exit and the C8 part of the V3 gate):** V3-5f's recorded drill within the RTO, V3-5c merged with its tests, the V3-5e clean-clone run recorded, the Kolkata part of V3-5g recorded, V3-5h, V3-5i, V3-5j and V3-5k merged (owner requirements, Sections 18, 20 and 21; not part of the C8 condition). The Durgapur part of V3-5g is recorded when the owner next travels; it is not a gate condition, because a gate must not wait for a trip [Proposed].
 
 ## 9. Security review of this design
 
@@ -362,7 +369,7 @@ V3-5a, V3-5c, V3-5e, V3-5h and V3-5i can run in parallel. **Gate (V3-5 exit and 
 | `metrics:read` token stolen from Mint | Read-only counts; revocable with `mc admin token revoke`; file `0600` owned by the Prometheus account (Section 16). |
 | A developer leaves or loses a laptop | `mc admin client revoke` ends every token of that person; `mc admin node revoke` ends their worker (Section 18.1); runbook RA-2. |
 | Several listen addresses widen exposure by mistake | RA-1 refuses unbindable or duplicate entries and keeps `off` loopback-only for every entry (Section 18.2). |
-| Coordinator on a public address is starved by one internet host | Not solved in V3-5 unless OD-64 B; disclosed (RA-3). |
+| Coordinator on a public address is starved by one internet host | Per-address connection limit and ban, set per deployment (Section 18.4, V3-5k). Still disclosed: many attacking addresses (a botnet) or an attacker behind the same carrier NAT as a developer are not stopped by per-address limits. |
 | A developer's worker sees other people's payloads | Known limit RA-4: approve such a worker only for people who may see every job. |
 | Hacked Zorin deletes or overwrites the Mint backups | Drop box: Zorin writes only to `incoming/`; the archive is in no share; the mover never overwrites and never prunes the newest 28 (Section 20.1). |
 | Hacked Zorin erases its own audit trail | Mint pulls audit events every 5 min with `audit:read`; Zorin holds no credential for that copy (Section 20.2). |
@@ -398,11 +405,12 @@ Not covered: ransomware or a mistake that deletes both copies at once (no offlin
 | AM-13 | ADR-0025 Section 3.5, `docs/configuration.md` | Remote developer access over a VPN or a public address is supported through RA-1 and the runbook; `MINICLOUD_HTTP_ADDR` list syntax | V3-5h |
 | AM-14 | ADR-0025 Section 7.1, `docs/protocol.md` | Scope `audit:read`; `after_id` on `GET /v1/admin/audit` | V3-5i |
 | AM-15 | `docs/security/threat-model.md` | "Coordinator machine compromised" row: drop box, audit pull, recovery runbook | V3-5d |
+| AM-16 | ADR-0025 Section 8.3, `docs/configuration.md` | Replace "no per-IP failure limit in V3-2" with the per-address settings of Section 18.4 | V3-5k |
 | AM-12 | `deployments/systemd/minicloud-worker.service` | none needed: it already uses `https://mc-coord:8443` (recorded so nobody adds a Tailscale address to it) | — |
 
 ## 12. Owner questions
 
-OD-57 to OD-63 were answered on 2026-12-18 [Decided: owner, 2026-12-18]; the answer is the first line of each, and the options are kept as the record of what was asked. OD-64 to OD-66 are open.
+OD-57 to OD-66 were answered on 2026-12-18 [Decided: owner, 2026-12-18]; the answer is the first line of each, and the options are kept as the record of what was asked.
 
 ### OD-57: How fast must a restore be (RTO)?
 
@@ -481,6 +489,8 @@ The owner chose "home Wi-Fi at home, Tailscale away" over "Tailscale always". Se
 
 ### OD-64: How safe must a public address be before it is supported?
 
+**Answered: B, with limits the company controls.** Per-address connection limits and a ban after failed logins become settings with documented defaults, `0` turns each off, and there is an allowlist (Section 18.4, slice V3-5k). Owner's reasoning: many workers or developers can share one public address (office NAT, carrier NAT), so no single number fits every deployment.
+
 Remote developers can reach the coordinator through a VPN or through a public address (Section 18.3). A VPN keeps strangers out before they reach MiniCloud. A public address lets anyone on the internet open connections. Tokens stop them from doing anything, but one host can still hold every connection slot and lock everyone out (RA-3).
 
 | Option | Meaning | Example |
@@ -491,6 +501,8 @@ Remote developers can reach the coordinator through a VPN or through a public ad
 
 ### OD-65: Keep some backups longer than 7 days?
 
+**Answered: retention is a setting, not one fixed rule.** Days of every dump plus a number of weekly dumps, with "never fewer than the newest N" kept, run on Mint (Section 20.1). Examples: a cheap company `7 days, 0 weekly`; a careful one `7 days + 8 weekly`. **Owner's own setup: 7 days + 4 weekly.** Disk cost is not estimated here: the restore drill records the real dump size, so the owner sees the cost.
+
 With 7 days only, an attack noticed after more than 7 days leaves no dump from before it (Section 20.1).
 
 | Option | Meaning | Example |
@@ -500,6 +512,8 @@ With 7 days only, an attack noticed after more than 7 days leaves no dump from b
 | C | A plus one dump per month kept by hand on a USB disk | Once a month, copy one dump from Mint's `archive/` to a disk you then unplug. |
 
 ### OD-66: Recovery time after a hacked coordinator?
+
+**Answered: A, and as a principle.** The recovery time after a compromise is each company's own choice: some restart the same day, some stay down for days to investigate. MiniCloud supplies the tools (runbook, scripts, append-only backups, the audit copy, `worker distrust`) and enforces no time. **Owner's own target: "same day" for a compromise; 1 hour stays for plain database loss.** Owner principle: *"the coordinator controls the workers, but the user must control the coordinator."*
 
 The 1-hour RTO cannot cover a rebuild of Zorin: the placeholder estimate is 3 to 6 hours (Section 20.5).
 
@@ -735,7 +749,7 @@ This stays inside `AGENTS.md` section 1: per-person clients of **one** cluster, 
 |---|---|---|---|
 | RA-1 | **One listen address only.** An office server that should listen on its LAN address and its VPN address, but not on a third interface, must today use `0.0.0.0` and rely on the firewall alone. | `MINICLOUD_HTTP_ADDR` accepts a comma-separated list, for example `10.0.0.5:8443,10.8.0.1:8443`. One HTTP server with one TLS configuration serves all of them. Rules: every address must bind, or startup fails naming the one that failed (no silent skipping); duplicates are refused; in `off` mode **every** entry must be a loopback IP (OD-40 A unchanged); `NodeLocalOnly` is true only if every entry is loopback; the `ca --force` guard checks each entry. No VPN, interface or provider names in code. Slice V3-5h, with table-driven tests and a mutation proof for the `off` rule. | generic product feature |
 | RA-2 | **No runbook** for giving a person access and taking it away. | A remote-access runbook: create client and token per person, deliver the token once (`0600`), set `mc.env` per route, add a name to the certificate, offboarding (`mc admin client revoke`, `mc admin node revoke`, check `mc admin audit`). The owner's Section 14 is the worked example. | documentation (generic) |
-| RA-3 | **A public address is not hardened for the open internet.** ADR-0025 Section 8.3 has no per-IP limit, and the connection cap is global. One host on the internet can hold every connection slot and lock out all developers, and `/healthz`, `/readyz` and the enrollment route answer anyone. | OD-64. | generic product feature (if built) |
+| RA-3 | **A public address is not hardened for the open internet.** ADR-0025 Section 8.3 has no per-IP limit, and the connection cap is global. One host on the internet can hold every connection slot and lock out all developers, and `/healthz`, `/readyz` and the enrollment route answer anyone. | Per-address connection limit, ban after failed authentications, allowlist, IPv6 prefix and table bound, all settings (OD-64 B, Section 18.4). Slice V3-5k. | generic product feature |
 | RA-4 | **A developer's worker receives the payload of any job assigned to it.** Nothing restricts which jobs go to which node beyond the existing requirement fields (OD-24). Labels "may come later". | Out of V3-5. Recorded as a known limit in the runbook: approve a developer's worker only if that person may see every job's payload and output. A later ADR adds node labels and job constraints. | later (generic) |
 | RA-6 | **One coordinator URL per worker and per `mc`.** Someone who moves between office, VPN and home edits the setting each time. A host-file trick (Section 14.3) covers it, but not the case where the first address answers with the wrong TLS server (F3). | `MINICLOUD_COORDINATOR_URL` accepts a comma-separated, ordered list in the worker and in `mc`, for example `https://10.0.0.5:8443,https://coord.vpn.example:8443`. Each URL must be `https://` when more than one is given. A request goes to the URL that last worked. Only when the connection or the TLS handshake fails, before any request byte is sent, does the client move to the next URL and send the request there. An HTTP answer (401, 503, ...) or an error after the request was sent goes to the caller's existing retry logic unchanged, so a job submit or a result commit is never sent twice by this feature. The client never sends the request body, token or node certificate to a URL whose server certificate fails verification. All URLs must name the same coordinator: same CA, and each host in the server certificate. Leases, attempts and the at-least-once rules do not change, because there is still one coordinator. Slice V3-5h, table-driven tests, a test that a TLS failure on URL 1 moves to URL 2 without sending the token to URL 1, and mutation proofs. | generic product feature |
 | RA-5 | **Token expiry is not pushed to the person.** An expired token simply gets 401. | `mc admin token list` already shows `expires_at` (`cmd/mc/admin.go:68`). The runbook tells the admin to check it monthly. No code in V3-5. | documentation |
@@ -753,6 +767,45 @@ The owner's own setup needs none of RA-1 to RA-5: a laptop's addresses differ by
 | Owner's example (Section 14) | `0.0.0.0` (laptop) | `mc-coord`, LAN address, Tailscale address, `127.0.0.1` | per interface | `https://127.0.0.1:8443` on Zorin |
 
 The private CA stays the trust root in every route; developers get `ca.crt` along with their token. A publicly trusted certificate (ACME) stays out of scope (ADR-0025 Section 3.5).
+
+### 18.4 Per-address limits the deployment controls (RA-3, OD-64 B)
+
+[Decided: owner, 2026-12-18: OD-64 B, limits the company controls, no hard-coded numbers.] [Proposed design; slice V3-5k; **generic product feature**]
+
+**Why the numbers must be settings:** many developers or workers can share one public address. Examples: an office behind one NAT, a mobile carrier's NAT, a company VPN gateway. A limit that suits a home lab (2 connections per address) would lock out a whole office, and a limit that suits a big company would protect a small one poorly. So each deployment sets its own numbers.
+
+| Setting | Meaning | Default [Proposed; placeholder] | `0` |
+|---|---|---|---|
+| `MINICLOUD_MAX_CONNS_PER_ADDRESS` | Open connections from one source address at once. One more is closed at accept, before TLS | `64` | off |
+| `MINICLOUD_AUTH_FAILURES_BEFORE_BAN` | Failed authentications from one address inside the window that start a ban. Counts bad or revoked tokens, and rejected or revoked node certificates | `20` | off |
+| `MINICLOUD_AUTH_FAILURE_WINDOW` | Length of that window (Go duration) | `1m` | — |
+| `MINICLOUD_AUTH_BAN_DURATION` | How long a banned address is closed at accept (Go duration) | `5m` | — |
+| `MINICLOUD_LIMIT_EXEMPT_ADDRESSES` | Addresses or CIDR ranges never limited or banned, comma-separated | empty; loopback is always exempt | — |
+| `MINICLOUD_LIMIT_IPV6_PREFIX` | IPv6 sources are counted per prefix of this length, because one host usually owns a whole `/64` | `64` | — |
+| `MINICLOUD_LIMIT_TABLE_MAX` | Most addresses tracked at once. When full, the oldest entry that is not banned is evicted, so the table cannot become the memory target ADR-0025 Section 8.3 warned about | `100000` | — |
+
+- **Invalid values refuse startup**, with a message naming the setting (negative numbers, unparsable durations, a window or ban below `1s`, a bad CIDR, a prefix outside 32–128). This follows the pattern of `MINICLOUD_AUDIT_RETENTION` (ADR-0025 Section 9.2).
+- **The existing global connection cap stays** (ADR-0025 Section 8.3). The per-address limit sits in front of it, so one address can no longer take every slot.
+- **Defaults:** chosen for one small office or home setup, and documented as placeholders until a measured run (ADR-0012). The runbook tells a deployment how to choose:
+  - per-address connections ≈ (people and workers behind the largest shared address) × 4, plus a margin; a worker holds about 2 keep-alive connections, and `mc` about 1 [Inferred];
+  - ban threshold high enough that one person mistyping a token file never reaches it.
+- **Allowlist: needed, small.**
+  - It covers known ranges where many legitimate users share an address and no stranger is present: the company's VPN range, the office NAT address. There a ban caused by one misconfigured client would lock out everyone.
+  - Loopback is always exempt, so a local worker (Section 19) and `mc` on the coordinator machine can never be banned.
+  - It does **not** help with carrier NAT, whose addresses are unknown; that case is what the per-deployment numbers are for.
+- **Behind a reverse proxy** (OD-64 C setups), every request comes from the proxy's address. MiniCloud does not read `X-Forwarded-For`, because a client could forge it. Such a deployment exempts the proxy address and sets the limits on the proxy. Documented, no code [Proposed].
+- **What a banned or limited client sees:** the connection is closed at accept, which costs nothing before TLS. The coordinator logs at most one line per address per interval, with the address and the reason class, never a token. It counts `minicloud_address_limited_total{reason="conns"|"banned"}` (closed labels, Section 5.2; no address label).
+- **Health and enrollment routes:** the per-address limits apply to them too, because the checks happen at accept, before any route.
+- **Tests (planned, V3-5k), table-driven, `-race`, with mutation proofs:**
+  - connection N+1 from one address is closed while other addresses still connect;
+  - N failures inside the window start a ban, and the ban ends after its duration;
+  - exempt CIDRs and loopback are never limited;
+  - IPv6 addresses in one prefix share a counter;
+  - the table never exceeds its maximum under a flood of distinct addresses;
+  - every invalid setting refuses startup;
+  - `0` turns each limit off;
+  - no token or path appears in the log line.
+- **Audit:** Gemini audits V3-5k (`AGENTS.md` section 7).
 
 ## 19. Zorin works alone
 
@@ -837,10 +890,14 @@ The mover works through each dump in `incoming/` that has a matching `.sha256`:
 - Files that fail the check stay in `incoming/quarantine/`, and the mover logs them.
 - The mover deletes nothing in `archive/` except through the retention rule below.
 
-**Retention on Mint, by the mover** [Proposed]:
-- **Age:** delete archived dumps older than 7 days (OD-60's 7 days) …
-- **… but never the newest 28** (about 7 days at four dumps a day), whatever their age. If Zorin is hacked and stops sending, or sends only junk that fails the check, time alone never empties the archive.
-- **Long-term copies:** OD-65 asks whether to keep some for longer. With 7 days only, an attack noticed after more than 7 days leaves no dump from before it.
+**Retention on Mint, by the mover: settings** [Decided: owner, 2026-12-18, OD-65; the setting names are Proposed]:
+- `--keep-days D`: keep every dump younger than D days.
+- `--keep-weekly W`: also keep the oldest dump of each of the last W calendar weeks (ISO weeks, UTC) older than D days.
+- `--keep-min N`: never delete the newest N dumps, whatever their age. If Zorin is hacked and stops sending, or sends only junk that fails the check, time alone never empties the archive.
+- Everything else in `archive/` is deleted. Invalid values (negative, D = 0 with N = 0) refuse to run.
+- Examples: a cheap company `--keep-days 7 --keep-weekly 0`; a careful one `--keep-days 7 --keep-weekly 8`. **Owner's own setup: `--keep-days 7 --keep-weekly 4 --keep-min 28`** [Decided: owner, 2026-12-18 for 7 + 4; 28 Proposed]. With weekly copies, an attack noticed after more than 7 days (up to about 4 weeks for the owner) still leaves a dump from before it.
+- Disk cost: not estimated. The restore drill records the real dump size (Section 4.4), and the owner multiplies by D × 4 + W.
+- Planned tests (V3-5a): a table of dump dates against each setting combination, the never-newest-N case with only old dumps, and invalid values.
 
 **Disk flooding:** a hacked Zorin can still fill `incoming/` with large files. The mover moves at most a fixed number of bytes per day [placeholder: 10 × the largest dump seen so far] and logs `incoming over limit`. The Samba share can also sit on its own filesystem or quota (owner setup), so a full `incoming/` cannot fill the disk that holds `archive/`. Disclosed: a full `incoming/` stops new backups from arriving; it cannot remove old ones.
 
@@ -849,7 +906,7 @@ The mover works through each dump in `incoming/` that has a matching `.sha256`:
 - Zorin cannot list `archive/`. It counts a dump as "on Mint" once it has written it to `incoming/` and read it back correctly (Section 3.5 item 3). It records that in a local list. The mover's journal on Mint is the proof that the dump was archived.
 - Local retention and the never-prune-uncopied rule (Section 3.5) are unchanged.
 
-**Generic product feature with an owner-setup example:** the mover takes `--incoming`, `--archive`, `--keep-days` and `--keep-min` and knows nothing about Samba or Tailscale. Any transport that can only write into `incoming/` works with it: Samba, `rsync` into a restricted SSH account, NFS. The owner's example is the Samba share `minicloud-incoming`, reached over the home Wi-Fi or Tailscale through the two mounts of Section 3.5.
+**Generic product feature with an owner-setup example:** the mover takes `--incoming`, `--archive`, `--keep-days`, `--keep-weekly` and `--keep-min` and knows nothing about Samba or Tailscale. Any transport that can only write into `incoming/` works with it: Samba, `rsync` into a restricted SSH account, NFS. The owner's example is the Samba share `minicloud-incoming`, reached over the home Wi-Fi or Tailscale through the two mounts of Section 3.5.
 
 **Considered: Mint pulls from Zorin over SSH.** Zorin would then hold no credential for Mint at all. Rejected for now: it needs a key on Mint that can read Zorin, and an SSH path over Tailscale, and the owner chose Samba (OD-59). The drop box gives the same guarantee for old backups [Proposed].
 
@@ -957,7 +1014,13 @@ Limit [Inferred]: this protects against a bug in the coordinator, not against a 
 | 9–10 check Mint, prove it works | 20–30 min |
 | **Total** | **about 3 to 6 hours** |
 
-**Honest answer:** a compromise cannot meet the 1-hour RTO. The reinstall alone takes longer, and Section 2 already put "reinstalling the OS" outside the hour. The 1-hour RTO stays the target for the database-loss case (Sections 2 and 4). A compromise needs its own target: OD-66. The first rehearsal (planned, after V3-5f) times steps 4 to 7 on a spare disk or a fresh virtual machine and replaces the placeholders.
+**Honest answer:** a compromise cannot meet the 1-hour RTO. The reinstall alone takes longer, and Section 2 already put "reinstalling the OS" outside the hour. The 1-hour RTO stays the target for the database-loss case (Sections 2 and 4).
+
+**Target after a compromise** [Decided: owner, 2026-12-18, OD-66]:
+- It is each deployment's own choice. Some restart the same day; some stay down for days to investigate.
+- MiniCloud supplies the tools (this runbook, the scripts, append-only backups, the off-machine audit copy, `worker distrust`) and enforces no time.
+- **The owner's own target is "same day"**, which the placeholder total of 3 to 6 hours fits.
+- Principle: *"the coordinator controls the workers, but the user must control the coordinator."* The first rehearsal (planned, after V3-5f) times steps 4 to 7 on a spare disk or a fresh virtual machine and replaces the placeholders.
 
 ### 20.6 Machine hardening
 
