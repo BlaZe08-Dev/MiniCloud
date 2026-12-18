@@ -1,4 +1,4 @@
-.PHONY: all build build-worker-static test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-stress test-compat test-mixed-fleet test-docker bench bench-db
+.PHONY: all build build-worker-static test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-stress test-compat test-mixed-fleet test-docker bench bench-db release verify-release
 
 BIN_DIR := bin
 MINICLOUD_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo v1.4.0)
@@ -8,10 +8,10 @@ all: fmt vet build test-race
 
 build:
 	@mkdir -p $(BIN_DIR)
-	go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/coordinator ./cmd/coordinator
-	go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/worker ./cmd/worker
-	go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/mc ./cmd/mc
-	go build -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/migrate ./cmd/migrate
+	go build -trimpath -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/coordinator ./cmd/coordinator
+	go build -trimpath -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/worker ./cmd/worker
+	go build -trimpath -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/mc ./cmd/mc
+	go build -trimpath -ldflags "$(BUILD_LDFLAGS)" -o $(BIN_DIR)/migrate ./cmd/migrate
 	@echo "Build complete. Executables located in $(BIN_DIR)/"
 
 # Static linux/amd64 worker binary for a second machine (ADR-0027 Section 8.1 item 2, G8). It has its own
@@ -276,3 +276,56 @@ bench-db: go-version
 # Prints one variable (make -s print-VAR); scripts/check-db-coverage.sh reads the database targets with it.
 print-%:
 	@printf '%s\n' '$($*)'
+
+# Reproducible release build and verification (ADR-0028 Section 7, V3-5e).
+# Usage:
+#   make release TAG=vX.Y.Z
+#   make verify-release TAG=vX.Y.Z
+DIST_DIR ?= $(abspath $(CURDIR)/..)/dist
+TAG ?=
+
+release: go-version
+	@set -eu; \
+	if [ -z "$(TAG)" ]; then echo "ERROR: TAG is required (usage: make release TAG=vX.Y.Z)" >&2; exit 1; fi; \
+	if [ -n "$$(git status --porcelain)" ]; then echo "ERROR: working tree is dirty; commit or stash changes first" >&2; exit 1; fi; \
+	if ! git rev-parse -q --verify "refs/tags/$(TAG)" >/dev/null; then echo "ERROR: git tag '$(TAG)' does not exist" >&2; exit 1; fi; \
+	TAG_COMMIT=$$(git rev-parse "$(TAG)^{commit}"); \
+	HEAD_COMMIT=$$(git rev-parse HEAD); \
+	if [ "$$HEAD_COMMIT" != "$$TAG_COMMIT" ]; then echo "ERROR: HEAD ($$HEAD_COMMIT) does not match tag $(TAG) ($$TAG_COMMIT)" >&2; exit 1; fi; \
+	STAGE="$(DIST_DIR)/minicloud-$(TAG)-linux-amd64"; \
+	TARBALL="minicloud-$(TAG)-linux-amd64.tar.gz"; \
+	SOURCE_DATE_EPOCH=$$(git log -1 --format=%ct "$$TAG_COMMIT"); \
+	rm -rf "$$STAGE"; \
+	mkdir -p "$$STAGE"; \
+	for bin in coordinator worker mc migrate; do \
+		CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+			-ldflags "-s -w -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=$(TAG)" \
+			-o "$$STAGE/$$bin" "./cmd/$$bin"; \
+	done; \
+	cp README.md "$$STAGE/"; \
+	tar --sort=name --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
+		--mtime="@$$SOURCE_DATE_EPOCH" -C "$(DIST_DIR)" -cf - "minicloud-$(TAG)-linux-amd64" \
+		| gzip -n > "$(DIST_DIR)/$$TARBALL"; \
+	(cd "$(DIST_DIR)" && sha256sum "$$TARBALL" > SHA256SUMS.txt); \
+	echo "Release built in $(DIST_DIR): $$TARBALL"; \
+	cat "$(DIST_DIR)/SHA256SUMS.txt"
+
+verify-release: go-version
+	@set -eu; \
+	if [ -z "$(TAG)" ]; then echo "ERROR: TAG is required (usage: make verify-release TAG=vX.Y.Z)" >&2; exit 1; fi; \
+	if ! git rev-parse -q --verify "refs/tags/$(TAG)" >/dev/null; then echo "ERROR: git tag '$(TAG)' does not exist" >&2; exit 1; fi; \
+	TMP1=$$(mktemp -d /tmp/mc-verify-a.XXXXXX); \
+	TMP2=$$(mktemp -d /tmp/mc-verify-longer-b.XXXXXX); \
+	trap 'rm -rf "$$TMP1" "$$TMP2"' EXIT; \
+	git clone --branch "$(TAG)" --depth 1 "file://$(CURDIR)" "$$TMP1/src" >/dev/null 2>&1; \
+	git clone --branch "$(TAG)" --depth 1 "file://$(CURDIR)" "$$TMP2/src" >/dev/null 2>&1; \
+	$(MAKE) -C "$$TMP1/src" release TAG="$(TAG)" DIST_DIR="$$TMP1/dist"; \
+	$(MAKE) -C "$$TMP2/src" release TAG="$(TAG)" DIST_DIR="$$TMP2/dist"; \
+	for bin in coordinator worker mc migrate; do \
+		cmp "$$TMP1/dist/minicloud-$(TAG)-linux-amd64/$$bin" "$$TMP2/dist/minicloud-$(TAG)-linux-amd64/$$bin"; \
+		echo "cmp OK: $$bin"; \
+	done; \
+	cmp "$$TMP1/dist/minicloud-$(TAG)-linux-amd64.tar.gz" "$$TMP2/dist/minicloud-$(TAG)-linux-amd64.tar.gz"; \
+	echo "cmp OK: minicloud-$(TAG)-linux-amd64.tar.gz"; \
+	diff -u "$$TMP1/dist/SHA256SUMS.txt" "$$TMP2/dist/SHA256SUMS.txt"; \
+	echo "verify-release PASSED for $(TAG)"
