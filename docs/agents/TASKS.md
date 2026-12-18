@@ -414,6 +414,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: implement ADR-0028 slice V3-5e (`make build` with `-trimpath`, `make release`, `make verify-release`, README "From a clean checkout", AM-6 in `docs/release/RELEASE_CHECKLIST.md`) and record a clean-clone run with two `make release` runs and identical checksums.
 - Owned files: `Makefile`, `README.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
 
+### V3-5e-audit — Audit V3-5e reproducible release
+- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5e-audit`, from `origin/agent/gemini/V3-5e` (`aad0ad9`), `origin/main` merged (up to date). Status: done, verdict CHANGES REQUESTED (2 major, 3 minor, 1 nit; F2 has an owner question).
+- Owned files: `docs/agents/reviews/V3-5e-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5e-audit.md`.
+
 ## Done
 
 | ID | Title | Merged in |
