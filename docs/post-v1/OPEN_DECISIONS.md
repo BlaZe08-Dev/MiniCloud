@@ -13,7 +13,7 @@ Already decided by the owner (2026-11-15, recorded in ADR-0018): D1 version plac
 | V2-2b / C5 | OD-29 target scale and contention threshold |
 | V2 security gate | OD-27 request JSON strictness, OD-28 attempt response redaction |
 | V3-2 / V3-3 | OD-06 node and API authentication, OD-07 Node Agent deployment model, OD-20 workers per node and agent-process model, OD-13 sandbox (D2 covers the owner-only case), OD-25 first non-Linux target |
-| V3-5 | OD-26 recovery objectives (decided), OD-57 to OD-66 (answered; ADR-0028 Section 12) |
+| V3-5 | OD-26 recovery objectives (decided), OD-57 to OD-66 (answered; ADR-0028 Section 12; ADR-0028 Accepted by the owner 2026-12-18) |
 | V4-0 / V4-1 | OD-10 workflow-to-job mapping, OD-11 artifact store, OD-12 workspace isolation |
 | V4-2 | OD-04 first provider, OD-05 verified CLI versions and invocation modes, OD-14 approval policy |
 | V4-4 | OD-02 planner model location, OD-03 planner credential ownership |

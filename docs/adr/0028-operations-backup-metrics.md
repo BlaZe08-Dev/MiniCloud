@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed (2026-12-18; design only, not implemented).** Task V3-5-ADR (branch `agent/claude/V3-5-ADR`, based on `origin/main` at `a8a46b1`). Builder: Claude Code.
+**Accepted (owner, 2026-12-18; answer A; owner answers OD-26 and OD-57 to OD-66 recorded in Section 12; design only, not implemented).** Task V3-5-ADR (branch `agent/claude/V3-5-ADR`, based on `origin/main` at `a8a46b1`). Builder: Claude Code.
 
 **Revision 2 (2026-12-18, same day).** The owner answered OD-57 to OD-62, said that Zorin travels between Kolkata and Durgapur, and that Tailscale is installed on both machines. Revision 2 records those answers (Section 12), changes Sections 1 to 6 and 8 to 13 to match, and adds Sections 14 to 18: network in both places (an ADR-0027 amendment, AM-9), the coordinator service, Prometheus on Mint, a table that marks every network feature as **generic product feature** or **owner setup only**, remote developer access as a generic product requirement (Section 18), and Zorin working alone with a local worker (Section 19), both owner requirements of the same day. OD-63 was asked and answered the same day ("both ways"); OD-64 is open.
 
@@ -22,7 +22,7 @@ The principle behind all three: **"the coordinator controls the workers, but the
 - The per-address limit table has a defined order of eviction when it is full of bans, and exempt addresses never enter it (Section 18.4).
 - `worker distrust` fingerprints each certificate in the CA file and refuses a state directory with nothing in it (Section 21).
 
-The status stays **Proposed**; the owner decides on Accepted.
+The owner then accepted the ADR (answer A, 2026-12-18).
 
 Design only. No Go code, no migration, no script and no unit file ships with this ADR. Apart from the OD-26 row and the OD rows in `docs/post-v1/OPEN_DECISIONS.md`, it edits no other document: every other change is listed as AM-n (Section 11) and applied by the slice that implements it. Owner questions are OD-57 to OD-66 (Section 12); all are answered.
 
