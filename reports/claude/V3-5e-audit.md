@@ -37,3 +37,10 @@ both names with the current defaults, or (ii) amend Section 7.3 to accept a run 
 
 ## Not done
 - No `release` run on a second machine or on another day (planned for the next real tag).
+
+## make test-docs
+```
+go test ./tests/docs
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/docs	0.883s
+exit=0
+```
