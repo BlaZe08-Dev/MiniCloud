@@ -199,10 +199,21 @@ journalctl -u minicloud-backup-mover -n 20 --no-pager
 | `already archived: <name>` | Same name and checksum already in `archive/`; incoming duplicate removed. |
 | `quarantined: <name> (<reason>)` | Bad name, symlink/non-regular file, future-dated name (> 1 day), bad/missing `.sha256`, checksum mismatch, oversized single file, or lone `.dump`/`.sha256` older than `--orphan-hours` (default 24). |
 | `alert: duplicate name refused: <name>` | Same name with a different checksum already in `archive/`; both kept apart (`archive/` untouched, incoming in `quarantine/`). |
+| `alert: archived files not owned by uid <uid> (...): <names>` | Dumps archived by an earlier mover version still belong to `mcbackup`; fix once with the `chown`/`chmod` command below. |
 | `alert: incoming over limit (...)` | Daily byte limit (`--max-bytes-per-day`) exceeded; over-budget file stays in `incoming/` while smaller later files that fit continue. |
 | `alert: quarantine age limit hit (...)` | Quarantine item older than `--quarantine-max-days` (default 30) pruned; younger items are never deleted. |
 | `alert: quarantine over size cap (...)` | Quarantine total exceeds `--quarantine-max-bytes` (default 1 GiB); younger items are kept and an alert is logged. |
 | `pruned: <name>` | Removed from `archive/` by retention using arrival time (older than `--keep-days`, outside `--keep-weekly` ISO weeks, and outside `--keep-min` newest dumps). |
+
+### Fix ownership on dumps archived before V3-5b-fix2 (owner, once on Mint)
+
+If the journal logs `alert: archived files not owned by uid ...`, files archived before `V3-5b-fix2` are still owned by `mcbackup`. Fix their ownership and permissions once on Mint:
+
+```bash
+sudo chown -R blazeee:blazeee /srv/minicloud/archive /srv/minicloud/quarantine
+sudo chmod 0700 /srv/minicloud/archive /srv/minicloud/quarantine
+sudo find /srv/minicloud/archive /srv/minicloud/quarantine -maxdepth 1 -type f -exec chmod 0600 {} +
+```
 
 ### Drop-box disk limit (generic principle, owner setup on Mint)
 

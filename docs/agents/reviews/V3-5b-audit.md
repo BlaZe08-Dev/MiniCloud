@@ -72,20 +72,25 @@ Verdict: APPROVE (with runbook/index fixes applied on `agent/gemini/V3-5b-audit`
 Findings fixed on `agent/gemini/V3-5b-audit`:
 - **H1 (major):** `scripts/backup-counts.sql` wrapped in `SELECT line FROM (...) AS counts(line) ORDER BY line COLLATE "C"` so parallel plans (e.g. 60,000+ rows) return deterministic `C`-sorted lines. `scripts/restore-drill.sh` and `docs/runbooks/restore.md` Part B3 sort both sides with `LC_ALL=C sort` so old, unsorted `.counts` files are also accepted.
 - **H2 (medium):** `scripts/backup-mover.sh` stages `.sha256` and `.dump` into `archive/.tmp-move.XXXXXX` (`stage_into_archive`), verifies the dump checksum, syncs with `sync -- "$tmp"`, renames with `mv -n` (rolling back a newly staged `.sha256` if the dump rename refuses to overwrite), and cleans up stale `.tmp-move.*` files at the start of `process_incoming`. `repair_broken_archive_dump` quarantines an archived dump that does NOT match its own archived `.sha256` with an alert so the good dump from `incoming/` takes its place (both with and without a second send), while valid archived dumps are never replaced.
+- **H3 (major):** `scripts/backup-mover.sh` always makes a real copy (`cp --reflink=never`, never `mv`, reflink, or hardlink, even on the same filesystem) into `archive/.tmp-move.XXXXXX` and `quarantine/.tmp-quar.XXXXXX` (created by the mover's own account with `0600`, falling back to `mv -n` in `quarantine_file` only when the source is unreadable e.g. mode `000`), verifies the copy's checksum, syncs, renames with `mv -n`, and removes the `incoming/` original. Failed `chmod 0600` or `touch` in `archive/` or `quarantine/` is logged as `alert:` and sets `rc=1` (`set_archive_meta`, no `2>/dev/null || true`). `check_archive_ownership` logs one alert naming any archived files owned by another UID while keeping them readable and in retention; `docs/runbooks/backup.md` documents the alert and the one-time `sudo chown` + `chmod` command for Mint.
 
 Tests added in `tests/integration/restore_drill_audit_test.go`:
 - `TestRestoreDrill_Audit_CountsOrderUnderParallelPlan` (60,000 jobs + forced parallel plan on `minicloud_gemini_test`, verifies `EXPLAIN` parallel plan and `C`-sorted output).
 - `TestRestoreDrill_Audit_OldUnsortedCountsFileAccepted` (`unsorted_matching_counts_passes`, `unsorted_mismatched_counts_fails`).
 - `TestBackupMover_Audit_CrossFSCrashAndRepair` (using `/dev/shm` for `incoming/`: `normal_cross_fs_move_leaves_no_temp_and_0600`, `stale_temp_file_removed_on_next_run`, `half_written_archive_repaired_without_second_send`, `half_written_archive_repaired_with_second_send`, `valid_archive_dump_never_replaced`).
+- `TestBackupMover_Audit_SameFSRealCopyAndOpenFD` (`archive_different_inode_0600_and_open_fd_cannot_modify`, `quarantine_different_inode_0600_and_open_fd_cannot_modify`).
+- `TestBackupMover_Audit_FailedChmodOrTouchFails` (`failed_chmod`, `failed_touch`).
+- `TestBackupMover_Audit_TwoUsersInContainer` (throwaway `postgres:16.4-bookworm` container with `sender` and non-root `mover` accounts verifying `mover:movergrp 600` and old-owner alert).
 
-Mutation proofs (4 KILLED in `~/mc-mut-gemini`, removed afterward):
+Mutation proofs (5 KILLED in `~/mc-mut-gemini`, removed afterward):
 - `M1` (remove `ORDER BY line COLLATE "C"` from `scripts/backup-counts.sql`): KILLED by `TestRestoreDrill_Audit_CountsOrderUnderParallelPlan`.
 - `M2` (replace `LC_ALL=C sort` with `cat` in `scripts/restore-drill.sh`): KILLED by `TestRestoreDrill_Audit_OldUnsortedCountsFileAccepted/unsorted_matching_counts_passes`.
 - `M3` (disable `repair_broken_archive_dump` in `scripts/backup-mover.sh`): KILLED by `TestBackupMover_Audit_CrossFSCrashAndRepair/half_written_archive_repaired_without_second_send` and `half_written_archive_repaired_with_second_send`.
 - `M4` (disable `.tmp-move.*` cleanup in `scripts/backup-mover.sh`): KILLED by `TestBackupMover_Audit_CrossFSCrashAndRepair/stale_temp_file_removed_on_next_run`.
+- `M5` (put `mv -n` / `mv -f` back in `stage_into_archive` in `scripts/backup-mover.sh`): KILLED by `TestBackupMover_Audit_SameFSRealCopyAndOpenFD/archive_different_inode_0600_and_open_fd_cannot_modify`.
 
 Gates (Fix round 2):
 - `gofmt -l .`: clean; `go vet ./...` and `go build ./...`: pass.
-- `env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...`: `PASS 1166 SKIP 266 FAIL 0`.
+- `env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...`: `PASS 1169 SKIP 266 FAIL 0`.
 - `flock ~/.minicloud-heavy.lock make test-db`: `PASS 420 SKIP 0 FAIL 0`.
-- `make test-docs`: pass (re-run last).
+- `make test-docs`: pass (run last).

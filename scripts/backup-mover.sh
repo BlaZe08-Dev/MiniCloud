@@ -143,7 +143,7 @@ record_archive_index() {
 }
 
 quarantine_file() {
-	local src=$1 base dst ts suffix=1
+	local src=$1 base dst ts suffix=1 qtmp
 	if [ ! -e "$src" ] && [ ! -L "$src" ]; then
 		return 0
 	fi
@@ -157,17 +157,41 @@ quarantine_file() {
 			dst="$QUARANTINE/$base.$ts.$$.$suffix"
 		done
 	fi
-	mv -n -- "$src" "$dst" 2>/dev/null || true
+	if [ -f "$src" ] && [ ! -L "$src" ]; then
+		if qtmp=$(mktemp "$QUARANTINE/.tmp-quar.XXXXXX" 2>/dev/null); then
+			if cp --reflink=never -- "$src" "$qtmp" 2>/dev/null &&
+				chmod 0600 -- "$qtmp" 2>/dev/null &&
+				sync -- "$qtmp" 2>/dev/null; then
+				mv -n -- "$qtmp" "$dst" 2>/dev/null || true
+			fi
+			if [ -e "$qtmp" ] || [ ! -e "$dst" ]; then
+				rm -f -- "$qtmp"
+			else
+				rm -f -- "$src"
+				sync -- "$QUARANTINE" 2>/dev/null || true
+			fi
+		fi
+		# Fall back to mv -n if the source could not be copied (e.g. mode 000 unreadable file).
+		if [ -e "$src" ]; then
+			mv -n -- "$src" "$dst" 2>/dev/null || true
+		fi
+	else
+		mv -n -- "$src" "$dst" 2>/dev/null || true
+	fi
 	if [ -e "$src" ] || [ -L "$src" ]; then
 		log "alert: failed to move $src to quarantine"
 		rc=1
 		return 0
 	fi
-	if [ ! -L "$dst" ] && [ -e "$dst" ]; then
-		if [ -f "$dst" ]; then
-			chmod 0600 -- "$dst" 2>/dev/null || true
+	if [ ! -L "$dst" ] && [ -f "$dst" ]; then
+		if ! chmod 0600 -- "$dst"; then
+			log "alert: chmod 0600 failed on $dst"
+			rc=1
 		fi
-		touch -- "$dst" 2>/dev/null || true
+		if ! touch -- "$dst"; then
+			log "alert: touch failed on $dst"
+			rc=1
+		fi
 	fi
 }
 
@@ -214,19 +238,28 @@ validate_sha_file() {
 	return 0
 }
 
-# Stage a file into archive/ via a temporary name so cross-filesystem copies never leave a
-# half-written file under the final name. Checks checksum before rename (when want_sha is
-# non-empty), syncs the temp file, and renames with mv -n (never overwriting).
+# Stage a file into archive/ via a temporary name created by the mover's own account with 0600
+# (always a real copy, never mv/reflink/hardlink, even on the same filesystem). Checks checksum
+# before rename, syncs the temp file, and renames with mv -n (never overwriting).
 stage_into_archive() {
-	local src=$1 dst_name=$2 want_sha=${3:-} tmp got_sha
+	local src=$1 dst_name=$2 want_sha=${3:-} tmp got_sha src_sha
 	tmp=$(mktemp "$ARCHIVE/.tmp-move.XXXXXX") || return 1
-	if ! cp -- "$src" "$tmp" 2>/dev/null; then
+	if ! cp --reflink=never -- "$src" "$tmp" 2>/dev/null; then
 		rm -f -- "$tmp"
 		return 1
 	fi
-	chmod 0600 -- "$tmp" 2>/dev/null || true
+	if ! chmod 0600 -- "$tmp"; then
+		log "alert: chmod 0600 failed on $tmp"
+		rm -f -- "$tmp"
+		return 1
+	fi
 	if [ -n "$want_sha" ]; then
 		if ! got_sha=$(sha_of "$tmp" 2>/dev/null) || [ "$got_sha" != "$want_sha" ]; then
+			rm -f -- "$tmp"
+			return 1
+		fi
+	else
+		if ! src_sha=$(sha_of "$src" 2>/dev/null) || ! got_sha=$(sha_of "$tmp" 2>/dev/null) || [ "$got_sha" != "$src_sha" ]; then
 			rm -f -- "$tmp"
 			return 1
 		fi
@@ -242,6 +275,43 @@ stage_into_archive() {
 	fi
 	sync -- "$ARCHIVE" 2>/dev/null || true
 	return 0
+}
+
+set_archive_meta() {
+	local ts_epoch=$1 f
+	shift
+	for f in "$@"; do
+		if ! chmod 0600 -- "$f"; then
+			log "alert: chmod 0600 failed on $f"
+			rc=1
+			return 1
+		fi
+		if ! touch -d "@$ts_epoch" -- "$f"; then
+			log "alert: touch failed on $f"
+			rc=1
+			return 1
+		fi
+	done
+	return 0
+}
+
+# Log one alert naming any archived files still owned by another account (archived before V3-5b-fix2),
+# while keeping them readable and in retention.
+check_archive_ownership() {
+	local my_uid f u
+	local -a wrong_owner=()
+	my_uid=$(id -u)
+	for f in "$ARCHIVE"/minicloud-*.dump "$ARCHIVE"/minicloud-*.dump.sha256; do
+		[ -f "$f" ] && [ ! -L "$f" ] || continue
+		u=$(stat -c '%u' -- "$f" 2>/dev/null || echo "")
+		if [ "$u" != "$my_uid" ]; then
+			wrong_owner+=("${f##*/}")
+		fi
+	done
+	if [ "${#wrong_owner[@]}" -gt 0 ]; then
+		log "alert: archived files not owned by uid $my_uid (run one-time chown/chmod per docs/runbooks/backup.md): ${wrong_owner[*]}"
+		rc=1
+	fi
 }
 
 # If archive/<name> exists next to archive/<name>.sha256 and does NOT match its own .sha256
@@ -274,8 +344,8 @@ process_incoming() {
 	now_epoch=$(date -u +%s)
 	orphan_secs=$((ORPHAN_HOURS * 3600))
 
-	# Remove stale temp files left by a crash during a previous copy into archive/.
-	for tmpf in "$ARCHIVE"/.tmp-move.*; do
+	# Remove stale temp files left by a crash during a previous copy into archive/ or quarantine/.
+	for tmpf in "$ARCHIVE"/.tmp-move.* "$QUARANTINE"/.tmp-quar.*; do
 		if [ -e "$tmpf" ] || [ -L "$tmpf" ]; then
 			rm -f -- "$tmpf"
 			log "removed stale temp file: ${tmpf##*/}"
@@ -324,8 +394,7 @@ process_incoming() {
 						continue
 					fi
 					rm -f -- "$sha_file"
-					chmod 0600 -- "$ARCHIVE/$name.sha256" 2>/dev/null || true
-					touch -d "@$now_epoch" -- "$ARCHIVE/$name.sha256" 2>/dev/null || true
+					set_archive_meta "$now_epoch" "$ARCHIVE/$name.sha256" || continue
 					record_archive_index "$name" "$(stat -c '%Y' -- "$ARCHIVE/$name" 2>/dev/null || echo "$now_epoch")"
 					log "repaired: moved $sha_name to archive"
 				else
@@ -481,8 +550,7 @@ process_incoming() {
 			rc=1
 			continue
 		fi
-		chmod 0600 -- "$ARCHIVE/$name" "$ARCHIVE/$name.sha256" 2>/dev/null || true
-		touch -d "@$now_epoch" -- "$ARCHIVE/$name" "$ARCHIVE/$name.sha256" 2>/dev/null || true
+		set_archive_meta "$now_epoch" "$ARCHIVE/$name" "$ARCHIVE/$name.sha256" || continue
 		record_archive_index "$name" "$now_epoch"
 
 		bytes_today=$((bytes_today + sz))
@@ -525,8 +593,7 @@ process_incoming() {
 						continue
 					fi
 					rm -f -- "$dump_file"
-					chmod 0600 -- "$ARCHIVE/$dname" 2>/dev/null || true
-					touch -d "@$now_epoch" -- "$ARCHIVE/$dname" 2>/dev/null || true
+					set_archive_meta "$now_epoch" "$ARCHIVE/$dname" || continue
 					record_archive_index "$dname" "$now_epoch"
 					log "repaired: moved $dname to archive"
 					continue
@@ -667,6 +734,7 @@ do_quarantine_maintenance() {
 }
 
 process_incoming
+check_archive_ownership
 do_retention
 do_quarantine_maintenance
 exit "$rc"

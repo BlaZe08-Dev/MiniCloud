@@ -494,3 +494,206 @@ func TestBackupMover_Audit_CrossFSCrashAndRepair(t *testing.T) {
 		}
 	})
 }
+
+func fileInode(t *testing.T, path string) uint64 {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		t.Fatalf("unexpected Stat_t type %T", fi.Sys())
+	}
+	return st.Ino
+}
+
+func TestBackupMover_Audit_SameFSRealCopyAndOpenFD(t *testing.T) {
+	t.Run("archive_different_inode_0600_and_open_fd_cannot_modify", func(t *testing.T) {
+		m := newMoverEnv(t) // incoming and archive on the same filesystem
+		name := dumpNameAt(time.Now().UTC().Add(-time.Hour))
+		body := "immutable-archived-body"
+		writeMoverPair(t, m.incoming, name, body)
+
+		inDump := filepath.Join(m.incoming, name)
+		inSha := filepath.Join(m.incoming, name+".sha256")
+		inDumpIno := fileInode(t, inDump)
+		inShaIno := fileInode(t, inSha)
+
+		// Keep the incoming dump open for writing during and after the move.
+		f, err := os.OpenFile(inDump, os.O_WRONLY|os.O_APPEND, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+
+		code, out := m.run()
+		if code != 0 || !strings.Contains(out, "archived: "+name) {
+			t.Fatalf("exit %d %q, want 0 and archived", code, out)
+		}
+
+		arcDump := filepath.Join(m.archive, name)
+		arcSha := filepath.Join(m.archive, name+".sha256")
+		if gotIno := fileInode(t, arcDump); gotIno == inDumpIno {
+			t.Fatalf("archive dump shares inode %d with incoming (mv instead of real copy)", gotIno)
+		}
+		if gotIno := fileInode(t, arcSha); gotIno == inShaIno {
+			t.Fatalf("archive .sha256 shares inode %d with incoming (mv instead of real copy)", gotIno)
+		}
+		for _, p := range []string{arcDump, arcSha} {
+			fi, err := os.Stat(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fi.Mode().Perm() != 0o600 {
+				t.Fatalf("%s mode %v, want 0600", p, fi.Mode().Perm())
+			}
+			if st := fi.Sys().(*syscall.Stat_t); int(st.Uid) != os.Getuid() {
+				t.Fatalf("%s uid %d, want %d", p, st.Uid, os.Getuid())
+			}
+		}
+
+		// Writing to the still-open incoming FD must not modify the archived copy.
+		if _, err := f.WriteString("TAMPERED"); err != nil {
+			t.Fatal(err)
+		}
+		_ = f.Close()
+
+		got, err := os.ReadFile(arcDump)
+		if err != nil || string(got) != body {
+			t.Fatalf("archive dump modified via open FD! got %q (err %v), want %q", got, err, body)
+		}
+	})
+
+	t.Run("quarantine_different_inode_0600_and_open_fd_cannot_modify", func(t *testing.T) {
+		m := newMoverEnv(t)
+		name := dumpNameAt(time.Now().UTC().Add(-time.Hour))
+		inDump := filepath.Join(m.incoming, name)
+		if err := os.WriteFile(inDump, []byte("bad-body"), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(inDump+".sha256", []byte(strings.Repeat("0", 64)+"  "+name+"\n"), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		inIno := fileInode(t, inDump)
+
+		f, err := os.OpenFile(inDump, os.O_WRONLY|os.O_APPEND, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+
+		code, out := m.run()
+		if code == 0 || !strings.Contains(out, "quarantined: "+name) {
+			t.Fatalf("exit %d %q, want non-zero + quarantined", code, out)
+		}
+		qDump := filepath.Join(m.quarantine, name)
+		if gotIno := fileInode(t, qDump); gotIno == inIno {
+			t.Fatalf("quarantine dump shares inode %d with incoming", gotIno)
+		}
+		fi, err := os.Stat(qDump)
+		if err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("quarantine dump stat err=%v mode=%v, want 0600", err, fi.Mode().Perm())
+		}
+		if _, err := f.WriteString("TAMPERED"); err != nil {
+			t.Fatal(err)
+		}
+		_ = f.Close()
+		got, _ := os.ReadFile(qDump)
+		if string(got) != "bad-body" {
+			t.Fatalf("quarantine dump modified via open FD: %q", got)
+		}
+	})
+}
+
+func TestBackupMover_Audit_FailedChmodOrTouchFails(t *testing.T) {
+	for _, tool := range []string{"chmod", "touch"} {
+		t.Run("failed_"+tool, func(t *testing.T) {
+			m := newMoverEnv(t)
+			name := dumpNameAt(time.Now().UTC().Add(-time.Hour))
+			writeMoverPair(t, m.incoming, name, "meta-fail-body")
+
+			binDir := t.TempDir()
+			realBin, err := exec.LookPath(tool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wrap := "#!/usr/bin/env bash\n" +
+				"for a in \"$@\"; do\n" +
+				"  case \"$a\" in\n" +
+				"    *" + filepath.Join(m.archive, name) + "*) exit 1 ;;\n" +
+				"  esac\n" +
+				"done\n" +
+				"exec " + realBin + " \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(binDir, tool), []byte(wrap), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			code, out := m.runWithPath(binDir)
+			if code == 0 || !strings.Contains(out, "alert: "+tool) {
+				t.Fatalf("expected non-zero and alert for failed %s, got exit %d %q", tool, code, out)
+			}
+		})
+	}
+}
+
+func TestBackupMover_Audit_TwoUsersInContainer(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("docker not available")
+	}
+	if err := exec.Command("docker", "image", "inspect", "postgres:16.4-bookworm").Run(); err != nil {
+		t.Skip("postgres:16.4-bookworm image not cached")
+	}
+	absMover, err := filepath.Abs(moverScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := dumpNameAt(time.Now().UTC().Add(-time.Hour))
+	oldName := dumpNameAt(time.Now().UTC().Add(-2 * time.Hour))
+
+	script := fmt.Sprintf(`set -eu
+groupadd -g 2000 movergrp
+useradd -u 2001 -g movergrp -m mover
+useradd -u 2002 -g movergrp -m sender
+mkdir -p /srv/mc/incoming /srv/mc/archive /srv/mc/quarantine
+chown sender:movergrp /srv/mc/incoming
+chmod 2770 /srv/mc/incoming
+chown mover:movergrp /srv/mc/archive /srv/mc/quarantine
+chmod 0700 /srv/mc/archive /srv/mc/quarantine
+
+# 1. Sender drops a dump+sha256 on the same filesystem.
+su -s /bin/sh sender -c 'printf "real-two-user-body" > /srv/mc/incoming/%s && sha256sum /srv/mc/incoming/%s | sed "s|/srv/mc/incoming/||" > /srv/mc/incoming/%s.sha256 && chmod 0640 /srv/mc/incoming/%s*'
+
+# 2. Mover (non-root) runs backup-mover.sh -> archived files must belong to mover (0600).
+su -s /bin/sh mover -c 'bash /tmp/backup-mover.sh --incoming /srv/mc/incoming --archive /srv/mc/archive --quarantine /srv/mc/quarantine'
+stat -c '%%U:%%G %%a' /srv/mc/archive/%s
+stat -c '%%U:%%G %%a' /srv/mc/archive/%s.sha256
+
+# 3. Plant an old-version dump owned by sender in archive/ -> mover logs one alert naming it and keeps it.
+printf "old-version-body" > /srv/mc/archive/%s
+chown sender:movergrp /srv/mc/archive/%s
+chmod 0640 /srv/mc/archive/%s
+set +e
+OUT=$(su -s /bin/sh mover -c 'bash /tmp/backup-mover.sh --incoming /srv/mc/incoming --archive /srv/mc/archive --quarantine /srv/mc/quarantine' 2>&1)
+RC=$?
+set -e
+printf 'RC=%%d\n%%s\n' "$RC" "$OUT"
+test "$RC" -ne 0
+test -f /srv/mc/archive/%s
+`, name, name, name, name, name, name, oldName, oldName, oldName, oldName)
+
+	cmd := exec.Command("docker", "run", "--rm",
+		"-v", absMover+":/tmp/backup-mover.sh:ro",
+		"postgres:16.4-bookworm", "bash", "-c", script)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("two-user container test failed: %v\n%s", err, out)
+	}
+	s := string(out)
+	if !strings.Contains(s, "mover:movergrp 600") {
+		t.Fatalf("expected mover:movergrp 600 in output:\n%s", s)
+	}
+	if !strings.Contains(s, "alert: archived files not owned by uid 2001") || !strings.Contains(s, oldName) {
+		t.Fatalf("expected ownership alert naming %s in output:\n%s", oldName, s)
+	}
+}

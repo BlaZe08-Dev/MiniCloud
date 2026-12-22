@@ -90,7 +90,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-5j-audit | Audit V3-5j `worker distrust` kill switch (ADR-0028 Section 21) | Gemini (gemini) | Claude Code | agent/gemini/V3-5j-audit | done, CHANGES REQUIRED |
 | V3-5b | Restore drill `scripts/restore-drill.sh` and restore runbook (drill, real restore, G1 break-glass), rehearsed on the own test database dump (ADR-0028 Section 4) | Claude Code (claude) | Gemini | agent/claude/V3-5b | fix round 1 done (B1, B2, B3), awaiting audit |
 | V3-5d | Runbook index (`docs/runbooks/README.md`), coordinator runbook + `minicloud-coordinator.service`, `minicloud-worker-local.service`, metrics runbook, two-place network runbook, `F-V3-5c-audit-1` (`minicloud_attempts_finished_total` HELP + `protocol.md`), drop-box disk limit in `backup.md`, `systemd_units_test.go`, `runbooks_test.go` | Gemini (gemini) | Claude Code | agent/gemini/V3-5d | fix2 done, awaiting re-audit |
-| V3-5b-audit | Audit V3-5b restore drill, backup snapshot, restore runbook, and README index | Claude Code (claude) | Gemini | agent/gemini/V3-5b-audit | fix round 2 done (V3-5b-fix2: H1, H2) |
+| V3-5b-audit | Audit V3-5b restore drill, backup snapshot, restore runbook, and README index | Claude Code (claude) | Gemini | agent/gemini/V3-5b-audit | fix round 2 done (V3-5b-fix2: H1, H2, H3) |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -501,7 +501,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 ### V3-5b-audit — Audit V3-5b restore drill, backup snapshot, restore runbook, and README index
 - Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5b-audit`, from `origin/agent/claude/V3-5b` (`0d6eb6f`) + `origin/main` (`b73ae20`). Status: fix round 2 done (V3-5b-fix2).
 - Owned files: `tests/integration/restore_drill_audit_test.go`, `docs/runbooks/restore.md`, `docs/runbooks/README.md`, `docs/agents/reviews/V3-5b-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5b-audit.md`.
-- Fix round 2 (`V3-5b-fix2`): H1 (`scripts/backup-counts.sql` `ORDER BY line COLLATE "C"`, `LC_ALL=C sort` in `scripts/restore-drill.sh` and `docs/runbooks/restore.md` Part B3), H2 (`scripts/backup-mover.sh` cross-FS atomic staging via `.tmp-move.*` + checksum + `sync` + `mv -n`, stale temp cleanup, and `repair_broken_archive_dump` without replacing valid archived dumps), plus `TestRestoreDrill_Audit_CountsOrderUnderParallelPlan`, `TestRestoreDrill_Audit_OldUnsortedCountsFileAccepted`, and `TestBackupMover_Audit_CrossFSCrashAndRepair` in `tests/integration/restore_drill_audit_test.go` with 4 mutation proofs.
+- Fix round 2 (`V3-5b-fix2`): H1 (`scripts/backup-counts.sql` `ORDER BY line COLLATE "C"`, `LC_ALL=C sort` in `scripts/restore-drill.sh` and `docs/runbooks/restore.md` Part B3), H2 (`scripts/backup-mover.sh` cross-FS atomic staging via `.tmp-move.*` + checksum + `sync` + `mv -n`, stale temp cleanup, and `repair_broken_archive_dump` without replacing valid archived dumps), H3 (`cp --reflink=never` real copy on same FS too for `archive/` and `quarantine/`, `set_archive_meta` failing on `chmod`/`touch` errors, `check_archive_ownership` alert, and one-time `chown`/`chmod` in `docs/runbooks/backup.md`), plus tests in `tests/integration/restore_drill_audit_test.go` with 5 mutation proofs.
 
 ## Done
 
