@@ -63,11 +63,12 @@ func FirstCoordinatorURL(s string) string {
 	return strings.TrimSpace(first)
 }
 
-// AllHTTPS reports whether every entry of the coordinator URL list is https (the checks that need
-// TLS look at every URL, not only the first).
+// AllHTTPS reports whether every entry of the coordinator URL list starts with "https://" (the checks
+// that need TLS look at every URL, not only the first). Case-sensitive, like the container-task gate
+// it serves; lower-case s first for a case-insensitive check.
 func AllHTTPS(s string) bool {
 	for _, p := range strings.Split(s, ",") {
-		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(p)), "https://") {
+		if !strings.HasPrefix(strings.TrimSpace(p), "https://") {
 			return false
 		}
 	}

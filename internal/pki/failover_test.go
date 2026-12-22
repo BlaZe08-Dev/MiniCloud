@@ -239,7 +239,7 @@ func TestFailover_ParseCoordinatorURLs(t *testing.T) {
 	if _, err := pki.ClientTransport("https://a:8443,http://b:8080", ""); err == nil || !strings.Contains(err.Error(), "must be https") {
 		t.Errorf("ClientTransport with an http entry: %v", err)
 	}
-	if !pki.AllHTTPS("https://a, https://b") || pki.AllHTTPS("https://a,http://b") || pki.AllHTTPS("http://a") {
+	if !pki.AllHTTPS("https://a, https://b") || pki.AllHTTPS("https://a,http://b") || pki.AllHTTPS("http://a") || pki.AllHTTPS("HTTPS://a") {
 		t.Error("AllHTTPS must look at every entry")
 	}
 }

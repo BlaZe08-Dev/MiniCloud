@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -252,7 +253,7 @@ func (a *Agent) coordBase() string { return pki.FirstCoordinatorURL(a.cfg.Coordi
 
 func (a *Agent) usesStateDir() bool {
 	return a.cfg.NodeReportingEnabled ||
-		pki.AllHTTPS(a.cfg.CoordinatorURL)
+		pki.AllHTTPS(strings.ToLower(a.cfg.CoordinatorURL))
 }
 
 // Run executes the worker lifecycle: register, start heartbeats, and poll for work.
