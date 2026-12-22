@@ -117,10 +117,12 @@ sudo rm -rf /var/lib/minicloud-issue && \
 sudo systemctl restart minicloud-coordinator
 ```
 
-**Check `127.0.0.1` in the server certificate before Section 4:** both `zorin-1` and `mc` connect to `https://127.0.0.1:8443`. Check the installed certificate's SANs:
+If a failed reissue left files in `/var/lib/minicloud-issue`, remove that directory (`sudo rm -rf /var/lib/minicloud-issue`) and start again.
+
+**Check `127.0.0.1` in the server certificate before Section 4:** both `zorin-1` and `mc` connect to `https://127.0.0.1:8443`. Check the installed certificate's SANs (needs `sudo` because `/etc/minicloud/tls` is `0750 root:minicloud`):
 
 ```bash
-openssl x509 -in /etc/minicloud/tls/server.crt -noout -ext subjectAltName
+sudo openssl x509 -in /etc/minicloud/tls/server.crt -noout -ext subjectAltName
 ```
 
 If `IP Address:127.0.0.1` is missing, run the reissue command above **before** starting Section 4.
