@@ -234,7 +234,9 @@ func (w *LeaseSweeper) report(res *domain.SweepResult) {
 	if res == nil {
 		return
 	}
+	w.svc.metrics.leasesExpired.Add(float64(len(res.Swept)))
 	for _, o := range res.Swept {
+		w.svc.metrics.attemptsFinished.Inc(string(o.AttemptState))
 		slog.Info("lease sweeper closed an expired attempt",
 			"job_id", o.JobID,
 			"attempt_id", o.AttemptID,
