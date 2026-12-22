@@ -173,9 +173,13 @@ DB=$(q postgres "SELECT datname FROM pg_database WHERE NOT datistemplate AND dat
 [[ $DB =~ ^minicloud(_[a-z0-9]+_test)?$ ]] || fail "restored database name not one minicloud database: ${DB//$'\n'/,}"
 SQL=$(cat -- "$ROOT/scripts/backup-counts.sql") || fail "cannot read scripts/backup-counts.sql"
 GOT=$(q "$DB" "$SQL") || fail "count query failed on the restored database"
-if [ -z "$NOCOUNTS" ] && [ "$GOT" != "$(cat -- "$RUN/$NAME.counts")" ]; then
-	diff <(cat -- "$RUN/$NAME.counts") <(printf '%s\n' "$GOT") | sed -n 's/^[<>]/count &/p' || true
-	fail "row counts differ from $NAME.counts (< file, > restored)"
+if [ -z "$NOCOUNTS" ]; then
+	WANT_COUNTS=$(LC_ALL=C sort -- "$RUN/$NAME.counts")
+	GOT_COUNTS=$(LC_ALL=C sort <<<"$GOT")
+	if [ "$GOT_COUNTS" != "$WANT_COUNTS" ]; then
+		diff <(printf '%s\n' "$WANT_COUNTS") <(printf '%s\n' "$GOT_COUNTS") | sed -n 's/^[<>]/count &/p' || true
+		fail "row counts differ from $NAME.counts (< file, > restored)"
+	fi
 fi
 COUNTS=$GOT
 FILES=0

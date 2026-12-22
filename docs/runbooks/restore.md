@@ -149,7 +149,7 @@ On an error, drop only the new database (`dropdb -U "$POSTGRES_USER" minicloud_r
 ### B3. Check the restored copy against the drill's counts
 
 ```bash
-docker exec -i minicloud-postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$1" -At -f -' sh minicloud_restored_<date> < scripts/backup-counts.sql | paste -sd' ' - | diff - <(sed -n 's/^restored counts: //p' ~/restore-<date>-drill.log) && echo COUNTS OK
+docker exec -i minicloud-postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$1" -At -f -' sh minicloud_restored_<date> < scripts/backup-counts.sql | LC_ALL=C sort | paste -sd' ' - | diff - <(sed -n 's/^restored counts: //p' ~/restore-<date>-drill.log | tr ' ' '\n' | LC_ALL=C sort | paste -sd' ' -) && echo COUNTS OK
 ```
 
 Expected: `COUNTS OK`. The drill restored the same file, so the counts must be the same; with a `.counts` file the
