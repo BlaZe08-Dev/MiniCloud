@@ -309,48 +309,11 @@ func main() {
 	stopBackground := startBackground(context.Background(), svc, cfg)
 
 	slog.Info("coordinator listening for requests", "addr", cfg.HTTPAddr, "addrs", cfg.HTTPAddrs)
-	serveErr := make(chan error, len(lns))
-	var serveWG sync.WaitGroup
-	for _, ln := range lns {
-		serveWG.Add(1)
-		go func(l net.Listener) {
-			defer serveWG.Done()
-			serveErr <- server.Serve(l)
-		}(ln)
-	}
 
-	// 5. Wait for shutdown signal or unexpected listener failure
+	// 5. Serve until a shutdown signal or an unexpected listener failure.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	select {
-	case sig := <-sigCh:
-		slog.Info("received termination signal, initiating graceful shutdown", "signal", sig.String())
-	case err := <-serveErr:
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			slog.Error("http server failed", "err", err)
-			_ = server.Shutdown(context.Background())
-			serveWG.Wait()
-			stopBackground()
-			if pool != nil {
-				pool.Close()
-			}
-			os.Exit(1)
-		}
-	}
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		slog.Error("error during server shutdown", "err", err)
-		serveWG.Wait()
-		stopBackground()
-		if pool != nil {
-			pool.Close()
-		}
-		os.Exit(1)
-	}
-	serveWG.Wait()
+	serveErr := serveUntilStopped(server, lns, sigCh, shutdownGrace)
 
 	// Stop the background loops and wait for them before the pool closes under them.
 	stopBackground()
@@ -358,6 +321,50 @@ func main() {
 	if pool != nil {
 		pool.Close()
 	}
+	if serveErr != nil {
+		os.Exit(1)
+	}
 
 	slog.Info("coordinator stopped cleanly")
+}
+
+// shutdownGrace bounds the graceful stop, after a signal and after a listener failure alike.
+const shutdownGrace = 10 * time.Second
+
+// stoppableServer is the part of api.Server that serveUntilStopped uses.
+type stoppableServer interface {
+	Serve(net.Listener) error
+	Shutdown(context.Context) error
+}
+
+// serveUntilStopped serves every listener until a signal arrives or one listener fails, then shuts
+// the server down. It returns the listener failure or the shutdown error (exit status 1).
+func serveUntilStopped(server stoppableServer, lns []net.Listener, sig <-chan os.Signal, grace time.Duration) error {
+	serveErr := make(chan error, len(lns))
+	var serveWG sync.WaitGroup
+	for _, ln := range lns {
+		serveWG.Go(func() { serveErr <- server.Serve(ln) })
+	}
+	var failed error
+	select {
+	case s := <-sig:
+		slog.Info("received termination signal, initiating graceful shutdown", "signal", s.String())
+	case err := <-serveErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("http server failed", "err", err)
+			failed = err
+		}
+	}
+	// The same limit on both paths (V3-5h1-audit F1): an open request must not keep a coordinator
+	// with a broken listener running, or systemd never restarts it.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), grace)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		slog.Error("error during server shutdown", "err", err)
+		if failed == nil {
+			failed = err
+		}
+	}
+	serveWG.Wait()
+	return failed
 }
