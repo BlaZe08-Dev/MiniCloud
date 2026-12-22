@@ -87,6 +87,7 @@ If the developer is authorized to run a worker:
    ./bin/mc admin node list
    ./bin/mc admin node approve <node-id> --fingerprint sha256:<fp>
    ```
+   `node approve` shows the fingerprint and asks `Approve? [y/N]`; answer `y` only if it matches what the developer reported (`--yes` skips the question).
 
 ---
 
@@ -121,7 +122,12 @@ Revocation is immediate on the next request (tokens and node certificates are ch
    ./bin/mc admin node revoke <node_id>
    ```
 
-3. Check recent audit events for any unexpected submissions or actions:
+3. If you created an enrollment token for the person that was never used, revoke it with the id `enroll-token create` printed (`et_...`); there is no list command, and an unused token otherwise stays valid until it expires (at most `24h`):
+   ```bash
+   ./bin/mc admin enroll-token revoke <token_id>
+   ```
+
+4. Check recent audit events for any unexpected submissions or actions:
    ```bash
    ./bin/mc admin audit --since 24h --limit 100
    ```
