@@ -10,6 +10,7 @@ umask 077
 
 AUDIT_DIR="${MINICLOUD_AUDIT_DIR:-/srv/minicloud/audit}"
 MC_BIN="${MINICLOUD_MC_BIN:-mc}"
+export MINICLOUD_HTTP_TIMEOUT="${MINICLOUD_HTTP_TIMEOUT:-30s}"
 RESET_CURSOR=""
 
 usage() {
@@ -52,7 +53,13 @@ fi
 mkdir -p "$AUDIT_DIR"
 chmod 700 "$AUDIT_DIR"
 
-exec python3 - "$AUDIT_DIR" "$MC_BIN" "$RESET_CURSOR" <<'PY'
+exec 9>"$AUDIT_DIR/.lock"
+if ! flock -n 9; then
+  echo "audit-pull: another run is already in progress" >&2
+  exit 1
+fi
+
+exec /usr/bin/python3 -I - "$AUDIT_DIR" "$MC_BIN" "$RESET_CURSOR" <<'PY'
 import datetime
 import json
 import os
@@ -61,8 +68,7 @@ import subprocess
 import sys
 
 audit_dir, mc_bin, reset_raw = sys.argv[1], sys.argv[2], sys.argv[3]
-cursor_path = os.path.join(audit_dir, "cursor")
-anchor_path = os.path.join(audit_dir, "anchor.json")
+state_path = os.path.join(audit_dir, "state.json")
 active_path = os.path.join(audit_dir, "active_file")
 
 TOKEN_RE = re.compile(r"mct_[A-Za-z0-9_-]+")
@@ -145,9 +151,22 @@ def same_anchor(held: dict, remote: dict) -> bool:
     )
 
 
+def save_state(cursor: int, anchor: dict | None) -> None:
+    atomic_write(state_path, json.dumps({"cursor": cursor, "anchor": anchor}, separators=(",", ":")) + "\n")
+
+
+def load_state() -> tuple[int, dict | None]:
+    if not os.path.exists(state_path):
+        return 0, None
+    with open(state_path, "r", encoding="utf-8") as f:
+        data = json.loads(f.read().strip())
+    return int(data.get("cursor", 0)), data.get("anchor")
+
+
 def main() -> int:
     if reset_raw != "":
         n = int(reset_raw)
+        anchor = None
         if n > 0:
             evs = mc_audit(n - 1, 1)
             if len(evs) != 1 or evs[0].get("id") != n:
@@ -156,29 +175,17 @@ def main() -> int:
                     file=sys.stderr,
                 )
                 return 1
-            atomic_write(anchor_path, json.dumps(evs[0], separators=(",", ":")) + "\n")
-        else:
-            try:
-                os.unlink(anchor_path)
-            except FileNotFoundError:
-                pass
-        atomic_write(cursor_path, f"{n}\n")
+            anchor = evs[0]
+        save_state(n, anchor)
         new_reset_file(n)
         cursor = n
     else:
-        cursor = 0
-        if os.path.exists(cursor_path):
-            with open(cursor_path, "r", encoding="utf-8") as f:
-                raw = f.read().strip()
-            if raw:
-                cursor = int(raw)
+        cursor, held = load_state()
 
         if cursor > 0:
-            if not os.path.exists(anchor_path):
+            if not isinstance(held, dict):
                 print(f"audit sequence changed at id {cursor}", file=sys.stderr)
                 return 1
-            with open(anchor_path, "r", encoding="utf-8") as f:
-                held = json.loads(f.read().strip())
             evs = mc_audit(cursor - 1, 1)
             if len(evs) != 1 or not same_anchor(held, evs[0]):
                 print(f"audit sequence changed at id {cursor}", file=sys.stderr)
@@ -198,8 +205,7 @@ def main() -> int:
                 f.write(json.dumps(ev, separators=(",", ":")) + "\n")
         last = batch[-1]
         cursor = int(last["id"])
-        atomic_write(anchor_path, json.dumps(last, separators=(",", ":")) + "\n")
-        atomic_write(cursor_path, f"{cursor}\n")
+        save_state(cursor, last)
         pulled += len(batch)
         if len(batch) < 1000:
             break
