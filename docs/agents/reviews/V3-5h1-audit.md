@@ -10,7 +10,7 @@ Labels: **executed**, **confirmed by code reading**, **inferred**, **designed, n
 
 | Claim | Command | Real output | Match |
 |---|---|---|---|
-| `TestConfig_HTTPAddr_ListTable`, `TestMultiAddr_*` (3), `TestCA_InitForceRefusesSecondAddressInUse`, `TestServe_TLSListener` pass | `go test -race -count=1 ./cmd/coordinator/ ./internal/config/` (after F1/F2) | `ok` for both packages | yes |
+| `TestConfig_HTTPAddr_ListTable`, `TestMultiAddr_BothAnswerAndStopClosesBoth`, `TestMultiAddr_SecondInUseNamesItAndReleasesFirst`, `TestMultiAddr_SharedMaxConnsAcrossTwoAddresses`, `TestCA_InitForceRefusesSecondAddressInUse`, `TestServe_TLSListener` pass | `go test -race -count=1 ./cmd/coordinator/ ./internal/config/` (after F1/F2) | `ok` for both packages | yes |
 | Gemini M3 (`coordinatorStopped` loop `addrs[:1]`) is killed | my mutant A7, same change | KILLED: `TestCA_InitForceRefusesSecondAddressInUse` fails | yes |
 | Gemini M1 (`IsLocalOnlyAddrs` true if any entry is loopback) is killed | my mutant A5 is stricter: only the first entry is checked | KILLED: `TestConfig_HTTPAddr_ListTable`, `TestAuditHTTPAddr_OffCannotBeBypassed` | yes (stricter variant) |
 | `TestMultiAddr_SharedMaxConnsAcrossTwoAddresses` proves one shared cap | read + executed | It passes, but it never noticed that the cap lost one slot per idle address (F2), and its 50 ms sleep is a timing dependency (item 7) | partly |
