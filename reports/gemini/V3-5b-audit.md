@@ -30,3 +30,11 @@ Tests added:
 - `tests/integration/restore_drill_audit_test.go` on `agent/gemini/V3-5b-audit` (`TestBackupScript_Audit_FailureCasesLeaveNoFinalFile`, `TestRestoreDrill_Audit_NoCountsStillChecksEverythingElse`, `TestRestoreDrill_Audit_SIGTERMAndCtrlCAtSteps`, all passing).
 
 Full review: `docs/agents/reviews/V3-5b-audit.md`.
+
+## Fix round 2 (V3-5b-fix2)
+Work tip: `9b61dd1`
+- **H1 (major):** Wrapped `scripts/backup-counts.sql` in `SELECT line FROM (...) AS counts(line) ORDER BY line COLLATE "C"`. Updated `scripts/restore-drill.sh` and `docs/runbooks/restore.md` Part B3 to `LC_ALL=C sort` both sides before comparing so old, unsorted `.counts` files are also accepted.
+- **H2 (medium):** Updated `scripts/backup-mover.sh` to stage `.sha256` and `.dump` via `archive/.tmp-move.XXXXXX` (`stage_into_archive`), verify the dump checksum, `sync -- "$tmp"`, and rename with `mv -n` (rolling back a newly staged `.sha256` if the dump rename refuses to overwrite), remove stale `.tmp-move.*` files at the start of `process_incoming`, and quarantine any archived dump that does NOT match its own archived `.sha256` (`repair_broken_archive_dump`) so the good copy from `incoming/` replaces it (both with and without a second send) while valid archived dumps are never replaced.
+- **Tests added (`tests/integration/restore_drill_audit_test.go`):** `TestRestoreDrill_Audit_CountsOrderUnderParallelPlan` (60,000 jobs + forced parallel plan on `minicloud_gemini_test`), `TestRestoreDrill_Audit_OldUnsortedCountsFileAccepted` (2 subtests), `TestBackupMover_Audit_CrossFSCrashAndRepair` (5 subtests using `/dev/shm` for `incoming/`).
+- **Mutation proofs (4 KILLED in `~/mc-mut-gemini`, removed afterward):** M1 (`backup-counts.sql` `ORDER BY` removed), M2 (`restore-drill.sh` `LC_ALL=C sort` replaced with `cat`), M3 (`repair_broken_archive_dump` disabled), M4 (`.tmp-move.*` cleanup disabled).
+- **Gates:** `gofmt -l .` clean; `go vet ./...` and `go build ./...` pass; `env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...` -> `PASS 1166 SKIP 266 FAIL 0`; `flock ~/.minicloud-heavy.lock make test-db` -> `PASS 420 SKIP 0 FAIL 0`; `make test-docs` pass (run last).
