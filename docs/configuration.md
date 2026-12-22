@@ -88,9 +88,10 @@ Database container provisioning in `deployments/docker-compose.yml` also uses:
 - With more than one entry, each must be `https://host[:port]` (no user, path or query). Spaces around an entry are trimmed; an empty or repeated entry stops the worker at startup and fails the `mc` command. One URL behaves exactly as before, plain `http://` on loopback included.
 - Every host is verified under its own name against the one `MINICLOUD_CA_FILE`, so each name must be in the coordinator's server certificate (`coordinator ca issue-server --host` once per name).
 - A request goes to the URL that last worked. It moves to the next URL only when the TCP connection or the TLS handshake failed, before any byte of the request was sent; a URL whose certificate fails verification never receives the token, the body or the node certificate. An HTTP answer (401, 503, ...) or a connection lost after the request was sent goes to the caller unchanged, so a submit or a result commit is never sent twice by this feature.
-- Each connection attempt has its own limit of 3 s [Proposed] (`pki.ConnectAttemptLimit`), inside the caller's deadline, so one dead address does not use up the worker's 15 s request timeout or a lease renewal.
+- Each connection attempt has its own limit of 3 s [Decided: orchestrator, 2026-12-23; a constant, not a setting] (`pki.ConnectAttemptLimit`), inside the caller's deadline, so one dead address does not use up the worker's 15 s request timeout or a lease renewal.
 - The client does **not** move back to an earlier URL by itself: it stays on the one that worked until that one fails, then tries the others in list order.
-- If every URL fails, the error names each URL and why.
+- If every URL fails, the error names each URL and why. A proxy set with `HTTPS_PROXY` is used for each URL tried.
+- `mcbench` takes one URL only and refuses a list.
 
 ## CLI Usage
 
