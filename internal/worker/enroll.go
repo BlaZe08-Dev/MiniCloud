@@ -101,7 +101,7 @@ func (a *Agent) setupTLS() error {
 	if rt, err = pki.NodeClientTransportFunc(a.cfg.CoordinatorURL, a.cfg.CAFile, a.nodeCert.Load); err != nil {
 		return err
 	}
-	a.httpClient.Transport = rejectWatch{rt, a}
+	a.httpClient.Transport = distrustGate{rejectWatch{rt, a}, a}
 	return nil
 }
 
@@ -232,7 +232,17 @@ func (a *Agent) renewNodeCert(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := writeNodePair(certFile, keyFile, p.certPEM, p.keyPEM); err != nil {
+	werr := writeNodePair(certFile, keyFile, p.certPEM, p.keyPEM)
+	// A distrust that ran while this renewal was in flight wrote its marker before deleting the old pair,
+	// so checking after the write catches every interleaving: the pair just written is destroyed too.
+	if a.distrustSeen() {
+		a.renewPending = nil
+		for _, f := range identityFiles(a.markerDir, certFile, keyFile) {
+			_ = os.Remove(f)
+		}
+		return errors.New("worker distrusted during a certificate renewal; the renewed pair was destroyed")
+	}
+	if err := werr; err != nil {
 		// The coordinator already approved this pair: the retry saves it instead of asking for another,
 		// which would add an approved node_credentials row per retry (F-V3-4a-1).
 		a.renewPending = p
@@ -395,6 +405,9 @@ func Enroll(ctx context.Context, cfg *config.WorkerConfig, token, displayName st
 	if err != nil {
 		return "", "", err
 	}
+	if e := distrustedCA(dir, cfg.CAFile); e != nil {
+		return "", "", fmt.Errorf("this CA was distrusted on %s; install the new CA first", e.Time)
+	}
 	if nodeID, err = platform.LoadOrCreateNodeID(dir); err != nil {
 		return "", "", fmt.Errorf("node identity: %w", err)
 	}
@@ -449,6 +462,10 @@ func Enroll(ctx context.Context, cfg *config.WorkerConfig, token, displayName st
 	}
 	if err := writeNodePair(certFile, keyFile, []byte(out.Certificate), keyPEM); err != nil {
 		return "", "", err
+	}
+	// ADR-0028 Section 21.4: enrolled against a CA not on distrusted-cas, so the marker goes (the list stays).
+	if err := os.Remove(filepath.Join(dir, DistrustMarkerFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", "", fmt.Errorf("enrolled, but %s could not be removed: %w", DistrustMarkerFile, err)
 	}
 	return nodeID, pki.Fingerprint([]byte(out.Certificate)), nil
 }

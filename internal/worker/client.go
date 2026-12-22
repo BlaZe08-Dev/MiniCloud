@@ -143,6 +143,10 @@ type Agent struct {
 	// which returns ErrNodeRejected (enroll.go rejectWatch). stopRun is set by Run before any request.
 	rejected atomic.Bool
 	stopRun  context.CancelFunc
+	// distrusted is set once the DISTRUSTED marker is seen in markerDir (distrust.go, ADR-0028 Section
+	// 21.2); from then on distrustGate refuses every request and Run returns it. markerDir is set by Run.
+	distrusted atomic.Pointer[DistrustedError]
+	markerDir  string
 
 	// running counts the attempts handed to an attempt goroutine that have not finished
 	// (ADR-0019 Section 2.1). It changes only while the attempt holds a slot token, so
@@ -229,7 +233,7 @@ func (a *Agent) idleSleep(ctx context.Context) {
 
 // NewAgent constructs a new Worker Agent.
 func NewAgent(cfg *config.WorkerConfig, registry *executor.Registry) *Agent {
-	return &Agent{
+	a := &Agent{
 		cfg:          cfg,
 		registry:     registry,
 		clock:        realClock{},
@@ -238,10 +242,9 @@ func NewAgent(cfg *config.WorkerConfig, registry *executor.Registry) *Agent {
 		attemptEnded: make(chan struct{}, 1),
 		checked:      map[string]checkRecord{},
 		now:          time.Now,
-		httpClient: &http.Client{
-			Timeout: 15 * time.Second,
-		},
 	}
+	a.httpClient = &http.Client{Timeout: 15 * time.Second, Transport: distrustGate{http.DefaultTransport, a}}
+	return a
 }
 
 func (a *Agent) usesStateDir() bool {
@@ -257,11 +260,37 @@ func (a *Agent) Run(ctx context.Context) (err error) {
 	defer cancel()
 	a.stopRun = cancel
 	defer func() { // runs last, after the heartbeat and attempt goroutines have been waited for
+		if e := a.distrusted.Load(); e != nil {
+			err = e
+			return
+		}
 		if a.rejected.Load() {
 			slog.Error("worker stopping: " + ErrNodeRejected.Error())
 			err = ErrNodeRejected
 		}
 	}()
+
+	// Worker-side kill switch (ADR-0028 Section 21.2): checked before any network call, then the marker
+	// is watched once a second (and before every request, distrustGate) until Run ends.
+	if dir, derr := nodeStateDir(a.cfg); derr == nil {
+		if err := CheckDistrusted(dir, a.cfg.CAFile); err != nil {
+			return err
+		}
+		a.markerDir = dir
+		var watchWG sync.WaitGroup
+		defer func() { cancel(); watchWG.Wait() }()
+		watchWG.Go(func() {
+			t := time.NewTicker(markerCheckInterval)
+			defer t.Stop()
+			for !a.distrustSeen() {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		})
+	}
 
 	slog.Info("starting worker agent",
 		"worker_id", a.cfg.WorkerID,
