@@ -16,7 +16,7 @@ Verdict: CHANGES REQUIRED
 
 ### F-V3-5j-audit-1 (major, executed): `Distrust` aborts on the first failed write, leaving identity and worker running on a full disk
 - **Location**: `internal/worker/distrust.go:162-194` (`Distrust`)
-- **Evidence**: `TestAuditDistrust_WriteFailureLeavesIdentityAndMarker` (`internal/worker/distrust_audit_test.go`). When step 1 (`appendSync` on `distrusted-cas`) or step 2 (`pki.WriteFile` on `DISTRUSTED`) fails, `Distrust` returns immediately without attempting an empty marker and without deleting `node.key` / `node.crt` (or continuing past a failed `os.Remove` in step 3). On a host whose disk is full (e.g., filled by a compromised coordinator via the backup drop box), the kill switch fails to stop the running worker or destroy its key.
+- **Evidence**: `TestAuditDistrust_WriteFailureStillDistrusts` (renamed and inverted in V3-5j-fix1) (`internal/worker/distrust_audit_test.go`). When step 1 (`appendSync` on `distrusted-cas`) or step 2 (`pki.WriteFile` on `DISTRUSTED`) fails, `Distrust` returns immediately without attempting an empty marker and without deleting `node.key` / `node.crt` (or continuing past a failed `os.Remove` in step 3). On a host whose disk is full (e.g., filled by a compromised coordinator via the backup drop box), the kill switch fails to stop the running worker or destroy its key.
 - **Fit with Section 21.2**: Violates Section 21.2's kill-switch guarantee that a single `worker distrust` call stops the worker and destroys the node identity.
 - **Suggested fix**: Do not abort on a failed list or marker write. If `appendSync` fails, record the error and continue; if `pki.WriteFile(marker, lines.Bytes(), ...)` fails, try writing an empty `DISTRUSTED` marker (`0` bytes) and record the error; continue through all `os.Remove(f)` calls in step 3 recording any error; then, if any step failed, exit non-zero (`1`), print exactly which step(s) failed, and instruct the operator to stop the worker service manually (`systemctl stop <worker-unit>`).
 
@@ -53,7 +53,7 @@ Verdict: CHANGES REQUIRED
 
 ## Tests added (branch `agent/gemini/V3-5j-audit`)
 - `internal/worker/distrust_audit_test.go`:
-  - `TestAuditDistrust_WriteFailureLeavesIdentityAndMarker` (reproduces `F-V3-5j-audit-1`)
+  - `TestAuditDistrust_WriteFailureStillDistrusts` (renamed and inverted in V3-5j-fix1) (reproduces `F-V3-5j-audit-1`)
   - `TestAuditDistrust_FullSlotPoolExits78`
   - `TestAuditDistrust_FailOpenSpotsOnHTTPS`
   - `TestAuditDistrust_TwoDistrustsAtOnce`

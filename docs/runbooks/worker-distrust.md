@@ -14,11 +14,13 @@ worker distrust [--reason <text>] [--state-dir <dir>] [--ca-file <file>]
 
 `--state-dir` and `--ca-file` default to `MINICLOUD_NODE_STATE_DIR` (else `~/.minicloud`) and `MINICLOUD_CA_FILE`. It needs no coordinator URL, no network and no `sudo`. In order, each step safe to repeat:
 
-0. Prints the state directory and CA file it uses. If the directory holds neither `node.key` / `node.crt` nor an earlier `DISTRUSTED` marker, it writes nothing and exits 1 with `no node identity in <dir>; pass the service's --state-dir`.
+0. Prints the state directory and CA file it uses. If the directory holds no `node.key` / `node.crt`, no earlier `DISTRUSTED` marker and no `distrusted-cas`, it writes nothing and exits 1 with `no node identity in <dir>; pass the service's --state-dir`.
 1. Appends the SHA-256 of every certificate in the CA file (DER bytes, so line breaks, comments and order do not matter) to `distrusted-cas` in the state directory (`0600`, one line per certificate: fingerprint, UTC time, reason). A CA file with no certificate is refused (exit 1, nothing written). The list only grows.
 2. Writes the marker `DISTRUSTED` (`0600`, the same lines). An earlier marker is kept.
 3. Deletes `node.key`, `node.crt` and any half-finished renewal pair (`node.key.new`, `node.crt.new`); also the files named by `MINICLOUD_NODE_CERT_FILE` / `MINICLOUD_NODE_KEY_FILE` when those are set in the shell.
 4. Prints what it did and the undo. Exit 0.
+
+If a step fails (a full disk, for example), it does not stop: it records the failure and runs every later step, writes an empty `DISTRUSTED` if the full one cannot be written (that still stops the worker), always deletes the key if it can, and retries the failed writes once after the deletions. `node.crt` is kept only if neither the marker nor the list could be written, so the next run still recognises the directory. Then it exits 1 and names each failed step (see section 2).
 
 `--reason` is at most 200 bytes on one line; without it the reason is `no reason given`.
 
@@ -51,6 +53,16 @@ journalctl -u <worker-unit> -n 20 | grep 'worker distrusted'
 ```
 
 If the command exits 1 with `no node identity in <dir>`, the directory is not the service's: read the unit again and pass its `--state-dir`. Nothing was written.
+
+If it exits 1 with `<n> step(s) failed`, it did everything it could, but the worker may still be running. Now:
+
+```bash
+sudo systemctl stop <worker-unit>
+df -h <state-dir>            # free space on this filesystem
+sudo -u <unit-user> <path>/worker distrust --state-dir <dir> --ca-file <ca.crt> --reason "coordinator compromised"   # the same command again
+```
+
+The second run finds the directory (by the marker, `distrusted-cas` or the kept `node.crt`) and finishes; it must end with exit 0 and the undo text.
 
 ## 3. Run it remotely
 

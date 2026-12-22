@@ -1125,11 +1125,20 @@ worker distrust [--reason <text>] [--state-dir <dir>] [--ca-file <file>]
 
 `--state-dir` and `--ca-file` default to `MINICLOUD_NODE_STATE_DIR` (or the platform default) and `MINICLOUD_CA_FILE`, so the command needs no coordinator URL and no network. The command does, in this order, and each step is safe to repeat:
 
-0. **Check the state directory.** It prints the state directory and CA file it uses. If the directory holds neither a node identity (`node.key`, `node.crt`) nor an earlier `DISTRUSTED` marker, it writes nothing and exits 1 with `no node identity in <dir>; pass the service's --state-dir`. A wrong directory, for example the default one when the unit sets `MINICLOUD_NODE_STATE_DIR`, would otherwise leave the running service untouched while reporting success. A second run in the right directory finds the marker and stays safe to repeat.
+0. **Check the state directory.** It prints the state directory and CA file it uses. If the directory holds no node identity (`node.key`, `node.crt`), no earlier `DISTRUSTED` marker and no `distrusted-cas`, it writes nothing and exits 1 with `no node identity in <dir>; pass the service's --state-dir`. A wrong directory, for example the default one when the unit sets `MINICLOUD_NODE_STATE_DIR`, would otherwise leave the running service untouched while reporting success. A second run in the right directory finds the marker, the list or the kept `node.crt` (step 3) and stays safe to repeat. Counting `distrusted-cas` does not weaken the check: only this command ever writes that file, so a directory holding it is one this command already ran in.
 1. **Record the distrusted CA.** It parses **every** certificate in `--ca-file` (each PEM `CERTIFICATE` block) and appends the SHA-256 of each certificate's DER bytes (`x509.Certificate.Raw`) to `distrusted-cas` in the state directory (`0600`, one line per certificate, with UTC time and the reason). It hashes certificates, not the file: the same CA re-encoded (other line breaks, comments, a different order, or bundled with other certificates) gives the same fingerprints. A file with no parsable certificate is refused (exit 1, nothing written). The list only grows: a CA once distrusted is never trusted again by this worker.
 2. **Write the marker** `DISTRUSTED` in the state directory (`0600`, same content).
 3. **Destroy the node identity.** It deletes `node.key` and `node.crt` (and any half-finished renewal pair, `internal/worker/enroll.go:353-375`). Without the key, the old identity cannot be used again by this worker or anyone who later copies the directory.
 4. **Print** what it did and the undo (Section 21.4). Exit 0.
+
+**When a step fails** (fix round 1; for example a disk filled through the backup drop box), the command does as much as it can and never stops at the first failure:
+
+- A failed list write, marker write or removal is recorded and every later step still runs. A half-written last line of `distrusted-cas` is ended with a line break before the next append, so it cannot swallow the next fingerprint.
+- If the full marker cannot be written, it writes an empty `DISTRUSTED`; the worker treats a marker it cannot read as distrusted, so the running worker still stops with 78. A later run replaces the empty marker with the full one.
+- The node key is always removed if it can be. `node.crt` is removed last: if after the retry below neither the marker nor the list exists, `node.crt` is kept, because it is public and useless without the key, and it is what lets the second run pass step 0. With the identity in override paths (`MINICLOUD_NODE_CERT_FILE`) there is no `node.crt` in the state directory to keep; that case still needs the marker or the list.
+- After the removals, which free a little space, each failed write is retried once.
+- If any step still failed, it exits 1, names each failed step, and prints what to do now: stop the service (`systemctl stop <worker-unit>`), free disk space, and run the same command again. The second run finishes the distrusted state.
+- A wrong CA file or a wrong directory still refuses before any write, as above.
 
 The worker binary obeys the marker in two places:
 
@@ -1175,7 +1184,7 @@ ssh blazeee@100.86.149.114 '/home/blazeee/minicloud/worker distrust --ca-file /h
 2. Create an enrollment token on the rebuilt coordinator.
 3. Run `worker enroll --token-file <file>`.
 
-`worker enroll` refuses while any certificate in `MINICLOUD_CA_FILE` has its DER fingerprint in `distrusted-cas`, with the message `this CA was distrusted on <time>; install the new CA first`. Once enrollment succeeds against a CA that is not on the list, it removes `DISTRUSTED` (the list stays), and the service can be started again.
+`worker enroll` refuses while any certificate in `MINICLOUD_CA_FILE` has its DER fingerprint in `distrusted-cas`, with the message `this CA was distrusted on <time>; install the new CA first`. Once enrollment succeeds against a CA that is not on the list, it removes `DISTRUSTED` (the list stays), and the service can be started again. It checks the list again just before removing the marker: if a distrust of this CA landed during the enrollment, it keeps the marker, deletes the new key and certificate, and returns the same refusal.
 
 There is no `undistrust` command. Trusting the same CA again would defeat the purpose, and a mistaken distrust requires making a new CA on the coordinator—which ends every node certificate it signed, so every worker must re-enroll and every `mc` client and server certificate moves to the new `ca.crt`.
 
