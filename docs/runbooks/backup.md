@@ -10,7 +10,7 @@ Each step is marked **generic** (MiniCloud script or unit template, the same for
 
 | File | What it is |
 |---|---|
-| `scripts/backup-db.sh` | `dump`: `pg_dump -Fc` inside `minicloud-postgres`, `pg_restore --list` check, `.sha256` and `.counts`, local retention. `copy`: sends dumps to the first drop box that has the marker file. Generic. |
+| `scripts/backup-db.sh` | `dump`: `pg_dump -Fc` inside `minicloud-postgres`, `pg_restore --list` check, `.sha256` and `.counts` (counts and dump from one snapshot), local retention. `copy`: sends dumps to the first drop box that has the marker file. Generic. |
 | `deployments/systemd/minicloud-backup.service`, `.timer` | Dump every 6 hours at 00, 06, 12, 18 local time, catch-up after sleep or power-off (`Persistent=true`); starts the copy unit on success. Template with the owner's values. |
 | `deployments/systemd/minicloud-backup-copy.service`, `.timer` | Copy every hour and after each dump. Template with the owner's values. |
 | `scripts/backup-mover.sh` | Mover on machine 2: verifies `.sha256`, moves into `archive/` without overwriting, enforces the daily byte limit, and runs retention (`--keep-days`, `--keep-weekly`, `--keep-min`). Generic. |
@@ -154,7 +154,7 @@ For each dump the copy writes, in this order, into the drop-box root:
 2. after the read-back matched: `<name>.dump.sha256.tmp`, renamed to `<name>.dump.sha256`.
 
 The `.sha256` file is in `sha256sum` format (`<64 hex>  <name>`), so `sha256sum -c` works in place. The mover
-acts only on a dump whose final `.sha256` exists. The `.counts` file and the lists stay on Zorin.
+acts only on a dump whose final `.sha256` exists. The `.counts` file and the lists stay on Zorin, so a drill on a dump from Mint's `archive/` runs with `--no-counts` ([restore runbook](restore.md) A1).
 
 ## Part 8: Mint mover (`minicloud-backup-mover`, machine 2)
 

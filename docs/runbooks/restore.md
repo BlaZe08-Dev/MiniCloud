@@ -10,20 +10,22 @@ This runbook has two procedures. **Do not confuse them.**
 | [A. Restore drill](#part-a-restore-drill-regular-safe) | Restores a dump into a throwaway container, checks it, removes everything | **No** |
 | [B. Real restore](#part-b-real-restore-replaces-the-live-database) | Replaces a broken `minicloud` database with a dump | **Yes**: owner only, after deciding to restore |
 | [C. Lost admin token (G1)](#part-c-break-glass-lost-admin-token-after-a-restore-g1) | Disables the restored admin client whose token is lost, bootstraps a new one | Yes, after Part B |
+| [D. New disk or new machine](#part-d-new-disk-or-new-machine) | Rebuilds machine 1 and restores the newest dump from Mint's `archive/` | Yes: there is no other database left |
 
 Agents rehearse Part A only, with a dump of their own `minicloud_<agent>_test` database (AGENTS.md Hard rule 12).
-Parts B and C are owner steps; no agent runs them.
+Parts B, C and D are owner steps; no agent runs them.
 
 ## Part A: restore drill (regular, safe)
 
 `scripts/restore-drill.sh` does ADR-0028 Section 4.2 steps 1 to 8:
 
 1. copies the dump, `.sha256` and `.counts` into a new `~/minicloud-drill/<UTC>.XXXXXX/` (`0700`) and checks the
-   checksum; a mismatch stops before any container starts;
+   checksum; a mismatch stops before any container starts. With `--no-counts` there is no `.counts` to copy;
 2. starts `minicloud-restore-drill` from `postgres:16-alpine` with `--rm`, `--tmpfs /var/lib/postgresql/data`
    (no volume) and no published port; its random password is only in `pg.env` (`0600`, `--env-file`);
 3. `pg_restore --create --exit-on-error --no-owner --no-privileges` inside it;
-4. compares the row counts with the `.counts` file (same query file, `scripts/backup-counts.sql`), checks
+4. compares the row counts with the `.counts` file (same query file, `scripts/backup-counts.sql`; with
+   `--no-counts` it skips only this comparison and says so in the PASS line), checks
    `max(version)` and `count(*)` of `schema_migrations` against the `schema<N>` in the name and the migration
    files of this checkout up to `N`, and that every job has `job_events`;
 5. and 6. only with `--serve`: publishes the drill server on `127.0.0.1:5434` only, runs `./bin/migrate`
@@ -38,8 +40,8 @@ remove a container it did not start).
 
 ### A1. Run it (owner, with the real dump; agents, with their own test dump)
 
-Pick the dump: the newest in `/srv/minicloud/archive/` on Mint for the disaster case (copy it, with its
-`.sha256` and `.counts`, to Zorin first and time the copy), or the newest local one:
+Pick the dump: the newest local one in `~/minicloud-backups/` (it has `.dump`, `.sha256` and `.counts`), or the
+newest in `/srv/minicloud/archive/` on Mint for the disaster case.
 
 ```bash
 cd ~/MiniCloud
@@ -47,6 +49,20 @@ make build                                   # only for --serve
 ls -t ~/minicloud-backups/minicloud-*.dump | head -n 1
 time ./scripts/restore-drill.sh --serve ~/minicloud-backups/minicloud-<UTC>-schema<N>.dump
 ```
+
+**A dump from Mint's `archive/`** has only the `.dump` and `.dump.sha256`: `backup-db.sh copy` never sends the
+`.counts` file, and the mover archives only those two (see [the backup runbook](backup.md)). Copy both to
+`~/minicloud-restore/` on Zorin (time the copy), then run the drill with `--no-counts`:
+
+```bash
+mkdir -p -m 0700 ~/minicloud-restore
+# copy minicloud-<UTC>-schema<N>.dump and minicloud-<UTC>-schema<N>.dump.sha256 from Mint into it   [Not run: needs Mint]
+time ./scripts/restore-drill.sh --serve --no-counts ~/minicloud-restore/minicloud-<UTC>-schema<N>.dump
+```
+
+`--no-counts` skips only the comparison with `.counts`. Checksum, `pg_restore`, schema version, job history and
+(with `--serve`) the served job are still checked, the restored counts are printed, and the PASS line starts with
+`COUNTS NOT COMPARED (--no-counts);`. Without the flag, a missing `.counts` fails and the message names the flag.
 
 Without `--serve` the drill runs steps 1 to 4 and 7, 8 only (no binaries, no published port).
 
@@ -63,7 +79,8 @@ The exit status is 0 only with a `PASS restore drill` line. Every failure prints
 | `FAIL` reason | Meaning, what to do |
 |---|---|
 | `checksum mismatch` | The copy is damaged. Take the next older dump, or copy it again from Mint. |
-| `missing <name>.counts` / `.sha256 next to the dump` | Copy all three files together. |
+| `missing <name>.sha256 next to the dump` | Copy the `.dump` and its `.sha256` together. |
+| `missing <name>.counts next to the dump (... run again with --no-counts)` | Normal for a dump from Mint's `archive/`: run again with `--no-counts`. For a local dump, the `.counts` file was lost: `--no-counts` works too. |
 | `pg_restore failed` | The archive does not restore (for example truncated). Take the next older dump. |
 | `row counts differ` | The `count <` / `count >` lines above show which table differs (`<` file, `>` restored). The dump is not the data that was counted: do not use it. |
 | `schema version\|migrations is ...` | The dump's schema does not match its name, or this checkout has a different number of migration files: check out the commit that matches `schema<N>`. |
@@ -97,10 +114,11 @@ migration, and at least every 3 months.
 > broken (a bad migration, a damaged volume, lost data). The broken database is renamed, never dropped
 > (AGENTS.md Hard rule 10); deleting it later is a separate owner decision.
 
-Deviation from ADR-0028 Section 4.3 [Proposed, V3-5b]: the restored database ends up **named `minicloud`** (the
+As in ADR-0028 Section 4.3 (amended in V3-5b-fix1): the restored database ends up **named `minicloud`** (the
 broken one is renamed away), instead of pointing `MINICLOUD_DATABASE_URL` at `minicloud_restored_<date>`.
-Reason: `scripts/backup-db.sh` dumps only `minicloud` (its name guard), so with the ADR's variant the 6-hourly
-backups would keep dumping the broken database. No `.env` change is needed this way.
+Reason: `scripts/backup-db.sh` dumps the database named `minicloud` (its name guard accepts no
+`minicloud_restored_*` name), so otherwise the 6-hourly backups would keep dumping the broken database. No `.env`
+change is needed this way.
 
 All commands run on machine 1 through `docker exec` on the live container (no URL, no password). Replace
 `<date>` with today's date as `YYYYMMDD`, and `<dump>` with the full path of the chosen dump.
@@ -108,11 +126,13 @@ All commands run on machine 1 through `docker exec` on the live container (no UR
 ### B1. Prove the dump first (about as long as a drill)
 
 ```bash
-cd ~/MiniCloud && ./scripts/restore-drill.sh <dump>
+cd ~/MiniCloud && ./scripts/restore-drill.sh <dump> | tee ~/restore-<date>-drill.log
 ```
 
-Go on only after `PASS restore drill`. This proves checksum, restore, counts and schema without touching the live
-container; a dump that fails here would also fail below.
+For a dump from Mint's `archive/` (no `.counts`), add `--no-counts` before `<dump>`. Go on only after
+`PASS restore drill`. This proves checksum, restore, schema and (without `--no-counts`) counts without touching the
+live container; a dump that fails here would also fail below. B3 compares against the `restored counts:` line this
+run saved.
 
 ### B2. Restore into a new database next to the broken one
 
@@ -125,13 +145,14 @@ docker exec -i minicloud-postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$1" 
 On an error, drop only the new database (`dropdb -U "$POSTGRES_USER" minicloud_restored_<date>` through the same
 `docker exec`) and start B2 again.
 
-### B3. Check the restored copy against the dump's counts
+### B3. Check the restored copy against the drill's counts
 
 ```bash
-docker exec -i minicloud-postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$1" -At -f -' sh minicloud_restored_<date> < scripts/backup-counts.sql | diff - <dump>.counts && echo COUNTS OK
+docker exec -i minicloud-postgres sh -c 'psql -X -U "$POSTGRES_USER" -d "$1" -At -f -' sh minicloud_restored_<date> < scripts/backup-counts.sql | paste -sd' ' - | diff - <(sed -n 's/^restored counts: //p' ~/restore-<date>-drill.log) && echo COUNTS OK
 ```
 
-Expected: `COUNTS OK`.
+Expected: `COUNTS OK`. The drill restored the same file, so the counts must be the same; with a `.counts` file the
+drill already compared them with the counts taken in the dump's own snapshot.
 
 ### B4. Swap the names (coordinator stopped)
 
@@ -200,3 +221,64 @@ After the restore [Inferred, ADR-0028 Sections 3.6 and 4.3]:
 
    Expected: a line starting with `600` and a size above 0. `cannot overwrite existing file`: an old token file is
    still there; move it away first. `an enabled admin client already exists`: step 2 missed a client; repeat step 1.
+
+## Part D: new disk or new machine
+
+> **Owner only.** Use it when machine 1's disk or the whole machine is gone and the database exists only as dumps
+> in Mint's `/srv/minicloud/archive/`. **If the machine may have been hacked, follow ADR-0028 Section 20.4
+> instead**: it rebuilds the same way but also rotates every credential. Everything in this part is
+> `[Not run]`; no agent can run it.
+
+What was lost with the disk, and what replaces it:
+
+| Lost | In a backup? | Replace it with |
+|---|---|---|
+| The database | Yes: the dumps in Mint's `archive/` (`.dump` and `.sha256` only, no `.counts`) | Steps D3 to D6 |
+| `~/MiniCloud/.env` (database password and URL) | No | A new one from `.env.example`, step D2 |
+| The CA (`~/.config/minicloud-tls/ca.key`, `ca.crt`) and the server certificate | No | **A new CA**, step D7 |
+| `~/.config/minicloud-tls/admin.tok` | No (its digest is in the dump) | Part C after the restore |
+| `~/minicloud-backups/` and `sent.list` | No (the dumps are on Mint) | `backup-db.sh` recreates them, step D8 |
+| Tokens held by others (Mint's `metrics:read` and `audit:read` tokens, people's `mc` tokens) | Their digests are in the dump | Nothing: they work again once their machine trusts the new `ca.crt` |
+
+Steps:
+
+1. **D1. Install** `[Not run]`. OS, Docker (`docker-ce` from Docker's apt repository, ADR-0024 Section 1.2), Go
+   1.27.4 and git. Clone the repository and check out a commit whose newest migration is at least the dump's
+   `schema<N>` (the drill counts only migration files up to `N`), then `make build`.
+2. **D2. Settings** `[Not run]`. `cp .env.example .env` (mode `0600`), choose a **new** `POSTGRES_PASSWORD` and put
+   the same password in `MINICLOUD_DATABASE_URL`. The coordinator settings file is written as in
+   [remote-worker.md](remote-worker.md) Step 3.
+3. **D3. Empty database** `[Not run]`. `make db-up`. On a new volume the container creates the empty `minicloud`
+   database (`POSTGRES_DB`) and `minicloud_test`. Check that `minicloud` is empty before going on:
+
+   ```bash
+   docker exec minicloud-postgres sh -c 'psql -X -U "$POSTGRES_USER" -d minicloud -At -c "SELECT count(*) FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace WHERE s.nspname = '"'"'public'"'"'"'
+   ```
+
+   Expected: `0`.
+4. **D4. Copy the dump** `[Not run: needs Mint]`. Take the newest `minicloud-<UTC>-schema<N>.dump` and its
+   `.dump.sha256` from Mint's `archive/` into `~/minicloud-restore/` (`0700`), for example on a USB disk or over
+   SSH once the new machine is on the tailnet. Then `cd ~/minicloud-restore && sha256sum -c <name>.dump.sha256`.
+5. **D5. Drill** `[Not run]`. Part A with `--no-counts`, saving the output as in B1:
+   `./scripts/restore-drill.sh --no-counts ~/minicloud-restore/<name>.dump | tee ~/restore-<date>-drill.log`.
+   Go on only after `PASS restore drill: COUNTS NOT COMPARED (--no-counts); ...`.
+6. **D6. Restore** `[Not run]`. Part B steps B2 to B5. The coordinator is not running yet, so B4 needs no stop;
+   it renames the **empty** database to `minicloud_broken_<date>` (empty, deleting it later is an owner decision).
+   B5's `./bin/migrate` applies any migrations newer than the dump.
+7. **D7. New CA** `[Not run]`. The old CA key is gone with the disk, so the server cannot get a certificate the
+   workers and clients trust. `./bin/coordinator ca init` and `./bin/coordinator ca issue-server` with every
+   host name, as in [remote-worker.md](remote-worker.md) Step 4, then start the coordinator (Step 7). What a new
+   CA means is ADR-0028 Section 20.4 steps 5 and 7: every node certificate signed by the old CA stops working,
+   every worker re-enrolls against the new `ca.crt` ([worker-distrust.md](worker-distrust.md) section 4, steps 2 to
+   5, without the distrust), and every `mc` client and Mint's Prometheus and audit puller get the new `ca.crt`.
+   Unlike Section 20.4, the restored tokens need **no** rotation: nobody else had the database. Then Part C for
+   the admin token.
+8. **D8. Backups and Mint** `[Not run: needs Mint]`.
+   - Set up the backup units and the drop-box mount again ([the backup runbook](backup.md)), then run
+     `./scripts/backup-db.sh dump` once by hand. The first `copy` finds no `sent.list`, starts a new one and sends
+     the new dump.
+   - Reset the audit puller's cursor on Mint as in ADR-0028 Section 20.4 step 10: the restored `audit_events` end
+     at the dump time, so without the reset the puller stops with `audit sequence changed`.
+9. **D9. Prove it works and record it** `[Not run]`. As ADR-0028 Section 20.4 steps 10 and 11: `/readyz`, both
+   workers `HEALTHY`, a job `SUCCEEDED`, a backup arriving in `archive/`; then `docs/runs/<date>-restore.md` with
+   the dump used, the data lost since it and the time taken.
