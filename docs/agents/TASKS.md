@@ -457,6 +457,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: fix F1–F7 from `docs/agents/reviews/V3-5a2-audit.md` (arrival-order flood guard without head-of-line blocking + quarantine oversized single dumps, arrival-record retention via `archive/.index` + refuse >1d future names, `.sha256`-first move + bidirectional crash repair, refuse symlinks/non-regular files, quarantine on post-move checksum mismatch, `--quarantine-max-bytes`/`--quarantine-max-days` with alerts and never deleting younger items, lone `.sha256` waits `--orphan-hours`), catch surviving `mv -n -> mv -f` mutant, update ADR-0028 Section 20.1 & `docs/runbooks/backup.md` Part 8.
 - Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `tests/integration/backup_mover_audit_test.go`, `docs/adr/0028-operations-backup-metrics.md`, `docs/runbooks/backup.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
 
+### V3-5a2-fix2 — Fix round 2 for V3-5a2 Mint backup mover
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, from `19f1d16`. Status: done, awaiting re-audit.
+- Goal: fix G1 (no single file may abort the run under `set -euo pipefail`: guard `dump_name_epoch`, `sha_of`, `stat`, `validate_sha_file`, `mv -n`, vanished files; handle `.sha256`-only in `archive/` by checksum without relying on `mv -n` exit code) and G2 (set quarantined file mtime to now, never through a symlink, so quarantine age counts from quarantine time).
+- Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
+
 ## Done
 
 | ID | Title | Merged in |
