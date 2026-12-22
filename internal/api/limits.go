@@ -127,16 +127,20 @@ type limitListener struct {
 
 func (l *limitListener) release() { <-l.sem }
 
+// Accept takes the slot after the connection is accepted, so an idle listener holds no slot and
+// cannot lock the other addresses out of a shared limit (V3-5h1-audit F2). While the limit is
+// full, each listener holds at most one accepted connection waiting here; the rest stay in the
+// kernel backlog.
 func (l *limitListener) Accept() (net.Conn, error) {
-	select {
-	case <-l.done:
-		return nil, net.ErrClosed
-	case l.sem <- struct{}{}:
-	}
 	c, err := l.Listener.Accept()
 	if err != nil {
-		l.release()
 		return nil, err
+	}
+	select {
+	case <-l.done:
+		c.Close()
+		return nil, net.ErrClosed
+	case l.sem <- struct{}{}:
 	}
 	return &limitListenerConn{Conn: c, release: l.release}, nil
 }
