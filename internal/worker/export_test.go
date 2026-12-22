@@ -144,3 +144,23 @@ func StartContainerForTest(ctx context.Context, a *Agent, task *container.Task, 
 	}
 	return a.runContainer(ctx, task, check)
 }
+
+// Test seams for worker distrust (distrust.go, ADR-0028 Section 21).
+
+// SetDistrustStepForTest replaces the hook called after each step of Distrust and returns the restore.
+func SetDistrustStepForTest(f func(step string) error) func() {
+	prev := distrustStep
+	distrustStep = f
+	return func() { distrustStep = prev }
+}
+
+// SetDistrustFaultForTest replaces the hook that can fail each write or removal of Distrust and
+// returns the restore.
+func SetDistrustFaultForTest(f func(op string) error) func() {
+	prev := distrustFault
+	distrustFault = f
+	return func() { distrustFault = prev }
+}
+
+// SetMarkerDirForTest sets the state directory whose marker the agent watches, as Run does.
+func SetMarkerDirForTest(a *Agent, dir string) { a.markerDir = dir }

@@ -64,6 +64,7 @@ const touchPollSQL = `
 // other lock (ADR-0017 Sections 2.2 and 4.3). An unknown worker is ErrWorkerNotFound and an
 // UNHEALTHY one ErrWorkerUnhealthy; neither is written.
 func (r *Repository) RecordPoll(ctx context.Context, workerID string) error {
+	defer r.observe("RecordPoll", time.Now())
 	tag, err := r.pool.Exec(ctx, touchPollSQL, workerID, assignmentPollWriteThrottleSeconds)
 	if err != nil {
 		return mapPgError(err)
@@ -87,6 +88,7 @@ func (r *Repository) RecordPoll(ctx context.Context, workerID string) error {
 // AssignmentPassState returns last_completed_at of the pass heartbeat row. Migration 000005
 // creates the row with the migration time, so PostgreSQL never returns the zero time.
 func (r *Repository) AssignmentPassState(ctx context.Context) (time.Time, error) {
+	defer r.observe("AssignmentPassState", time.Now())
 	var at time.Time
 	if err := r.pool.QueryRow(ctx, `SELECT last_completed_at FROM assignment_pass_state WHERE singleton;`).Scan(&at); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -100,6 +102,7 @@ func (r *Repository) AssignmentPassState(ctx context.Context) (time.Time, error)
 // AssignmentPassStale compares the pass heartbeat with the database clock (implementation note 8).
 // A missing heartbeat row counts as stale.
 func (r *Repository) AssignmentPassStale(ctx context.Context, threshold time.Duration) (bool, error) {
+	defer r.observe("AssignmentPassStale", time.Now())
 	var stale bool
 	err := r.pool.QueryRow(ctx, `
 		SELECT COALESCE(
@@ -123,6 +126,7 @@ type revokeRow struct {
 // advisory try-lock, then revoke, then reserve per task type, then the cursors and the heartbeat.
 // A pass that cannot take the advisory lock returns Skipped and has read and written no row.
 func (r *Repository) AssignQueuedJobs(ctx context.Context, p storage.AssignParams) (storage.AssignResult, error) {
+	defer r.observe("AssignQueuedJobs", time.Now())
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return storage.AssignResult{}, mapPgError(err)
@@ -679,6 +683,7 @@ func insertAssignmentEvent(ctx context.Context, tx pgx.Tx, jobID string, eventTy
 // time). Error precedence matches the in-memory repository: ErrWorkerNotFound,
 // ErrWorkerUnhealthy, ErrWorkerNoCapacity, then ErrNoQueuedJobs.
 func (r *Repository) ClaimForPoll(ctx context.Context, workerID string, opts storage.ClaimOptions) (*storage.AssignedClaim, error) {
+	defer r.observe("ClaimForPoll", time.Now())
 	var (
 		statusStr      string
 		availableSlots int

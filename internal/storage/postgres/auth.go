@@ -67,6 +67,7 @@ func mapAuthErr(err error) error {
 }
 
 func (r *Repository) CreateClient(ctx context.Context, c *storage.APIClient) error {
+	defer r.observe("CreateClient", time.Now())
 	return r.inTx(ctx, func(tx pgx.Tx) error {
 		if err := insertClient(ctx, tx, c); err != nil {
 			return err
@@ -77,6 +78,7 @@ func (r *Repository) CreateClient(ctx context.Context, c *storage.APIClient) err
 }
 
 func (r *Repository) ListClients(ctx context.Context) ([]*storage.APIClient, error) {
+	defer r.observe("ListClients", time.Now())
 	rows, err := r.pool.Query(ctx, `SELECT id, name, scopes, created_at, disabled_at FROM api_clients ORDER BY name`)
 	if err != nil {
 		return nil, mapAuthErr(err)
@@ -91,6 +93,7 @@ func (r *Repository) ListClients(ctx context.Context) ([]*storage.APIClient, err
 // DisableClient audits only the call that disables: disabled_at equals now() (the transaction start)
 // only when this transaction set it.
 func (r *Repository) DisableClient(ctx context.Context, id string) (*storage.APIClient, error) {
+	defer r.observe("DisableClient", time.Now())
 	var c *storage.APIClient
 	err := r.inTx(ctx, func(tx pgx.Tx) error {
 		var changed bool
@@ -113,6 +116,7 @@ func (r *Repository) DisableClient(ctx context.Context, id string) (*storage.API
 }
 
 func (r *Repository) CreateToken(ctx context.Context, clientName string, tok *storage.APIToken, expiry time.Duration) error {
+	defer r.observe("CreateToken", time.Now())
 	if err := storage.CheckTokenExpiry(expiry); err != nil {
 		return err
 	}
@@ -146,6 +150,7 @@ func (r *Repository) CreateToken(ctx context.Context, clientName string, tok *st
 }
 
 func (r *Repository) ListTokens(ctx context.Context) ([]*storage.APIToken, error) {
+	defer r.observe("ListTokens", time.Now())
 	rows, err := r.pool.Query(ctx, `SELECT id, client_id, created_at, expires_at, revoked_at FROM api_tokens ORDER BY created_at, id`)
 	if err != nil {
 		return nil, mapAuthErr(err)
@@ -159,6 +164,7 @@ func (r *Repository) ListTokens(ctx context.Context) ([]*storage.APIToken, error
 
 // RevokeToken audits only the call that revokes (see DisableClient).
 func (r *Repository) RevokeToken(ctx context.Context, id string) (*storage.APIToken, error) {
+	defer r.observe("RevokeToken", time.Now())
 	var t storage.APIToken
 	err := r.inTx(ctx, func(tx pgx.Tx) error {
 		var changed bool
@@ -182,6 +188,7 @@ func (r *Repository) RevokeToken(ctx context.Context, id string) (*storage.APITo
 // AuthenticateToken is one indexed read (api_tokens.token_hash UNIQUE) joined with the client. It
 // takes no lock, so it never waits on jobs or attempts (ADR-0025 Section 10, lock order).
 func (r *Repository) AuthenticateToken(ctx context.Context, hash []byte) (*storage.Principal, error) {
+	defer r.observe("AuthenticateToken", time.Now())
 	var (
 		p                         storage.Principal
 		revoked, expired, disable bool
@@ -207,6 +214,7 @@ func (r *Repository) AuthenticateToken(ctx context.Context, hash []byte) (*stora
 // BootstrapAdmin takes a SHARE ROW EXCLUSIVE lock on api_clients (it conflicts with itself and with
 // every insert), so two concurrent bootstraps cannot both see "no admin" and both insert.
 func (r *Repository) BootstrapAdmin(ctx context.Context, c *storage.APIClient, tok *storage.APIToken, expiry time.Duration) error {
+	defer r.observe("BootstrapAdmin", time.Now())
 	if err := storage.CheckTokenExpiry(expiry); err != nil {
 		return err
 	}

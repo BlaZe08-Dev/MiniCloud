@@ -39,7 +39,7 @@ type mtlsEnv struct {
 	admin  string // admin bearer token
 }
 
-func newMTLSEnv(t *testing.T) *mtlsEnv {
+func newMTLSEnv(t *testing.T, opts ...api.Option) *mtlsEnv {
 	t.Helper()
 	now := time.Now()
 	dir := t.TempDir()
@@ -57,7 +57,7 @@ func newMTLSEnv(t *testing.T) *mtlsEnv {
 	}
 	repo := storage.NewInMemoryRepository()
 	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
-	srv := httptest.NewUnstartedServer(api.NewServer("0.0.0.0:8080", svc, api.WithAuth(repo), api.WithNodeIssuer(iss)).Handler())
+	srv := httptest.NewUnstartedServer(api.NewServer("0.0.0.0:8080", svc, append([]api.Option{api.WithAuth(repo), api.WithNodeIssuer(iss)}, opts...)...).Handler())
 	srv.TLS = tlsCfg
 	srv.StartTLS()
 	t.Cleanup(srv.Close)

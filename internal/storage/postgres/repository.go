@@ -20,6 +20,7 @@ import (
 
 // Ensure Repository satisfies storage.Repository at compile time.
 var _ storage.Repository = (*Repository)(nil)
+var _ storage.JobStateCounter = (*Repository)(nil)
 
 // Repository implements storage.Repository backed by PostgreSQL.
 //
@@ -48,6 +49,27 @@ type Repository struct {
 	limitsMu          sync.RWMutex
 	clientMaxOpenJobs int
 	globalMaxOpenJobs int
+
+	// queryObserver receives the duration of every exported method (WithQueryObserver); nil: none.
+	queryObserver QueryObserver
+}
+
+// QueryObserver receives the name of a repository method and how long the call took
+// (minicloud_db_query_duration_seconds, ADR-0028 Section 5.2). op is always a method name written
+// in this package, a fixed list, never request data. It must be safe for concurrent use.
+type QueryObserver func(op string, d time.Duration)
+
+// WithQueryObserver reports the duration of every exported method to obs. Storage never imports
+// internal/metrics (AM-5): the caller wires the callback.
+func WithQueryObserver(obs QueryObserver) Option {
+	return func(r *Repository) { r.queryObserver = obs }
+}
+
+// observe is deferred first in every exported method that reads or writes the database.
+func (r *Repository) observe(op string, start time.Time) {
+	if r.queryObserver != nil {
+		r.queryObserver(op, time.Since(start))
+	}
 }
 
 // DefaultSweepLockTimeout bounds how long the sweeper waits for a workers or attempts row lock
@@ -112,6 +134,7 @@ const countGlobalOpenJobsSQL = `SELECT count(*) FROM jobs WHERE state NOT IN ('S
 // scoped to ownerClientID when non-nil (served by idx_jobs_owner_open) or across all jobs when nil
 // (served by idx_jobs_open, migration 000016).
 func (r *Repository) CountOpenJobs(ctx context.Context, ownerClientID *string) (int, error) {
+	defer r.observe("CountOpenJobs", time.Now())
 	var n int
 	var err error
 	if ownerClientID != nil {
@@ -123,6 +146,29 @@ func (r *Repository) CountOpenJobs(ctx context.Context, ownerClientID *string) (
 		return 0, mapPgError(err)
 	}
 	return n, nil
+}
+
+// CountJobsByState implements storage.JobStateCounter with one grouped count.
+func (r *Repository) CountJobsByState(ctx context.Context) (map[domain.JobState]int, error) {
+	defer r.observe("CountJobsByState", time.Now())
+	rows, err := r.pool.Query(ctx, `SELECT state, count(*) FROM jobs GROUP BY state`)
+	if err != nil {
+		return nil, mapPgError(err)
+	}
+	out := map[domain.JobState]int{}
+	for rows.Next() {
+		var st string
+		var n int
+		if err := rows.Scan(&st, &n); err != nil {
+			rows.Close()
+			return nil, mapPgError(err)
+		}
+		out[domain.JobState(st)] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapPgError(err)
+	}
+	return out, nil
 }
 
 // WithSweepLockTimeout sets the lock_timeout the sweeper applies while waiting for the workers
@@ -151,12 +197,14 @@ func NewRepository(pool *pgxpool.Pool, opts ...Option) *Repository {
 
 // Ping verifies database pool reachability.
 func (r *Repository) Ping(ctx context.Context) error {
+	defer r.observe("Ping", time.Now())
 	return r.pool.Ping(ctx)
 }
 
 // Now returns database time (clock_timestamp()). A failed read is a connectivity error mapped like
 // every other repository call, so the sweeper counts it as a failed tick.
 func (r *Repository) Now(ctx context.Context) (time.Time, error) {
+	defer r.observe("Now", time.Now())
 	var now time.Time
 	if err := r.pool.QueryRow(ctx, `SELECT clock_timestamp();`).Scan(&now); err != nil {
 		return time.Time{}, mapPgError(err)
@@ -171,6 +219,7 @@ func (r *Repository) Pool() *pgxpool.Pool {
 
 // CreateJob persists a new job directly without audit events.
 func (r *Repository) CreateJob(ctx context.Context, job *domain.Job) error {
+	defer r.observe("CreateJob", time.Now())
 	if job == nil || job.ID == "" {
 		return domain.ErrInvalidRequest
 	}
@@ -206,6 +255,7 @@ func (r *Repository) CreateJob(ctx context.Context, job *domain.Job) error {
 
 // GetJob retrieves a job by ID, including its associated terminal result if one exists.
 func (r *Repository) GetJob(ctx context.Context, id string) (*domain.Job, error) {
+	defer r.observe("GetJob", time.Now())
 	query := `
 		SELECT id, task_type, payload, state, max_attempts, timeout_seconds, current_attempt_id, created_at, updated_at,
 		       not_before, cancel_requested_at,
@@ -283,6 +333,7 @@ func (r *Repository) GetJob(ctx context.Context, id string) (*domain.Job, error)
 
 // ListQueuedJobs returns all jobs currently in StateQueued in FIFO order by creation time.
 func (r *Repository) ListQueuedJobs(ctx context.Context) ([]*domain.Job, error) {
+	defer r.observe("ListQueuedJobs", time.Now())
 	query := `
 		SELECT id, task_type, payload, state, max_attempts, timeout_seconds, current_attempt_id, created_at, updated_at,
 		       not_before, cancel_requested_at
@@ -334,6 +385,7 @@ func (r *Repository) ListQueuedJobs(ctx context.Context) ([]*domain.Job, error) 
 
 // GetAttempt retrieves an attempt by ID with the stored hash (raw token is empty).
 func (r *Repository) GetAttempt(ctx context.Context, id string) (*domain.Attempt, error) {
+	defer r.observe("GetAttempt", time.Now())
 	query := `
 		SELECT id, job_id, attempt_no, worker_id, lease_token_hash, state, started_at, finished_at, exit_code, output, error,
 		       lease_expires_at, error_class, node_id, demand_memory_mb, decline_reason
@@ -395,6 +447,7 @@ func (r *Repository) GetAttempt(ctx context.Context, id string) (*domain.Attempt
 
 // ListAttemptsByJob returns all attempts for a job ordered monotonically by attempt number.
 func (r *Repository) ListAttemptsByJob(ctx context.Context, jobID string) ([]*domain.Attempt, error) {
+	defer r.observe("ListAttemptsByJob", time.Now())
 	query := `
 		SELECT id, job_id, attempt_no, worker_id, lease_token_hash, state, started_at, finished_at, exit_code, output, error,
 		       lease_expires_at, error_class, node_id, demand_memory_mb, decline_reason
@@ -466,6 +519,7 @@ func (r *Repository) ListAttemptsByJob(ctx context.Context, jobID string) ([]*do
 
 // UpsertWorker registers or updates a worker. AvailableSlots is dynamically derived in worker_capacity.
 func (r *Repository) UpsertWorker(ctx context.Context, worker *domain.Worker) error {
+	defer r.observe("UpsertWorker", time.Now())
 	if worker == nil || worker.ID == "" {
 		return domain.ErrInvalidRequest
 	}
@@ -507,6 +561,7 @@ func (r *Repository) UpsertWorker(ctx context.Context, worker *domain.Worker) er
 // RecordHeartbeat updates a worker's last_heartbeat_at to CURRENT_TIMESTAMP and restores HEALTHY status;
 // a DRAINING worker stays DRAINING (ADR-0026 Section 7.2), which the result reports.
 func (r *Repository) RecordHeartbeat(ctx context.Context, workerID string, _ int) (bool, error) {
+	defer r.observe("RecordHeartbeat", time.Now())
 	query := `
 		UPDATE workers
 		SET last_heartbeat_at = CURRENT_TIMESTAMP,
@@ -527,6 +582,7 @@ func (r *Repository) RecordHeartbeat(ctx context.Context, workerID string, _ int
 // SetWorkerDraining (ADR-0026 Section 7.2) locks the one workers row, changes its status when it is not
 // already the target, and writes the audit row in the same transaction. It takes no other lock.
 func (r *Repository) SetWorkerDraining(ctx context.Context, workerID string, drain bool) error {
+	defer r.observe("SetWorkerDraining", time.Now())
 	return r.inTx(ctx, func(tx pgx.Tx) error {
 		var (
 			status string
@@ -555,6 +611,7 @@ func (r *Repository) SetWorkerDraining(ctx context.Context, workerID string, dra
 
 // GetWorker retrieves a worker by ID with AvailableSlots computed from active attempts.
 func (r *Repository) GetWorker(ctx context.Context, id string) (*domain.Worker, error) {
+	defer r.observe("GetWorker", time.Now())
 	query := `
 		SELECT id, version, total_slots, status, supported_tasks, registered_at, last_heartbeat_at, available_slots,
 		       (SELECT x.executes_concurrently FROM workers x WHERE x.id = worker_capacity.id),
@@ -592,6 +649,7 @@ func (r *Repository) GetWorker(ctx context.Context, id string) (*domain.Worker, 
 
 // ListWorkers returns all workers with AvailableSlots derived from active attempts.
 func (r *Repository) ListWorkers(ctx context.Context) ([]*domain.Worker, error) {
+	defer r.observe("ListWorkers", time.Now())
 	query := `
 		SELECT id, version, total_slots, status, supported_tasks, registered_at, last_heartbeat_at, available_slots,
 		       (SELECT x.executes_concurrently FROM workers x WHERE x.id = worker_capacity.id),
@@ -640,6 +698,7 @@ func (r *Repository) ListWorkers(ctx context.Context) ([]*domain.Worker, error) 
 // ReapStaleWorkers transitions HEALTHY workers whose last_heartbeat_at is older than olderThan
 // to UNHEALTHY using database time. Returns reaped worker IDs.
 func (r *Repository) ReapStaleWorkers(ctx context.Context, olderThan time.Duration) ([]string, error) {
+	defer r.observe("ReapStaleWorkers", time.Now())
 	query := `
 		UPDATE workers
 		SET status = 'UNHEALTHY'
@@ -669,6 +728,7 @@ func (r *Repository) ReapStaleWorkers(ctx context.Context, olderThan time.Durati
 
 // SubmitJob atomically inserts a job and records its initial lifecycle audit events.
 func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
+	defer r.observe("SubmitJob", time.Now())
 	if job == nil || job.ID == "" {
 		return domain.ErrInvalidRequest
 	}
@@ -785,6 +845,7 @@ func (r *Repository) SubmitJob(ctx context.Context, job *domain.Job) error {
 //  6. Worker has capacity derived from active attempts (ErrWorkerNoCapacity)
 //  7. At most one active attempt (ErrInvalidRequest)
 func (r *Repository) DispatchJob(ctx context.Context, jobID string, workerID string) (*domain.Attempt, error) {
+	defer r.observe("DispatchJob", time.Now())
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, mapPgError(err)
@@ -998,6 +1059,7 @@ func (r *Repository) DispatchJob(ctx context.Context, jobID string, workerID str
 //  3. Worker has available capacity (ErrWorkerNoCapacity)
 //  4. Eligible job exists (ErrNoQueuedJobs)
 func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*domain.Job, *domain.Attempt, error) {
+	defer r.observe("DispatchNextJob", time.Now())
 	// Step 1: Unlocked pre-check of worker to preserve error precedence (SEC-002)
 	const workerPreCheckQuery = `
 		SELECT status, available_slots, supported_tasks
@@ -1238,6 +1300,7 @@ func (r *Repository) DispatchNextJob(ctx context.Context, workerID string) (*dom
 // attempt or wrong token (ErrStaleAttempt), then wrong worker (ErrWorkerMismatch). An attempt
 // whose lease has passed but which is still RUNNING is accepted (accept-until-swept).
 func (r *Repository) CommitAttempt(ctx context.Context, jobID, attemptID, leaseToken, workerID string, outcome domain.AttemptOutcome, backoff domain.BackoffFunc) (*domain.Job, error) {
+	defer r.observe("CommitAttempt", time.Now())
 	// ADR-0025 Section 6.6: attempt, token and worker are checked before the job row is locked.
 	if err := r.checkAttemptCredentials(ctx, jobID, attemptID, leaseToken, workerID); err != nil {
 		return nil, err
@@ -1590,6 +1653,7 @@ func recordLateResult(ctx context.Context, tx pgx.Tx, jobID, attemptID, reportin
 // event. A duplicate cancel on a CANCEL_REQUESTED job is an idempotent no-op (SEC-022): the job is
 // returned unchanged under the row lock, with no state transition and no audit event.
 func (r *Repository) CancelJob(ctx context.Context, jobID string) (*domain.Job, error) {
+	defer r.observe("CancelJob", time.Now())
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, mapPgError(err)
@@ -1715,6 +1779,7 @@ func (r *Repository) CancelJob(ctx context.Context, jobID string) (*domain.Job, 
 
 // ListEventsByJob retrieves all audit events for a job in chronological order.
 func (r *Repository) ListEventsByJob(ctx context.Context, jobID string) ([]*domain.JobEvent, error) {
+	defer r.observe("ListEventsByJob", time.Now())
 	query := `
 		SELECT id, job_id, attempt_id, event_type, from_state, to_state, details, created_at
 		FROM job_events

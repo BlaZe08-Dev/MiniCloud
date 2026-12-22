@@ -18,6 +18,7 @@ import (
 // their order are CommitAttempt's. Demand is released by the state change itself: reserved(n) and
 // worker_capacity sum only PENDING and RUNNING attempts.
 func (r *Repository) DeclineAttempt(ctx context.Context, jobID, attemptID, leaseToken, workerID string, reason domain.DeclineReason, p storage.DeclineParams) (*domain.Job, error) {
+	defer r.observe("DeclineAttempt", time.Now())
 	if p.MaxDeclines < 1 {
 		return nil, domain.ErrInvalidRequest
 	}

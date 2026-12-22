@@ -147,6 +147,9 @@ type Service struct {
 	maxDeclines        int
 	clientMaxOpenJobs  int
 	globalMaxOpenJobs  int
+
+	// metrics are the series of ADR-0028 Section 5.2 (metrics.go); no-ops until SetMetrics.
+	metrics serviceMetrics
 }
 
 // NewService constructs a new Coordinator Service. Dispatch flows through repo.DispatchNextJob
@@ -374,6 +377,7 @@ func (s *Service) SubmitJobAs(ctx context.Context, owner *string, taskType strin
 	}
 
 	s.kickAssignment() // submit trigger (ADR-0017 Section 2.1)
+	s.metrics.submissions.Inc(job.TaskType)
 
 	slog.Info("job submitted and queued",
 		"job_id", job.ID,
@@ -640,7 +644,12 @@ func (s *Service) CommitResult(ctx context.Context, jobID, attemptID, leaseToken
 		return nil, err
 	}
 
-	s.kickAssignment() // the attempt's slot is free (RR-WAKE)
+	s.kickAssignment()                  // the attempt's slot is free (RR-WAKE)
+	finished := domain.AttemptCompleted // the end state CommitAttempt gives the attempt
+	if domain.IsFailedOutcome(outcome) {
+		finished = domain.AttemptFailed
+	}
+	s.metrics.attemptsFinished.Inc(string(finished))
 
 	slog.Info("job result committed",
 		"job_id", job.ID,

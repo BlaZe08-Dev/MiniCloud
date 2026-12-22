@@ -29,6 +29,12 @@ type OpenJobLimitConfigurable interface {
 	SetOpenJobLimits(clientMax, globalMax int)
 }
 
+// JobStateCounter is implemented by repositories that count jobs per state for the
+// minicloud_jobs gauge (ADR-0028 Section 5.2). States with no job may be absent from the map.
+type JobStateCounter interface {
+	CountJobsByState(ctx context.Context) (map[domain.JobState]int, error)
+}
+
 // Repository defines the interface for persisting jobs, attempts, and workers.
 // In Milestone 1-2, this is implemented in-memory. PostgreSQL implementation arrives in Phase 3.
 type Repository interface {

@@ -119,6 +119,7 @@ func (p jobPlacementScan) apply(job *domain.Job) {
 // are one consistent snapshot. Demand is summed by the snapshot node columns, never through
 // workers.node_id (ADR-0022 Section 7.2).
 func (r *Repository) NodeSnapshot(ctx context.Context, nodeID string) (*domain.NodeSnapshot, error) {
+	defer r.observe("NodeSnapshot", time.Now())
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, mapPgError(err)

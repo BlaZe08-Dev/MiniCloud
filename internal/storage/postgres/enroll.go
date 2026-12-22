@@ -29,6 +29,7 @@ func scanCred(row pgx.Row) (*storage.NodeCredential, error) {
 }
 
 func (r *Repository) CreateEnrollToken(ctx context.Context, tok *storage.EnrollmentToken, expiry time.Duration) error {
+	defer r.observe("CreateEnrollToken", time.Now())
 	if err := storage.CheckEnrollExpiry(expiry); err != nil {
 		return err
 	}
@@ -46,6 +47,7 @@ func (r *Repository) CreateEnrollToken(ctx context.Context, tok *storage.Enrollm
 // RevokeEnrollToken audits only the call that revokes: revoked_at equals now() (the transaction
 // start) only when this transaction set it.
 func (r *Repository) RevokeEnrollToken(ctx context.Context, id string) (*storage.EnrollmentToken, error) {
+	defer r.observe("RevokeEnrollToken", time.Now())
 	var t storage.EnrollmentToken
 	err := r.inTx(ctx, func(tx pgx.Tx) error {
 		var changed bool
@@ -98,6 +100,7 @@ func insertCred(ctx context.Context, tx pgx.Tx, c *storage.NodeCredential, appro
 const enrollNodeCapLockID int64 = 0x4d43456e726f6c6c
 
 func (r *Repository) Enroll(ctx context.Context, tokenHash []byte, displayName string, cred *storage.NodeCredential) error {
+	defer r.observe("Enroll", time.Now())
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return mapAuthErr(err)
@@ -162,6 +165,7 @@ func (r *Repository) Enroll(ctx context.Context, tokenHash []byte, displayName s
 }
 
 func (r *Repository) RenewNodeCredential(ctx context.Context, oldSerial string, cred *storage.NodeCredential) error {
+	defer r.observe("RenewNodeCredential", time.Now())
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return mapAuthErr(err)
@@ -198,6 +202,7 @@ func (r *Repository) RenewNodeCredential(ctx context.Context, oldSerial string, 
 }
 
 func (r *Repository) AuthenticateNodeCert(ctx context.Context, serial string, fingerprint []byte) (*storage.NodeCredential, error) {
+	defer r.observe("AuthenticateNodeCert", time.Now())
 	c, err := scanCred(r.pool.QueryRow(ctx, `SELECT c.serial, c.node_id, n.display_name, c.fingerprint_sha256, c.state, c.approved_at, c.approved_by,
 	c.not_before, c.not_after, c.issued_at, c.revoked_at FROM node_credentials c JOIN nodes n ON n.id = c.node_id
 		WHERE c.serial = $1 AND c.fingerprint_sha256 = $2`, serial, fingerprint))
@@ -213,6 +218,7 @@ func (r *Repository) AuthenticateNodeCert(ctx context.Context, serial string, fi
 }
 
 func (r *Repository) ListNodeCredentials(ctx context.Context) ([]*storage.NodeCredential, error) {
+	defer r.observe("ListNodeCredentials", time.Now())
 	rows, err := r.pool.Query(ctx, `SELECT c.serial, c.node_id, n.display_name, c.fingerprint_sha256, c.state, c.approved_at, c.approved_by,
 	c.not_before, c.not_after, c.issued_at, c.revoked_at FROM node_credentials c JOIN nodes n ON n.id = c.node_id
 		ORDER BY c.node_id, c.issued_at, c.serial`)
@@ -227,6 +233,7 @@ func (r *Repository) ListNodeCredentials(ctx context.Context) ([]*storage.NodeCr
 }
 
 func (r *Repository) ApproveNodeCredential(ctx context.Context, nodeID string, fingerprint []byte, approvedBy string) (*storage.NodeCredential, error) {
+	defer r.observe("ApproveNodeCredential", time.Now())
 	var c *storage.NodeCredential
 	err := r.inTx(ctx, func(tx pgx.Tx) error {
 		var err error
@@ -249,6 +256,7 @@ func (r *Repository) ApproveNodeCredential(ctx context.Context, nodeID string, f
 }
 
 func (r *Repository) RevokeNode(ctx context.Context, nodeID string) (bool, error) {
+	defer r.observe("RevokeNode", time.Now())
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return false, mapAuthErr(err)

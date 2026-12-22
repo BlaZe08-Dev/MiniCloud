@@ -70,6 +70,7 @@ func (o stepOutcome) add(res *storage.UnplaceableResult) {
 
 // MarkUnplaceable is sweeper step 1 (ADR-0023 Section 6.1.3).
 func (r *Repository) MarkUnplaceable(ctx context.Context, p storage.UnplaceableParams) (storage.UnplaceableResult, error) {
+	defer r.observe("MarkUnplaceable", time.Now())
 	rows, err := r.pool.Query(ctx, `
 		SELECT id FROM jobs
 		WHERE state IN ('QUEUED', 'RETRYING')
@@ -84,6 +85,7 @@ func (r *Repository) MarkUnplaceable(ctx context.Context, p storage.UnplaceableP
 
 // FailUnplaceable is sweeper step 2 (ADR-0023 Sections 6.1.3 and 6.1.5). p.Timeout 0 fails nothing.
 func (r *Repository) FailUnplaceable(ctx context.Context, p storage.UnplaceableParams) (storage.UnplaceableResult, error) {
+	defer r.observe("FailUnplaceable", time.Now())
 	if p.Timeout <= 0 {
 		return storage.UnplaceableResult{}, nil
 	}

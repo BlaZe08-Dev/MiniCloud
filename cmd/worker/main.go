@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/platform"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/worker"
 )
 
@@ -70,9 +72,50 @@ func runEnroll(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+const distrustUsage = `usage:
+  worker distrust [--reason <text>] [--state-dir <dir>] [--ca-file <file>]
+      stops this worker trusting its coordinator (ADR-0028 Section 21): records every certificate of the CA
+      file in distrusted-cas, writes the DISTRUSTED marker and deletes the node key and certificate. A running
+      worker exits with status 78 within about a second and never starts again until it is enrolled against
+      a new CA. No network is used. --state-dir and --ca-file default to MINICLOUD_NODE_STATE_DIR (or the
+      platform default) and MINICLOUD_CA_FILE; pass the service's values when its unit sets them.`
+
+// runDistrust runs `worker distrust` and returns the exit code: 0 done, 1 refused, 2 usage.
+func runDistrust(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("worker distrust", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	reason := fs.String("reason", "", "why (stored with the fingerprints, one line)")
+	stateDir := fs.String("state-dir", os.Getenv("MINICLOUD_NODE_STATE_DIR"), "the worker's node state directory")
+	caFile := fs.String("ca-file", os.Getenv("MINICLOUD_CA_FILE"), "the CA file the worker trusts")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, distrustUsage)
+		return 2
+	}
+	if *stateDir == "" {
+		d, err := platform.DefaultStateDir()
+		if err != nil {
+			fmt.Fprintln(stderr, "worker distrust: no node state directory can be resolved; pass --state-dir:", err)
+			return 1
+		}
+		*stateDir = d
+	}
+	overrides := []string{os.Getenv("MINICLOUD_NODE_CERT_FILE"), os.Getenv("MINICLOUD_NODE_KEY_FILE")}
+	if err := worker.Distrust(*stateDir, *caFile, *reason, overrides, time.Now(), stdout); err != nil {
+		fmt.Fprintln(stderr, "worker distrust:", err)
+		return 1
+	}
+	return 0
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "enroll" {
 		os.Exit(runEnroll(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "distrust" {
+		os.Exit(runDistrust(os.Args[2:], os.Stdout, os.Stderr))
 	}
 
 	// 1. Structured logging setup
@@ -120,6 +163,10 @@ func main() {
 	}()
 
 	if err := agent.Run(ctx); err != nil {
+		if errors.Is(err, worker.ErrDistrusted) { // ADR-0028 Section 21.2: never restarted by the unit
+			slog.Error(err.Error())
+			os.Exit(worker.ExitDistrusted)
+		}
 		slog.Error("worker agent terminated with error", "err", err)
 		os.Exit(1)
 	}
