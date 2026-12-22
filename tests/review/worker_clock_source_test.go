@@ -18,6 +18,10 @@ var realClockAllowed = map[string]string{
 	"client.go realClock.NewTimer time.NewTimer": "the production Clock implementation",
 	// client.go:242: Agent.Run's heartbeat ticker. Run is not driven by the fake clock in tests.
 	"client.go Agent.Run time.NewTicker": "Run's heartbeat ticker",
+	// distrust.go: the once-per-second DISTRUSTED marker stat (ADR-0028 Section 21.2, V3-5j). A file
+	// check in its own goroutine, not a lease timer; on a.clock it would add a timer the fake-clock
+	// tests of Run count.
+	"distrust.go Agent.watchMarker time.NewTicker": "the distrust marker check",
 	// workertest/clock.go:89: FakeClock.BlockUntil polls in real time; test-support package.
 	"workertest/clock.go FakeClock.BlockUntil time.Sleep": "bounded real-time poll in the fake clock",
 }

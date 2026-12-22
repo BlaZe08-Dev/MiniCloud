@@ -21,6 +21,8 @@ Environment=MINICLOUD_WORKER_ID=mint-1
 ExecStart=/home/blazeee/minicloud/worker
 # Restart only after an error exit; Ctrl-C-like stops (SIGTERM, exit 0) stay stopped.
 Restart=on-failure
+# exit 78 = distrusted (worker distrust, ADR-0028 Section 21.2): never restarted; a manual start exits 78 again.
+RestartPreventExitStatus=78
 RestartSec=30
 TimeoutStopSec=30
 NoNewPrivileges=yes
