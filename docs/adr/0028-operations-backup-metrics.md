@@ -1177,7 +1177,7 @@ ssh blazeee@100.86.149.114 '/home/blazeee/minicloud/worker distrust --ca-file /h
 
 `worker enroll` refuses while any certificate in `MINICLOUD_CA_FILE` has its DER fingerprint in `distrusted-cas`, with the message `this CA was distrusted on <time>; install the new CA first`. Once enrollment succeeds against a CA that is not on the list, it removes `DISTRUSTED` (the list stays), and the service can be started again.
 
-There is no `undistrust` command. Trusting the same CA again would defeat the purpose, and a mistaken distrust costs only one re-enrollment with the same coordinator after it makes a new CA.
+There is no `undistrust` command. Trusting the same CA again would defeat the purpose, and a mistaken distrust requires making a new CA on the coordinator—which ends every node certificate it signed, so every worker must re-enroll and every `mc` client and server certificate moves to the new `ca.crt`.
 
 ### 21.5 Tests (planned, V3-5j)
 
