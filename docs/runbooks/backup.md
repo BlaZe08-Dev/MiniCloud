@@ -1,7 +1,7 @@
 # Runbook: database backup on machine 1 and the copy to machine 2
 
 Design: [ADR 0028](../adr/0028-operations-backup-metrics.md) Sections 3.2 to 3.7 and 20.1 (Zorin side). Slice V3-5a.
-The restore drill is a separate runbook (V3-5b); the Mint mover and the `minicloud-incoming` share on Mint are
+The restore drill and the real restore are in [the restore runbook](restore.md) (V3-5b); the Mint mover and the `minicloud-incoming` share on Mint are
 installed by later slices (V3-5g with the mover's own slice). Until the drop box exists on Mint, run Parts 1, 2
 and 5 only: local dumps then work on their own, and the copy unit fails visibly (Part 6).
 
