@@ -85,6 +85,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-4-close | Record the Part 6 systemd checks on machine 2 and close V3-4 (docs only) | Gemini (gemini) | Claude Code | agent/gemini/V3-4-close | done |
 | V3-5i | Off-machine audit pull: `audit:read` scope, `after_id` oldest-first on `GET /v1/admin/audit`, `mc admin audit --after-id --json`, `scripts/audit-pull.sh` with anchor check and `--reset-cursor`, systemd units, `docs/runbooks/audit-pull.md`, AM-14 (ADR-0028 Section 20.2) | Gemini (gemini) | Claude Code | agent/gemini/V3-5i | in progress |
 | V3-5i-audit | Audit V3-5i off-machine audit pull (`audit:read`, `after_id`, puller, units, runbook, AM-14) | Gemini (gemini) | Claude Code | agent/claude/V3-5i-audit | done |
+| V3-5j | `worker distrust`, the worker-side kill switch (ADR-0028 Section 21): marker, `distrusted-cas`, startup check and once-per-second check with exit 78, enroll refuses a distrusted CA, `RestartPreventExitStatus=78`, runbook; Section 21.5 tests with mutation proofs | Claude Code (claude) | Gemini | agent/claude/V3-5j | done, awaiting audit |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -461,6 +462,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, from `19f1d16`. Status: done, awaiting re-audit.
 - Goal: fix G1 (no single file may abort the run under `set -euo pipefail`: guard `dump_name_epoch`, `sha_of`, `stat`, `validate_sha_file`, `mv -n`, vanished files; handle `.sha256`-only in `archive/` by checksum without relying on `mv -n` exit code) and G2 (set quarantined file mtime to now, never through a symlink, so quarantine age counts from quarantine time).
 - Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
+
+### V3-5j — `worker distrust`, the worker-side kill switch (ADR-0028 Section 21, slice V3-5j)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5j`, from `origin/main` (`4ec5f13`). Status: built, awaiting audit.
+- Goal: `worker distrust` (Section 21.2 steps 0 to 4), startup check before any network call and the running marker check (exit 78, nothing more sent), `worker enroll` refusing a distrusted CA and clearing the marker after a new-CA enrollment, `RestartPreventExitStatus=78` in the worker unit template, runbook (generic first, owner setup marked); every Section 21.5 test with a mutation proof, plus sends-nothing-more with a result ready, renewal during distrust, crash between steps, and the container cancel path.
+- Owned files: `cmd/worker/main.go`, `cmd/worker/distrust_main_test.go`, `internal/worker/distrust.go`, `internal/worker/distrust_test.go`, `internal/worker/client.go`, `internal/worker/enroll.go`, `internal/worker/export_test.go`, `deployments/systemd/minicloud-worker.service`, `tests/docs/systemd_worker_test.go`, `tests/review/worker_clock_source_test.go` (one allowlist entry, see report), `docs/runbooks/worker-distrust.md`, `docs/runbooks/remote-worker.md`, `docs/configuration.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5j.md`.
 
 ## Done
 
