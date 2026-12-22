@@ -147,6 +147,8 @@ It also must not learn anything from the attempt routes (SEC-025): the certifica
 - **Web UI login, OAuth, SSO.**
 - **AI CLI credentials** (ADR-0018 standing rule: provider credentials never leave their node).
 
+[Decided: V3-5h2] (ADR-0028 AM-13, RA-6 part): a developer or worker may reach the one coordinator over several routes (office LAN, VPN, public address). The worker and `mc` accept an ordered, comma-separated list of `https` URLs in `MINICLOUD_COORDINATOR_URL` (`docs/configuration.md`, "Several coordinator URLs"). Each host is verified under its own name against the same CA, and a request moves to the next URL only when the connection or the TLS handshake failed, before any byte of the request was sent. This adds routes to one cluster; it is not multi-tenancy and not several coordinators.
+
 ### 3.6 Threats
 
 [Proposed]
