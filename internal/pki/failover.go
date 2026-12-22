@@ -40,7 +40,11 @@ func ParseCoordinatorURLs(s string) ([]string, error) {
 		u, err := url.Parse(p)
 		if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" || u.User != nil ||
 			(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
-			return nil, fmt.Errorf("coordinator URL list: entry %d (%q) must be https://host[:port] when several URLs are given", i+1, p)
+			shown := "unparsable" // never echo a user:password typed into the URL
+			if err == nil {
+				shown = u.Redacted()
+			}
+			return nil, fmt.Errorf("coordinator URL list: entry %d (%s) must be https://host[:port] when several URLs are given", i+1, shown)
 		}
 		key := strings.ToLower(u.Host)
 		if seen[key] {
