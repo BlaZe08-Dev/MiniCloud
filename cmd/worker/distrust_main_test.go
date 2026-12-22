@@ -40,8 +40,9 @@ func TestWorkerMain_DistrustedExits78(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
 		marker, listed bool
+		empty          bool // the marker is the empty one distrust writes when the full one fails
 		want           int
-	}{{"marker", true, false, 78}, {"listed-ca", false, true, 78}, {"control", false, false, 1}} {
+	}{{"marker", true, false, false, 78}, {"empty-marker", true, false, true, 78}, {"listed-ca", false, true, false, 78}, {"control", false, false, false, 1}} {
 		t.Run(tc.name, func(t *testing.T) {
 			var hits atomic.Int64
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
@@ -57,7 +58,11 @@ func TestWorkerMain_DistrustedExits78(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.marker {
-				if err := os.WriteFile(filepath.Join(state, worker.DistrustMarkerFile), []byte("ab 2026-12-22T10:00:00Z why\n"), 0o600); err != nil {
+				body := []byte("ab 2026-12-22T10:00:00Z why\n")
+				if tc.empty {
+					body = nil
+				}
+				if err := os.WriteFile(filepath.Join(state, worker.DistrustMarkerFile), body, 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -83,7 +88,7 @@ func TestWorkerMain_DistrustedExits78(t *testing.T) {
 			if code != tc.want {
 				t.Fatalf("exit status %d, want %d; output:\n%s", code, tc.want, out.String())
 			}
-			if tc.want == 78 && !strings.Contains(out.String(), "worker distrusted: 2026-12-22T10:00:00Z why; re-enroll with a new CA (worker enroll)") {
+			if tc.want == 78 && !tc.empty && !strings.Contains(out.String(), "worker distrusted: 2026-12-22T10:00:00Z why; re-enroll with a new CA (worker enroll)") {
 				t.Fatalf("output names no distrust:\n%s", out.String())
 			}
 			if n := hits.Load(); n != 0 {
@@ -146,6 +151,39 @@ func TestRunDistrust_StateDir(t *testing.T) {
 		t.Fatalf("no undo printed:\n%s", out.String())
 	}
 	if _, err := os.Stat(filepath.Join(service, "node.key")); err == nil {
+		t.Fatal("node.key survived")
+	}
+}
+
+// TestRunDistrust_FailedWriteExits1 (F-V3-5j-audit-1 at the command): when distrusted-cas cannot be
+// written (here it is a directory, so the append really fails), the command still writes the marker
+// and deletes the key, then exits 1 naming the failed step and what to do now.
+func TestRunDistrust_FailedWriteExits1(t *testing.T) {
+	t.Setenv("MINICLOUD_NODE_CERT_FILE", "")
+	t.Setenv("MINICLOUD_NODE_KEY_FILE", "")
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	srv.Close()
+	dir := t.TempDir()
+	caFile := filepath.Join(dir, "ca.crt")
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, "state")
+	if err := os.MkdirAll(filepath.Join(state, worker.DistrustedCAsFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "node.key"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	code := runDistrust([]string{"--state-dir", state, "--ca-file", caFile}, &out, &errb)
+	if code != 1 || !strings.Contains(errb.String(), "recording the distrusted CA") || !strings.Contains(errb.String(), "systemctl stop") {
+		t.Fatalf("code %d stderr %q, want 1 naming the step and what to do", code, errb.String())
+	}
+	if _, err := os.Stat(filepath.Join(state, worker.DistrustMarkerFile)); err != nil {
+		t.Fatalf("no marker: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(state, "node.key")); err == nil {
 		t.Fatal("node.key survived")
 	}
 }

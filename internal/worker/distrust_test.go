@@ -245,7 +245,7 @@ func TestDistrust_OverridePaths(t *testing.T) {
 func TestDistrust_CrashBetweenSteps(t *testing.T) {
 	ca := pkitest.NewCA(t, dtNow)
 	caFile := dtWrite(t, t.TempDir(), "ca.crt", ca.CertPEM)
-	steps := []string{"list-written", "marker-written", "removed node.key", "removed node.key.new", "removed node.crt", "removed node.crt.new"}
+	steps := []string{"list-written", "marker-written", "removed node.key", "removed node.key.new", "removed node.crt.new", "removed node.crt"}
 	var seen []string
 	restore := worker.SetDistrustStepForTest(func(s string) error { seen = append(seen, s); return nil })
 	if err := worker.Distrust(dtIdentity(t), caFile, "", nil, dtNow, io.Discard); err != nil {

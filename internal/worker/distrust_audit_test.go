@@ -8,10 +8,14 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,56 +27,183 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/worker"
 )
 
-// TestAuditDistrust_WriteFailureLeavesIdentityAndMarker reproduces F-V3-5j-audit-1 (item 1):
-// when step 1 (writing distrusted-cas) or step 2 (writing DISTRUSTED) fails—as on a full disk—
-// Distrust returns immediately without attempting an empty marker and without deleting node.key or
-// node.crt, leaving the worker's identity intact.
-func TestAuditDistrust_WriteFailureLeavesIdentityAndMarker(t *testing.T) {
+// dtFaults makes the named Distrust operations fail: n > 0 fails the first n tries, n < 0 every try.
+func dtFaults(faults map[string]int) func() {
+	left := maps.Clone(faults)
+	var mu sync.Mutex
+	return worker.SetDistrustFaultForTest(func(op string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if n := left[op]; n != 0 {
+			left[op] = n - 1
+			return errors.New("simulated ENOSPC")
+		}
+		return nil
+	})
+}
+
+// TestAuditDistrust_WriteFailureStillDistrusts (F-V3-5j-audit-1, fix round 1): on a failed list
+// write, marker write or removal, distrust still runs every step: an empty marker stands in for a
+// full one, the node key always goes, failed writes are retried once after the removals, and any
+// step that still failed makes it return an error naming the step and what to do (exit 1). A second
+// run with the space back ends fully distrusted.
+func TestAuditDistrust_WriteFailureStillDistrusts(t *testing.T) {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	t.Cleanup(srv.Close)
 	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
 	caFile := dtWrite(t, t.TempDir(), "ca.crt", caPEM)
+	for _, tc := range []struct {
+		name    string
+		faults  map[string]int
+		wantErr string // "" = success
+		marker  string // "full", "empty" or "none"
+		list    bool
+		left    []string // identity files still there
+		blocked bool     // startup refused right after
+	}{
+		{"list-fails", map[string]int{"list": -1}, "distrusted-cas", "full", false, nil, true},
+		{"marker-fails", map[string]int{"marker": -1}, "DISTRUSTED", "empty", true, nil, true},
+		{"no-marker-at-all", map[string]int{"marker": -1, "empty-marker": -1}, "DISTRUSTED", "none", true, nil, true},
+		{"both-fail", map[string]int{"list": -1, "marker": -1}, "2 step(s) failed", "empty", false, nil, true},
+		{"nothing-writable", map[string]int{"list": -1, "marker": -1, "empty-marker": -1}, "node.crt: kept", "none", false, []string{"node.crt"}, false},
+		{"removal-fails", map[string]int{"remove node.key": -1}, "removing", "full", true, []string{"node.key"}, true},
+		{"retry-succeeds", map[string]int{"list": 1, "marker": 1, "empty-marker": 1}, "", "full", true, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := dtIdentity(t)
+			restore := dtFaults(tc.faults)
+			err := worker.Distrust(dir, caFile, "disk full", nil, dtNow, io.Discard)
+			restore()
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("distrust = %v, want success", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantErr) || !strings.Contains(err.Error(), "systemctl stop") ||
+				!strings.Contains(err.Error(), "run this same command again") {
+				t.Fatalf("distrust = %v, want an error naming %q and what to do", err, tc.wantErr)
+			}
+			info, merr := os.Stat(filepath.Join(dir, worker.DistrustMarkerFile))
+			switch got := map[bool]string{true: "none"}[merr != nil]; {
+			case got == "none" && tc.marker != "none", got == "" && tc.marker == "none",
+				got == "" && (info.Size() == 0) != (tc.marker == "empty"):
+				t.Fatalf("marker = %v %v, want %s", info, merr, tc.marker)
+			}
+			if _, lerr := os.Stat(filepath.Join(dir, worker.DistrustedCAsFile)); (lerr == nil) != tc.list {
+				t.Fatalf("list exists = %v, want %v", lerr == nil, tc.list)
+			}
+			for _, f := range []string{"node.key", "node.crt", "node.key.new", "node.crt.new"} {
+				_, ferr := os.Lstat(filepath.Join(dir, f))
+				if (ferr == nil) != slices.Contains(tc.left, f) {
+					t.Fatalf("%s exists = %v, want %v", f, ferr == nil, slices.Contains(tc.left, f))
+				}
+			}
+			if err := worker.CheckDistrusted(dir, caFile); errors.Is(err, worker.ErrDistrusted) != tc.blocked {
+				t.Fatalf("startup = %v, want refused %v", err, tc.blocked)
+			}
+			if err := worker.Distrust(dir, caFile, "disk full", nil, dtNow, io.Discard); err != nil {
+				t.Fatalf("second run = %v", err)
+			}
+			dtWantDistrusted(t, dir, caPEM)
+		})
+	}
+}
 
-	t.Run("list-write-fails", func(t *testing.T) {
+// TestAuditDistrust_HalfWrittenListLine: a last line of distrusted-cas left half written by a failed
+// append does not swallow the next fingerprint.
+func TestAuditDistrust_HalfWrittenListLine(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	caFile := dtWrite(t, t.TempDir(), "ca.crt", caPEM)
+	fp := worker.CAFingerprints(caPEM)[0]
+	for _, half := range []string{"0123abcd 2026-12-2", fp[:20]} {
 		dir := dtIdentity(t)
-		// Making distrusted-cas a directory forces appendSync to fail (EISDIR) even under any uid.
-		if err := os.Mkdir(filepath.Join(dir, worker.DistrustedCAsFile), 0o700); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, worker.DistrustedCAsFile), []byte(half), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		var out bytes.Buffer
-		err := worker.Distrust(dir, caFile, "disk full", nil, dtNow, &out)
-		if err == nil {
-			t.Fatal("Distrust succeeded despite unwritable distrusted-cas")
+		if err := worker.Distrust(dir, caFile, "", nil, dtNow, io.Discard); err != nil {
+			t.Fatal(err)
 		}
-		if _, lerr := os.Lstat(filepath.Join(dir, worker.DistrustMarkerFile)); lerr == nil {
-			t.Fatal("unexpected DISTRUSTED marker written")
+		list, _ := os.ReadFile(filepath.Join(dir, worker.DistrustedCAsFile))
+		if want := half + "\n" + fp + " " + dtNow.Format(time.RFC3339) + " no reason given\n"; string(list) != want {
+			t.Fatalf("list = %q, want %q", list, want)
 		}
-		if _, kerr := os.Lstat(filepath.Join(dir, "node.key")); kerr != nil {
-			t.Fatalf("node.key was deleted (%v); expected reproduction of F-V3-5j-audit-1 where it survives", kerr)
+		if err := os.Remove(filepath.Join(dir, worker.DistrustMarkerFile)); err != nil {
+			t.Fatal(err)
 		}
-	})
+		if err := worker.CheckDistrusted(dir, caFile); !errors.Is(err, worker.ErrDistrusted) {
+			t.Fatalf("startup with only the list = %v, want distrusted", err)
+		}
+	}
+}
 
-	t.Run("marker-write-fails", func(t *testing.T) {
-		dir := dtIdentity(t)
-		// Pre-creating DISTRUSTED as a non-empty directory makes exists(marker) true, so test via
-		// distrustStep("list-written") failing before step 2.
-		restore := worker.SetDistrustStepForTest(func(step string) error {
-			if step == "list-written" {
-				return errors.New("simulated ENOSPC")
+// TestAuditDistrust_EmptyMarkerStopsRunningWorker: when only the empty marker could be written, a
+// running worker still stops with the distrusted error (exit 78) within 2 s.
+func TestAuditDistrust_EmptyMarkerStopsRunningWorker(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	caFile := dtWrite(t, t.TempDir(), "ca.crt", caPEM)
+	c := &dtCoord{}
+	ts := httptest.NewServer(c)
+	t.Cleanup(ts.Close)
+	dir := dtIdentity(t)
+	cfg := &config.WorkerConfig{WorkerID: "w1", CoordinatorURL: ts.URL, TotalSlots: 1, HeartbeatInterval: time.Hour, NodeStateDir: dir}
+	done := make(chan error, 1)
+	go func() { done <- worker.NewAgent(cfg, executor.NewRegistry()).Run(context.Background()) }()
+	time.Sleep(200 * time.Millisecond)
+	restore := dtFaults(map[string]int{"list": -1, "marker": -1})
+	err := worker.Distrust(dir, caFile, "", nil, dtNow, io.Discard)
+	restore()
+	if err == nil {
+		t.Fatal("distrust succeeded with both writes failing")
+	}
+	if info, serr := os.Stat(filepath.Join(dir, worker.DistrustMarkerFile)); serr != nil || info.Size() != 0 {
+		t.Fatalf("marker = %v %v, want empty", info, serr)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, worker.ErrDistrusted) {
+			t.Fatalf("Run = %v, want the distrusted error", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not return within 2 s of the empty marker")
+	}
+}
+
+// TestAuditDistrust_DuringEnroll (F-V3-5j-audit-2): a distrust of the CA landing while Enroll writes
+// the new pair keeps the marker, destroys the new pair and returns the distrusted error.
+func TestAuditDistrust_DuringEnroll(t *testing.T) {
+	srv, repo, caFile, _ := authCoordinator(t)
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.WorkerConfig{CoordinatorURL: srv.URL, CAFile: caFile, NodeStateDir: dir}
+	restore := worker.SetRenewStepForTest(func(s string) error {
+		if s == "cert-installed" {
+			if err := worker.Distrust(dir, caFile, "mid-enroll", nil, dtNow, io.Discard); err != nil {
+				t.Errorf("distrust: %v", err)
 			}
-			return nil
-		})
-		defer restore()
-
-		var out bytes.Buffer
-		err := worker.Distrust(dir, caFile, "disk full", nil, dtNow, &out)
-		if err == nil {
-			t.Fatal("Distrust succeeded despite step failure")
 		}
-		if _, kerr := os.Lstat(filepath.Join(dir, "node.key")); kerr != nil {
-			t.Fatalf("node.key was deleted (%v); expected reproduction of F-V3-5j-audit-1 where it survives", kerr)
-		}
+		return nil
 	})
+	_, _, err := worker.Enroll(context.Background(), cfg, newEnrollToken(t, repo, nil), "n", false)
+	restore()
+	if err == nil || !strings.Contains(err.Error(), "this CA was distrusted") {
+		t.Fatalf("enroll = %v, want the distrusted error", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, worker.DistrustMarkerFile)); err != nil {
+		t.Fatalf("marker gone: %v", err)
+	}
+	for _, f := range []string{"node.key", "node.crt", "node.key.new", "node.crt.new"} {
+		if _, err := os.Lstat(filepath.Join(dir, f)); err == nil {
+			t.Fatalf("%s survived", f)
+		}
+	}
+	if err := worker.CheckDistrusted(dir, caFile); !errors.Is(err, worker.ErrDistrusted) {
+		t.Fatalf("startup = %v, want distrusted", err)
+	}
 }
 
 // TestAuditDistrust_FullSlotPoolExits78 (item 5): when TotalSlots is full and the poll loop is
