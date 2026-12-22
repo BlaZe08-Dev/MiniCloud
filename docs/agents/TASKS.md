@@ -437,6 +437,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: fix F1–F5 from `docs/agents/reviews/V3-5e-audit.md` (`verify-release` compares current tree and `DIST_DIR` against fresh clones and `release` refuses `v2+`/non-reproducible tags, `deployments/docker-compose.yml` parameterizes container/volume/port, README loads `.env` + warns/shows isolated setup + checks postgres job, ADR-0028 Section 7.2/7.3 updated, `verify-release` traps `INT TERM HUP`, `build-worker-static` adds `-trimpath`).
 - Owned files: `Makefile`, `deployments/docker-compose.yml`, `README.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
 
+### V3-5a2-audit — Audit V3-5a2 Mint backup mover + V3-5a minor fixes
+- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5a2-audit`, from `origin/agent/gemini/V3-5a2` (`5000922`) + `origin/main` (`6167ff2`). Status: done, verdict CHANGES REQUESTED (2 major, 4 minor, 1 nit; 10 auditor mutants, 1 survived everything; added tests: 4 pass, 4 fail as F1 to F4 evidence).
+- Owned files: `docs/agents/reviews/V3-5a2-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5a2-audit.md`, `tests/integration/backup_mover_audit_test.go`.
+
 ## Done
 
 | ID | Title | Merged in |
