@@ -236,7 +236,10 @@ func TestBackupMover_RetentionKeepsNewestNAndWeekly(t *testing.T) {
 		w2Mon,
 		w3Mon,
 	} {
-		writeMoverPair(t, m.archive, dumpNameAt(ts), "dump-"+ts.Format("20060102"))
+		n := dumpNameAt(ts)
+		writeMoverPair(t, m.archive, n, "dump-"+ts.Format("20060102"))
+		_ = os.Chtimes(filepath.Join(m.archive, n), ts, ts)
+		_ = os.Chtimes(filepath.Join(m.archive, n+".sha256"), ts, ts)
 	}
 
 	// With --keep-days 3 --keep-weekly 2 --keep-min 2:
@@ -277,17 +280,30 @@ func TestBackupMover_RetentionKeepsNewestNAndWeekly(t *testing.T) {
 
 func TestBackupMover_FloodGuardStopsAtLimit(t *testing.T) {
 	m := newMoverEnv(t)
-	d1 := dumpNameAt(time.Now().UTC().Add(-3 * time.Hour))
-	d2 := dumpNameAt(time.Now().UTC().Add(-2 * time.Hour))
-	d3 := dumpNameAt(time.Now().UTC().Add(-1 * time.Hour))
+	d1 := dumpNameAt(time.Now().UTC().Add(-4 * time.Hour))
+	d2 := dumpNameAt(time.Now().UTC().Add(-3 * time.Hour))
+	d3 := dumpNameAt(time.Now().UTC().Add(-2 * time.Hour))
+	dHuge := dumpNameAt(time.Now().UTC().Add(-1 * time.Hour))
 	writeMoverPair(t, m.incoming, d1, strings.Repeat("a", 10))
 	writeMoverPair(t, m.incoming, d2, strings.Repeat("b", 15))
 	writeMoverPair(t, m.incoming, d3, "c")
+	writeMoverPair(t, m.incoming, dHuge, strings.Repeat("z", 25))
 
-	// Limit 20 bytes: d1 (10) fits, d2 (15 -> total 25 > 20) trips flood guard and stops.
+	// Ensure arrival order d1, d2, d3, dHuge via mtime.
+	base := time.Now().Add(-10 * time.Minute)
+	for i, n := range []string{d1, d2, d3, dHuge} {
+		ts := base.Add(time.Duration(i) * time.Minute)
+		_ = os.Chtimes(filepath.Join(m.incoming, n+".sha256"), ts, ts)
+	}
+
+	// Limit 20 bytes:
+	// - d1 (10) fits -> archived
+	// - d2 (15 -> total 25 > 20, <= 20 limit) skipped, left in incoming for tomorrow
+	// - d3 (1 -> total 11 <= 20) fits -> archived (F1: no head-of-line blocking)
+	// - dHuge (25 > 20 whole daily limit) -> quarantined with alert
 	code, out := m.run("--max-bytes-per-day", "20")
-	if code == 0 || !strings.Contains(out, "incoming over limit") {
-		t.Fatalf("flood guard exit %d %q, want non-zero and incoming over limit", code, out)
+	if code == 0 || !strings.Contains(out, "incoming over limit") || !strings.Contains(out, "exceeds daily limit") {
+		t.Fatalf("flood guard exit %d %q, want non-zero with over-limit and exceeds-daily-limit alerts", code, out)
 	}
 	if _, err := os.Stat(filepath.Join(m.archive, d1)); err != nil {
 		t.Fatalf("d1 should have been archived: %v", err)
@@ -298,20 +314,20 @@ func TestBackupMover_FloodGuardStopsAtLimit(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(m.archive, d2)); !os.IsNotExist(err) {
 		t.Fatalf("d2 should not be in archive")
 	}
+	if _, err := os.Stat(filepath.Join(m.archive, d3)); err != nil {
+		t.Fatalf("d3 should have been archived after d2 was skipped: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(m.quarantine, dHuge)); err != nil {
+		t.Fatalf("dHuge should have been quarantined: %v", err)
+	}
 
-	// Second run on the same day with a 1-byte file d3: still refused ("accept nothing more that day").
-	if err := os.Remove(filepath.Join(m.incoming, d2)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(m.incoming, d2+".sha256")); err != nil {
-		t.Fatal(err)
-	}
+	// Second run on the same day: d2 (15) still does not fit (11+15 > 20), stays in incoming.
 	code, out = m.run("--max-bytes-per-day", "20")
 	if code == 0 || !strings.Contains(out, "incoming over limit") {
 		t.Fatalf("second run same day exit %d %q, want non-zero and incoming over limit", code, out)
 	}
-	if _, err := os.Stat(filepath.Join(m.archive, d3)); !os.IsNotExist(err) {
-		t.Fatalf("d3 should not be accepted on the same day after flood guard tripped")
+	if _, err := os.Stat(filepath.Join(m.incoming, d2)); err != nil {
+		t.Fatalf("d2 should still be in incoming: %v", err)
 	}
 }
 
@@ -334,5 +350,202 @@ func TestBackupMover_NothingDeletedFromArchiveExceptByRetention(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(m.archive, oldKept))
 	if err != nil || string(got) != "precious-archive" {
 		t.Fatalf("archive %s altered or deleted: %q (err %v)", oldKept, got, err)
+	}
+}
+
+func (m *moverEnv) runWithPath(binDir string, extraArgs ...string) (int, string) {
+	m.t.Helper()
+	args := append([]string{
+		m.script,
+		"--incoming", m.incoming,
+		"--archive", m.archive,
+		"--quarantine", m.quarantine,
+	}, extraArgs...)
+	cmd := exec.Command("bash", args...)
+	cmd.Env = append(os.Environ(), "PATH="+binDir+":"+os.Getenv("PATH"))
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return 0, string(out)
+	}
+	if ee, ok := err.(*exec.ExitError); ok {
+		return ee.ExitCode(), string(out)
+	}
+	m.t.Fatalf("run %v: %v", args, err)
+	return -1, ""
+}
+
+// F2: names dated > 1 day in the future are quarantined; retention uses archive/.index arrival time, not filename.
+func TestBackupMover_FutureDatedRefusedAndArrivalRecordUsed(t *testing.T) {
+	m := newMoverEnv(t)
+	future := dumpNameAt(time.Now().UTC().Add(48 * time.Hour))
+	writeMoverPair(t, m.incoming, future, "future-junk")
+
+	// Old-named dump that arrives today must be treated as arriving today (kept by --keep-days 7),
+	// while a dump that arrived 30 days ago (even with a newer-looking name within 1 day) is pruned.
+	oldNameArrivesToday := dumpNameAt(time.Now().UTC().Add(-60 * 24 * time.Hour))
+	writeMoverPair(t, m.incoming, oldNameArrivesToday, "arrived-today")
+
+	arrivedLongAgo := dumpNameAt(time.Now().UTC().Add(-1 * time.Hour))
+	writeMoverPair(t, m.archive, arrivedLongAgo, "arrived-30d-ago")
+	longAgo := time.Now().UTC().Add(-30 * 24 * time.Hour)
+	_ = os.Chtimes(filepath.Join(m.archive, arrivedLongAgo), longAgo, longAgo)
+	_ = os.Chtimes(filepath.Join(m.archive, arrivedLongAgo+".sha256"), longAgo, longAgo)
+
+	code, out := m.run("--keep-days", "7", "--keep-weekly", "0", "--keep-min", "1")
+	if code == 0 || !strings.Contains(out, "future-dated dump name refused") {
+		t.Fatalf("expected non-zero and future-dated alert, got exit %d %q", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(m.quarantine, future)); err != nil {
+		t.Fatalf("future-dated dump not quarantined: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(m.archive, oldNameArrivesToday)); err != nil {
+		t.Fatalf("dump that arrived today should be kept by arrival record: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(m.archive, arrivedLongAgo)); !os.IsNotExist(err) {
+		t.Fatalf("dump that arrived 30d ago should have been pruned despite recent name")
+	}
+}
+
+// F3: crash after moving .sha256 first (leaving .dump in incoming/) is repaired on next run.
+func TestBackupMover_CrashMidMoveSha256First(t *testing.T) {
+	m := newMoverEnv(t)
+	n := dumpNameAt(time.Now().UTC().Add(-time.Hour))
+	writeMoverPair(t, m.incoming, n, "crash-body")
+	if err := os.Rename(filepath.Join(m.incoming, n+".sha256"), filepath.Join(m.archive, n+".sha256")); err != nil {
+		t.Fatal(err)
+	}
+	code, out := m.run()
+	if code != 0 || !strings.Contains(out, "repaired: moved "+n+" to archive") {
+		t.Fatalf("repair exit %d %q, want 0 and repaired message", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(m.archive, n)); err != nil {
+		t.Fatalf("repaired dump missing from archive: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(m.incoming, n)); !os.IsNotExist(err) {
+		t.Fatalf("repaired dump still in incoming")
+	}
+}
+
+// F5: post-move checksum mismatch quarantines the archived copy so a later valid send is accepted.
+func TestBackupMover_PostMoveChecksumMismatchQuarantined(t *testing.T) {
+	m := newMoverEnv(t)
+	n := dumpNameAt(time.Now().UTC().Add(-time.Hour))
+	writeMoverPair(t, m.incoming, n, "good-bytes")
+
+	// Wrap mv in PATH so moving the dump into archive corrupts its contents on the first run.
+	binDir := t.TempDir()
+	marker := filepath.Join(binDir, "corrupt-once")
+	if err := os.WriteFile(marker, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mvWrap := "#!/usr/bin/env bash\n" +
+		"/usr/bin/mv \"$@\"\n" +
+		"rc=$?\n" +
+		"if [ -f " + marker + " ] && [[ \"${*}\" == *\"" + filepath.Join(m.archive, n) + "\"* ]] && [[ \"${*}\" != *\".sha256\"* ]]; then\n" +
+		"  rm -f " + marker + "\n" +
+		"  printf 'CORRUPT' > " + filepath.Join(m.archive, n) + "\n" +
+		"fi\n" +
+		"exit $rc\n"
+	if err := os.WriteFile(filepath.Join(binDir, "mv"), []byte(mvWrap), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := m.runWithPath(binDir)
+	if code == 0 || !strings.Contains(out, "archived checksum mismatch after move") {
+		t.Fatalf("expected post-move mismatch alert, got exit %d %q", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(m.archive, n)); !os.IsNotExist(err) {
+		t.Fatalf("corrupt dump left in archive")
+	}
+	if _, err := os.Stat(filepath.Join(m.quarantine, n)); err != nil {
+		t.Fatalf("corrupt dump not quarantined: %v", err)
+	}
+
+	// Subsequent valid send of the same name must now be accepted.
+	writeMoverPair(t, m.incoming, n, "good-bytes")
+	code, out = m.run()
+	if code != 0 || !strings.Contains(out, "archived: "+n) {
+		t.Fatalf("resend after quarantine failed: exit %d %q", code, out)
+	}
+}
+
+// F6: quarantine age limit prunes old items with alert; size cap alerts without deleting younger items.
+func TestBackupMover_QuarantineCapAndAgeLimit(t *testing.T) {
+	m := newMoverEnv(t)
+	youngQ := filepath.Join(m.quarantine, "young.dump")
+	oldQ := filepath.Join(m.quarantine, "old.dump")
+	if err := os.WriteFile(youngQ, []byte(strings.Repeat("y", 50)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldQ, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Now().Add(-35 * 24 * time.Hour)
+	_ = os.Chtimes(oldQ, oldTime, oldTime)
+
+	code, out := m.run("--quarantine-max-days", "30", "--quarantine-max-bytes", "20")
+	if code == 0 || !strings.Contains(out, "quarantine age limit hit") || !strings.Contains(out, "quarantine over size cap") {
+		t.Fatalf("expected age + size alerts, got exit %d %q", code, out)
+	}
+	if _, err := os.Stat(oldQ); !os.IsNotExist(err) {
+		t.Fatalf("old quarantine item should have been pruned")
+	}
+	if _, err := os.Stat(youngQ); err != nil {
+		t.Fatalf("young quarantine item must never be deleted even when over size cap: %v", err)
+	}
+}
+
+// F7: lone .sha256 waits --orphan-hours before quarantine, same as lone .dump.
+func TestBackupMover_LoneSha256WaitsOrphanHours(t *testing.T) {
+	m := newMoverEnv(t)
+	fresh := dumpNameAt(time.Now().UTC().Add(-time.Hour))
+	old := dumpNameAt(time.Now().UTC().Add(-48 * time.Hour))
+	if err := os.WriteFile(filepath.Join(m.incoming, fresh+".sha256"), []byte(moverSha([]byte("a"))+"  "+fresh+"\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	oldShaPath := filepath.Join(m.incoming, old+".sha256")
+	if err := os.WriteFile(oldShaPath, []byte(moverSha([]byte("b"))+"  "+old+"\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Now().Add(-25 * time.Hour)
+	_ = os.Chtimes(oldShaPath, oldTime, oldTime)
+
+	code, out := m.run("--orphan-hours", "24")
+	if code == 0 || !strings.Contains(out, "quarantined: "+old+".sha256") {
+		t.Fatalf("expected old lone sha256 quarantined, got exit %d %q", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(m.incoming, fresh+".sha256")); err != nil {
+		t.Fatalf("fresh lone sha256 should remain in incoming: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(m.quarantine, old+".sha256")); err != nil {
+		t.Fatalf("old lone sha256 missing from quarantine: %v", err)
+	}
+}
+
+// Catches surviving mutant `mv -n` -> `mv -f`: a file planted in archive/ after the duplicate check
+// must not be overwritten by mv.
+func TestBackupMover_NoOverwriteCatchesMvF(t *testing.T) {
+	m := newMoverEnv(t)
+	n := dumpNameAt(time.Now().UTC().Add(-time.Hour))
+	writeMoverPair(t, m.incoming, n, "attacker-overwrite")
+
+	binDir := t.TempDir()
+	planted := filepath.Join(m.archive, n)
+	statWrap := "#!/usr/bin/env bash\n" +
+		"if [ \"$1\" = \"-c\" ] && [ \"$2\" = \"%s\" ] && [ \"$4\" = \"" + filepath.Join(m.incoming, n) + "\" ]; then\n" +
+		"  printf 'precious-archive' > " + planted + "\n" +
+		"fi\n" +
+		"exec /usr/bin/stat \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(binDir, "stat"), []byte(statWrap), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _ := m.runWithPath(binDir)
+	if code == 0 {
+		t.Fatalf("expected non-zero when archive file appeared before mv -n")
+	}
+	got, err := os.ReadFile(planted)
+	if err != nil || string(got) != "precious-archive" {
+		t.Fatalf("archive file overwritten! got %q (err %v), want precious-archive", got, err)
 	}
 }

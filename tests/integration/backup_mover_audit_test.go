@@ -102,7 +102,10 @@ func TestBackupMoverAudit_RetentionYearBoundaryAndSmallArchive(t *testing.T) {
 	w2 := time.Date(2021, 1, 4, 10, 0, 0, 0, time.UTC)   // 2021-W01
 	w0 := time.Date(2020, 12, 21, 10, 0, 0, 0, time.UTC) // 2020-W52
 	for _, ts := range []time.Time{w0, w1, w2} {
-		writeMoverPair(t, m.archive, dumpNameAt(ts), "d")
+		n := dumpNameAt(ts)
+		writeMoverPair(t, m.archive, n, "d")
+		_ = os.Chtimes(filepath.Join(m.archive, n), ts, ts)
+		_ = os.Chtimes(filepath.Join(m.archive, n+".sha256"), ts, ts)
 	}
 	// keep-days 0 so all are "old"; keep-weekly 2 keeps newest two ISO weeks: 2021-W01 and 2020-W53.
 	m.run("--keep-days", "1", "--keep-weekly", "2", "--keep-min", "0")
