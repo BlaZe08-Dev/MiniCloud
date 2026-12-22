@@ -30,11 +30,11 @@ make build
 sudo install -m 0755 -o root -g root bin/coordinator bin/worker /usr/local/lib/minicloud/
 ```
 
-Copy your TLS files (`ca.crt`, `ca.key`, `server.crt`, `server.key`) into `/etc/minicloud/tls/` with `root:minicloud` `0640` (do **not** put `admin.tok` in `/etc/minicloud/` — the coordinator does not read it), then remove the old `ca.key`, `server.crt`, and `server.key` from `~/.config/minicloud-tls/` so only `admin.tok`, `ca.crt`, and `mc.env` remain in your home directory:
+Copy your TLS files into `/etc/minicloud/tls/`: `ca.crt` and `server.crt` as `root:minicloud` `0640`, and `ca.key` and `server.key` as `minicloud:minicloud` `0400` (required by `pki.ReadKeyFile` in `internal/pki/pki.go`; `ProtectSystem=full` keeps `/etc` read-only for the service). Do **not** put `admin.tok` in `/etc/minicloud/` — the coordinator does not read it. Keep the originals in `~/.config/minicloud-tls/` until the service is running, `/readyz` answers, and `sudo cmp` confirms every copy in Section 3:
 
 ```bash
-sudo install -m 0640 -o root -g minicloud "$HOME/.config/minicloud-tls/ca.crt" "$HOME/.config/minicloud-tls/ca.key" "$HOME/.config/minicloud-tls/server.crt" "$HOME/.config/minicloud-tls/server.key" /etc/minicloud/tls/
-rm -f "$HOME/.config/minicloud-tls/ca.key" "$HOME/.config/minicloud-tls/server.crt" "$HOME/.config/minicloud-tls/server.key"
+sudo install -m 0640 -o root -g minicloud "$HOME/.config/minicloud-tls/ca.crt" "$HOME/.config/minicloud-tls/server.crt" /etc/minicloud/tls/
+sudo install -m 0400 -o minicloud -g minicloud "$HOME/.config/minicloud-tls/ca.key" "$HOME/.config/minicloud-tls/server.key" /etc/minicloud/tls/
 ```
 
 ---
@@ -76,11 +76,22 @@ sudo systemd-analyze verify /etc/systemd/system/minicloud-coordinator.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now minicloud-coordinator.service
 sudo systemctl status minicloud-coordinator.service --no-pager
+curl --cacert "$HOME/.config/minicloud-tls/ca.crt" https://127.0.0.1:8443/readyz
 ```
 
-**Switching from manual start to systemd:** only one coordinator can bind port `8443`. Stop any terminal-started `./bin/coordinator` (Ctrl-C or `SIGTERM`) before starting `minicloud-coordinator.service`, and stop `minicloud-coordinator.service` before running `./bin/coordinator` by hand.
+Once `/readyz` answers `{"status":"ready"}`, compare every installed TLS file against its original in `~/.config/minicloud-tls/` and remove `ca.key`, `server.crt`, and `server.key` from your home directory **only** if all four comparisons pass (so `admin.tok`, `ca.crt`, and `mc.env` remain):
 
-**Running `admin bootstrap` or `ca issue-server` against `/etc/minicloud/`:** use `systemd-run` with `EnvironmentFile=/etc/minicloud/coordinator.service.env` so only root/`minicloud` reads the file, `MINICLOUD_DATABASE_URL` never appears on a command line, and no copy of `ca.key` stays in your home directory. Write `admin.tok` straight into a `0600` file (never print it to the terminal):
+```bash
+sudo cmp -s "$HOME/.config/minicloud-tls/ca.crt" /etc/minicloud/tls/ca.crt && \
+sudo cmp -s "$HOME/.config/minicloud-tls/ca.key" /etc/minicloud/tls/ca.key && \
+sudo cmp -s "$HOME/.config/minicloud-tls/server.crt" /etc/minicloud/tls/server.crt && \
+sudo cmp -s "$HOME/.config/minicloud-tls/server.key" /etc/minicloud/tls/server.key && \
+rm -f "$HOME/.config/minicloud-tls/ca.key" "$HOME/.config/minicloud-tls/server.crt" "$HOME/.config/minicloud-tls/server.key"
+```
+
+**Switching from manual start to systemd:** only one coordinator can bind port `8443`. Stop any terminal-started `./bin/coordinator` (Ctrl-C or `SIGTERM`) before starting `minicloud-coordinator.service`, and stop `minicloud-coordinator.service` before running `./bin/coordinator` by hand. Note that after removing `ca.key`, `server.crt`, and `server.key` from `~/.config/minicloud-tls/`, your old `coordinator.env` points at files that are gone: remove or archive `coordinator.env` so you do not use it by mistake, and if you ever need a manual run after stopping the service, run it as `minicloud` with `/etc/minicloud/coordinator.service.env` via `systemd-run --uid=minicloud --gid=minicloud --property=EnvironmentFile=/etc/minicloud/coordinator.service.env`.
+
+**Running `admin bootstrap` (first installation only):** `admin bootstrap` is for a first installation when no admin token exists yet — on an existing setup, skip this step and keep your existing `~/.config/minicloud-tls/admin.tok`. Use `systemd-run` with `EnvironmentFile=/etc/minicloud/coordinator.service.env` so only root/`minicloud` reads the file, `MINICLOUD_DATABASE_URL` never appears on a command line, and no copy of `ca.key` stays in your home directory. Write `admin.tok` straight into a `0600` file (never print it to the terminal):
 
 ```bash
 (umask 077; set -C; sudo systemd-run --pipe --wait --quiet --uid=minicloud --gid=minicloud \
@@ -89,18 +100,30 @@ sudo systemctl status minicloud-coordinator.service --no-pager
   > "$HOME/.config/minicloud-tls/admin.tok")
 ```
 
-To reissue the server certificate later (since `/etc/minicloud/tls/` is `0750 root:minicloud`, run `ca issue-server` as root and restore `root:minicloud` `0640` on the updated server files):
+**Reissuing the server certificate later:** because `ca.key` is owned by `minicloud` (`0400`) and `/etc/minicloud/tls/` is owned by `root` (`0750`), neither `root` nor `minicloud` can run `ca issue-server` directly into `/etc/minicloud/tls/`. Instead, issue into an empty `0700` work directory owned by `minicloud`, overriding the two output paths with `/usr/bin/env` (because `EnvironmentFile=` overrides `Environment=`), then install the new files and restart. Chaining with `&&` ensures a failed step never touches the working certificate:
 
 ```bash
-sudo systemctl stop minicloud-coordinator 2>/dev/null || true
-sudo systemd-run --pipe --wait --quiet \
+sudo install -d -m 0700 -o minicloud -g minicloud /var/lib/minicloud-issue && \
+sudo systemd-run --pipe --wait --quiet --uid=minicloud --gid=minicloud \
   --property=EnvironmentFile=/etc/minicloud/coordinator.service.env \
-  /usr/local/lib/minicloud/coordinator ca issue-server \
-  --host mc-coord --host 192.168.1.25 --host 100.80.20.31 --host 127.0.0.1 --force
-sudo chown root:minicloud /etc/minicloud/tls/server.crt /etc/minicloud/tls/server.key
-sudo chmod 0640 /etc/minicloud/tls/server.crt /etc/minicloud/tls/server.key
-sudo systemctl start minicloud-coordinator
+  /usr/bin/env \
+    MINICLOUD_TLS_CERT_FILE=/var/lib/minicloud-issue/server.crt \
+    MINICLOUD_TLS_KEY_FILE=/var/lib/minicloud-issue/server.key \
+    /usr/local/lib/minicloud/coordinator ca issue-server \
+    --host mc-coord --host 192.168.1.25 --host 100.80.20.31 --host 127.0.0.1 && \
+sudo install -m 0640 -o root -g minicloud /var/lib/minicloud-issue/server.crt /etc/minicloud/tls/server.crt && \
+sudo install -m 0400 -o minicloud -g minicloud /var/lib/minicloud-issue/server.key /etc/minicloud/tls/server.key && \
+sudo rm -rf /var/lib/minicloud-issue && \
+sudo systemctl restart minicloud-coordinator
 ```
+
+**Check `127.0.0.1` in the server certificate before Section 4:** both `zorin-1` and `mc` connect to `https://127.0.0.1:8443`. Check the installed certificate's SANs:
+
+```bash
+openssl x509 -in /etc/minicloud/tls/server.crt -noout -ext subjectAltName
+```
+
+If `IP Address:127.0.0.1` is missing, run the reissue command above **before** starting Section 4.
 
 ---
 
@@ -121,8 +144,10 @@ On **Zorin (machine 1)** `[Not run: V3-5g]` (follows [Remote Worker](remote-work
    ```bash
    sudo install -d -m 0700 -o minicloud -g minicloud /var/lib/minicloud-worker
    ```
-3. Create a single-use enrollment token (`mc` uses `mc.env` with `MINICLOUD_COORDINATOR_URL=https://127.0.0.1:8443`, `MINICLOUD_CA_FILE`, and `MINICLOUD_TOKEN_FILE`; do **not** pass `--node`, which is only for re-keying an existing node ID), and place it in a `0600` file readable by `minicloud`:
+3. Create a single-use enrollment token (`mc` uses `mc.env` with `MINICLOUD_COORDINATOR_URL=https://127.0.0.1:8443`, `MINICLOUD_CA_FILE`, and `MINICLOUD_TOKEN_FILE`; if `mc.env` still points at a LAN IP such as `192.168.1.25`, update `MINICLOUD_COORDINATOR_URL=https://127.0.0.1:8443` first so `mc` works in both places with no network; do **not** pass `--node`, which is only for re-keying an existing node ID), and place it in a `0600` file readable by `minicloud`:
    ```bash
+   cd ~/MiniCloud
+   . "$HOME/.config/minicloud-tls/mc.env"
    (umask 077; ./bin/mc admin enroll-token create --expires 1h > "$HOME/.config/minicloud-tls/enroll.tok")
    sudo install -m 0600 -o minicloud -g minicloud "$HOME/.config/minicloud-tls/enroll.tok" /var/lib/minicloud-worker/enroll.tok
    rm -f "$HOME/.config/minicloud-tls/enroll.tok"
@@ -155,6 +180,8 @@ On **Zorin (machine 1)** `[Not run: V3-5g]` (follows [Remote Worker](remote-work
 On **Zorin (machine 1)**:
 
 ```bash
+cd ~/MiniCloud
+. "$HOME/.config/minicloud-tls/mc.env"
 systemctl status minicloud-coordinator minicloud-worker-local --no-pager
 journalctl -u minicloud-coordinator -u minicloud-worker-local -n 30 --no-pager
 curl --cacert "$HOME/.config/minicloud-tls/ca.crt" https://127.0.0.1:8443/readyz

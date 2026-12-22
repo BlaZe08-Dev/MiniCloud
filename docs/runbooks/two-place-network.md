@@ -20,17 +20,21 @@ In `MINICLOUD_AUTH_MODE=on`, set `MINICLOUD_HTTP_ADDR=0.0.0.0:8443` in `/etc/min
 
 ## 2. Reissue the server certificate with all names (**Generic** feature, **Owner setup** values)
 
-Stop the coordinator on **Zorin (machine 1)** and reissue the server certificate once using `/etc/minicloud/coordinator.service.env` (see [Coordinator & Local Worker](coordinator.md#3-install-and-start-the-coordinator-unit-generic-template-owner-setup-on-zorin)) to include `mc-coord`, the home LAN IP, the Tailscale IP, and `127.0.0.1` `[Not run: V3-5g]`:
+On **Zorin (machine 1)**, reissue the server certificate into an empty `0700` work directory owned by `minicloud` using `/etc/minicloud/coordinator.service.env` (see [Coordinator & Local Worker](coordinator.md#3-install-and-start-the-coordinator-unit-generic-template-owner-setup-on-zorin)) to include `mc-coord`, the home LAN IP, the Tailscale IP, and `127.0.0.1`. Overriding `MINICLOUD_TLS_CERT_FILE` and `MINICLOUD_TLS_KEY_FILE` with `/usr/bin/env` (paths only, no secret) and chaining with `&&` ensures a failed step never touches the working certificate `[Not run: V3-5g]`:
 
 ```bash
-sudo systemctl stop minicloud-coordinator 2>/dev/null || true
-sudo systemd-run --pipe --wait --quiet \
+sudo install -d -m 0700 -o minicloud -g minicloud /var/lib/minicloud-issue && \
+sudo systemd-run --pipe --wait --quiet --uid=minicloud --gid=minicloud \
   --property=EnvironmentFile=/etc/minicloud/coordinator.service.env \
-  /usr/local/lib/minicloud/coordinator ca issue-server \
-  --host mc-coord --host 192.168.1.25 --host 100.80.20.31 --host 127.0.0.1 --force
-sudo chown root:minicloud /etc/minicloud/tls/server.crt /etc/minicloud/tls/server.key
-sudo chmod 0640 /etc/minicloud/tls/server.crt /etc/minicloud/tls/server.key
-sudo systemctl start minicloud-coordinator
+  /usr/bin/env \
+    MINICLOUD_TLS_CERT_FILE=/var/lib/minicloud-issue/server.crt \
+    MINICLOUD_TLS_KEY_FILE=/var/lib/minicloud-issue/server.key \
+    /usr/local/lib/minicloud/coordinator ca issue-server \
+    --host mc-coord --host 192.168.1.25 --host 100.80.20.31 --host 127.0.0.1 && \
+sudo install -m 0640 -o root -g minicloud /var/lib/minicloud-issue/server.crt /etc/minicloud/tls/server.crt && \
+sudo install -m 0400 -o minicloud -g minicloud /var/lib/minicloud-issue/server.key /etc/minicloud/tls/server.key && \
+sudo rm -rf /var/lib/minicloud-issue && \
+sudo systemctl restart minicloud-coordinator
 ```
 
 Workers trust `ca.crt`, so Mint needs no certificate change.

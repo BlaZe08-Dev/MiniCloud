@@ -17,6 +17,9 @@ var (
 	mdInlineLinkRe = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`)
 	atxHeadingRe   = regexp.MustCompile(`^#{1,6}\s+(.+?)(?:\s+#+\s*)?$`)
 	lineAnchorRe   = regexp.MustCompile(`^L[0-9]+(?:-L[0-9]+)?$`)
+	keyModeRe      = regexp.MustCompile(`(?:^|\s)(?:install\b[^#\n]*?-m\s+|chmod\s+)([0-7]{3,4})\b`)
+	keySymChmodRe  = regexp.MustCompile(`(?:^|\s)chmod\s+(?:[ugoa]*[+=][rwxXst]*[go][rwx]*|a\+)`)
+	shellCmdSepRe  = regexp.MustCompile(`\s*(?:&&|\|\||;)\s*`)
 )
 
 func TestRunbooksAndSystemdEnvVarsExistInCodeOrScripts(t *testing.T) {
@@ -200,4 +203,58 @@ func githubSlug(heading string) string {
 		}
 	}
 	return b.String()
+}
+
+// TestRunbooksKeyFilesHaveNoGroupOrOtherBits guards that no runbook installs or chmods a *.key
+// file with group or other permission bits (pki.ReadKeyFile rejects mode & 0077 != 0).
+func TestRunbooksKeyFilesHaveNoGroupOrOtherBits(t *testing.T) {
+	root := findRepoRoot(t)
+	runbooksDir := filepath.Join(root, "docs", "runbooks")
+
+	entries, err := os.ReadDir(runbooksDir)
+	if err != nil {
+		t.Fatalf("readdir %s: %v", runbooksDir, err)
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		path := filepath.Join(runbooksDir, entry.Name())
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		lines := strings.Split(string(b), "\n")
+		for i := 0; i < len(lines); i++ {
+			startLine := i + 1
+			joined := lines[i]
+			for strings.HasSuffix(strings.TrimRight(joined, " \t"), "\\") && i+1 < len(lines) {
+				joined = strings.TrimSuffix(strings.TrimRight(joined, " \t"), "\\") + " " + strings.TrimSpace(lines[i+1])
+				i++
+			}
+			if !strings.Contains(joined, ".key") {
+				continue
+			}
+			for _, cmd := range shellCmdSepRe.Split(joined, -1) {
+				if !strings.Contains(cmd, ".key") {
+					continue
+				}
+				for _, m := range keyModeRe.FindAllStringSubmatch(cmd, -1) {
+					mode, err := strconv.ParseUint(m[1], 8, 32)
+					if err != nil {
+						t.Fatalf("docs/runbooks/%s:%d parse mode %q: %v", entry.Name(), startLine, m[1], err)
+					}
+					if mode&0o077 != 0 {
+						t.Errorf("docs/runbooks/%s:%d sets mode %s on a *.key file; group/other bits must be 0 (use 0400 or 0600)",
+							entry.Name(), startLine, m[1])
+					}
+				}
+				if keySymChmodRe.MatchString(cmd) {
+					t.Errorf("docs/runbooks/%s:%d grants group/other bits via symbolic chmod on a *.key file",
+						entry.Name(), startLine)
+				}
+			}
+		}
+	}
 }
