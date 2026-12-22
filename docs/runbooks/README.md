@@ -23,9 +23,9 @@ Index of operational runbooks, ordered by **what do you want to do?**. Each runb
 
 | Symptom or incident | Where to look |
 |---|---|
-| **Coordinator won't start or `/readyz` fails** | [Coordinator & Local Worker](coordinator.md#checking-and-troubleshooting) (check `journalctl -u minicloud-coordinator`, PostgreSQL on `127.0.0.1:5433`, and stop any manual instance holding port `8443`). |
+| **Coordinator won't start or `/readyz` fails** | [Coordinator & Local Worker](coordinator.md#5-checking-and-troubleshooting) (check `journalctl -u minicloud-coordinator`, PostgreSQL on `127.0.0.1:5433`, and stop any manual instance holding port `8443`). |
 | **Database lost or corrupted; need to restore or run a drill** | `restore.md` (planned, slice `V3-5b` — not on `main` yet). |
 | **Backup copy or mover failing** (`offsite copy failed`, `quarantined`, `held.list`, `sent.list` lost) | [Database Backup & Mover](backup.md#part-6-checking-owner) (Part 6 checking, Part 7 `sent.list` lost, Part 8 mover alerts). |
 | **Audit puller stopped with `audit sequence changed`** | [Off-Machine Audit Log Pull](audit-pull.md) (inspect the gap before running `--reset-cursor`). |
-| **Remote worker offline, revoked, or Wi-Fi/Tailscale switched** | [Remote Worker](remote-worker.md) and [Two-Place Network](two-place-network.md#what-works-where). |
+| **Remote worker offline, revoked, or Wi-Fi/Tailscale switched** | [Remote Worker](remote-worker.md) and [Two-Place Network](two-place-network.md#6-what-works-where). |
 | **Coordinator machine compromised** (stop workers from trusting it) | `worker-distrust.md` (planned, slice `V3-5j` — `worker distrust` CLI and exit `78`). |

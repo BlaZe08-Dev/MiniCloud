@@ -20,15 +20,20 @@ In `MINICLOUD_AUTH_MODE=on`, set `MINICLOUD_HTTP_ADDR=0.0.0.0:8443` in `/etc/min
 
 ## 2. Reissue the server certificate with all names (**Generic** feature, **Owner setup** values)
 
-Stop the coordinator on **Zorin (machine 1)** and reissue the server certificate once to include `mc-coord`, the home LAN IP, the Tailscale IP, and `127.0.0.1` `[Not run: V3-5g]`:
+Stop the coordinator on **Zorin (machine 1)** and reissue the server certificate once using `/etc/minicloud/coordinator.service.env` (see [Coordinator & Local Worker](coordinator.md#3-install-and-start-the-coordinator-unit-generic-template-owner-setup-on-zorin)) to include `mc-coord`, the home LAN IP, the Tailscale IP, and `127.0.0.1` `[Not run: V3-5g]`:
 
 ```bash
-cd ~/MiniCloud
 sudo systemctl stop minicloud-coordinator 2>/dev/null || true
-./bin/coordinator ca issue-server --host mc-coord --host 192.168.1.25 --host 100.80.20.31 --host 127.0.0.1 --force
+sudo systemd-run --pipe --wait --quiet \
+  --property=EnvironmentFile=/etc/minicloud/coordinator.service.env \
+  /usr/local/lib/minicloud/coordinator ca issue-server \
+  --host mc-coord --host 192.168.1.25 --host 100.80.20.31 --host 127.0.0.1 --force
+sudo chown root:minicloud /etc/minicloud/tls/server.crt /etc/minicloud/tls/server.key
+sudo chmod 0640 /etc/minicloud/tls/server.crt /etc/minicloud/tls/server.key
+sudo systemctl start minicloud-coordinator
 ```
 
-If using `/etc/minicloud/tls/` with the `minicloud` service account, copy the updated `server.crt` and `server.key` there (`root:minicloud` `0640`) and start `minicloud-coordinator`. Workers trust `ca.crt`, so Mint needs no certificate change.
+Workers trust `ca.crt`, so Mint needs no certificate change.
 
 ---
 
@@ -44,7 +49,10 @@ On **Mint (machine 2)**, ensure `/etc/hosts` has both lines in this exact order 
 ```
 
 - At home, `192.168.1.25` answers immediately over Wi-Fi (even if Tailscale is down).
-- Away, `192.168.1.25` is unreachable on the foreign LAN (Zorin's home router reserves `192.168.1.25` for Zorin), so new connections fail over to `100.80.20.31` over Tailscale within a few seconds.
+- Away, `192.168.1.25` is unreachable on the foreign LAN, so new connections fail over to `100.80.20.31` over Tailscale within a few seconds.
+- **No router reservation (ADR-0028 Section 14.6 F2 and F3):** Zorin's home router has **no** DHCP reservation for `192.168.1.25` (no router login). Usually DHCP renews the same lease, so `192.168.1.25` works, but if another home device gets `192.168.1.25` two failure cases can happen:
+  - **F2 (the other device has nothing on port `8443`, or Zorin got a different Wi-Fi IP):** Mint gets `connection refused` (or a timeout) on `192.168.1.25:8443` and falls back to `100.80.20.31` over Tailscale. **How to notice:** `journalctl -u minicloud-worker` on Mint shows a failed dial to `192.168.1.25:8443` before succeeding on Tailscale, and `ip -br addr show wlo1` on Zorin shows a different IP than `192.168.1.25`.
+  - **F3 (the other device serves something on port `8443`):** Mint connects to `192.168.1.25:8443`, the TLS handshake fails (wrong certificate), and Go's HTTP client does **not** try the second `/etc/hosts` address after a TLS failure—so `mint-1` stays offline until fixed. **How to notice:** `./bin/mc workers` shows `mint-1` is `UNHEALTHY` even though both machines are on home Wi-Fi and Tailscale is up, and `journalctl -u minicloud-worker` on Mint shows TLS/x509 verification errors for `mc-coord`. Fix: comment out or update the `192.168.1.25` line in Mint's `/etc/hosts`.
 
 ---
 
