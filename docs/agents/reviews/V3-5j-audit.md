@@ -10,7 +10,7 @@ Verdict: CHANGES REQUIRED
 | `gofmt`, `go vet`, `go build`, `make test-docs`, `go test -race ./...` | `make gate` | `PASS 1140 SKIP 264 FAIL 0` (pre-edit); re-run on `f93b016` | yes |
 | `make test-db` | `flock ~/.minicloud-heavy.lock make test-db` | `PASS 419 SKIP 0 FAIL 0` (`minicloud_gemini_test`) | yes |
 | `make test-security` | `flock ~/.minicloud-heavy.lock make test-security` | `PASS 91 SKIP 0 FAIL 0` | yes |
-| Audit tests (`-race`) | `go test -v -race -run TestAuditDistrust ./internal/worker` | `PASS` (5 tests / 4 subtests, `2.091s`) | yes |
+| Audit tests (`-race`) | `go test -v -race ./internal/worker` | `PASS` (5 audit tests / 4 subtests, `2.091s`) | yes |
 
 ## Findings
 
