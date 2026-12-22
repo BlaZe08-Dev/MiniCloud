@@ -25,7 +25,7 @@ Verdict: APPROVE (with runbook/index fixes applied on `agent/gemini/V3-5b-audit`
    - `backup-db.sh` failure cases (`TestBackupScript_Audit_FailureCasesLeaveNoFinalFile`): `pg_dump_fails_to_start`, `pg_dump_dies_halfway`, `psql_killed_after_counts`, and `target_disk_full_ulimit` (`ulimit -f 1`) all exited non-zero and left zero `minicloud-*` files.
 2. **Archive byte-completeness (`split_dump`) on ~24.5 MB DB with `pg_dump --verbose` warnings:**
    - `direct_bytes=24470357`, `split_bytes=24470357`, `direct_sha=4711ac4994524a9c2f6092f583d6737f1bde0d6bb2c56201ce2dcf18f6d03a1f` == `split_sha`, `stderr_lines=50`, `pg_restore --list: OK`.
-3. **Drill safety, `SIGTERM`/`Ctrl-C`, and `--no-counts` (`TestRestoreDrill_Audit_*`):**
+3. **Drill safety, `SIGTERM`/`Ctrl-C`, and `--no-counts` (`TestRestoreDrill_Audit_NoCountsStillChecksEverythingElse`, `TestRestoreDrill_Audit_SIGTERMAndCtrlCAtSteps`):**
    - `--no-counts` still failed on wrong checksum (`checksum mismatch`), wrong schema (`schema version|migrations is`), and missing job history (`3 jobs have no job_events`), leaving no container and an empty drill dir.
    - `SIGTERM` during `pg_isready` wait and during `pg_restore` exited `143` with `FAIL restore drill: terminated`, leaving no container and an empty drill dir.
 4. **Runbook Parts B, C, and D3 rehearsal** (throwaway containers `minicloud-audit-rb1`/`rb2`, **not** the live container; owner's real run stays `[Not run]`):
