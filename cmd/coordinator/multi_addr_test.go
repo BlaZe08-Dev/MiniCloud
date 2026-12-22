@@ -119,12 +119,13 @@ func TestMultiAddr_SharedMaxConnsAcrossTwoAddresses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listenAll: %v", err)
 	}
+	accepted := make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	for _, ln := range lns {
 		wg.Add(1)
 		go func(l net.Listener) {
 			defer wg.Done()
-			_ = server.Serve(l)
+			_ = server.Serve(acceptSignal{l, accepted})
 		}(ln)
 	}
 	t.Cleanup(func() {
@@ -144,11 +145,17 @@ func TestMultiAddr_SharedMaxConnsAcrossTwoAddresses(t *testing.T) {
 	}
 	defer c2.Close()
 
-	// Ensure both accepted connections have been picked up by Serve/Accept.
-	// Send a partial HTTP request line on each so Accept has definitely completed.
+	// Partial request lines keep both connections active. Wait until Accept has returned both
+	// (each holds its slot by then); a fixed sleep failed 1 run in 20 at 0 ms (V3-5h1-audit item 7).
 	_, _ = c1.Write([]byte("GET /healthz HTTP/1.1\r\n"))
 	_, _ = c2.Write([]byte("GET /healthz HTTP/1.1\r\n"))
-	time.Sleep(50 * time.Millisecond)
+	for range 2 {
+		select {
+		case <-accepted:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the two held connections were not both accepted")
+		}
+	}
 
 	// A 3rd request on addr1 must block on the shared cap until one of c1/c2 closes.
 	blockedClient := &http.Client{
@@ -174,4 +181,18 @@ func TestMultiAddr_SharedMaxConnsAcrossTwoAddresses(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
+}
+
+// acceptSignal sends on ch each time Accept hands out a connection.
+type acceptSignal struct {
+	net.Listener
+	ch chan<- struct{}
+}
+
+func (l acceptSignal) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err == nil {
+		l.ch <- struct{}{}
+	}
+	return c, err
 }
