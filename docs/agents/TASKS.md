@@ -87,6 +87,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-5i-audit | Audit V3-5i off-machine audit pull (`audit:read`, `after_id`, puller, units, runbook, AM-14) | Gemini (gemini) | Claude Code | agent/claude/V3-5i-audit | done |
 | V3-5j | `worker distrust`, the worker-side kill switch (ADR-0028 Section 21): marker, `distrusted-cas`, startup check and once-per-second check with exit 78, enroll refuses a distrusted CA, `RestartPreventExitStatus=78`, runbook; Section 21.5 tests with mutation proofs | Claude Code (claude) | Gemini | agent/claude/V3-5j | done, awaiting audit |
 | V3-5c | `/metrics` (ADR-0028 Section 5): `internal/metrics`, the Section 5.2 series with closed labels, `metrics:read` scope, pool and query timing, cardinality, leak, scope, no-block and auth off/on tests with mutation proofs, AM-2 to AM-5 | Claude Code (claude) | Gemini | agent/claude/V3-5c | done, awaiting audit |
+| V3-5j-audit | Audit V3-5j `worker distrust` kill switch (ADR-0028 Section 21) | Gemini (gemini) | Claude Code | agent/gemini/V3-5j-audit | done, CHANGES REQUIRED |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -477,6 +478,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 ### V3-5c-audit — Audit V3-5c `/metrics` endpoint
 - Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5c-audit`, from `origin/agent/claude/V3-5c` (`c4598f7`) + `origin/main` (`4ec5f13`). Status: done, verdict APPROVE (1 minor finding: `F-V3-5c-audit-1` on `CANCELLED` attempts in HELP text and `docs/protocol.md`).
 - Owned files: `internal/api/metrics_audit_test.go`, `docs/agents/reviews/V3-5c-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5c-audit.md`.
+
+### V3-5j-audit — Audit V3-5j `worker distrust` kill switch
+- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5j-audit`, from `origin/agent/claude/V3-5j` (`d8b8218`) + `origin/main` (`99ebdaf`). Status: done, verdict CHANGES REQUIRED (`F-V3-5j-audit-1` major: full disk / failed write aborts `Distrust` before deleting key or writing empty marker; `F-V3-5j-audit-2` minor: `Enroll` removes `DISTRUSTED` without re-checking `distrustedCA`).
+- Owned files: `internal/worker/distrust_audit_test.go`, `docs/adr/0028-operations-backup-metrics.md` (Section 21.4), `docs/agents/reviews/V3-5j-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5j-audit.md`.
 
 ## Done
 
