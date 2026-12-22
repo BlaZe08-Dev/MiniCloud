@@ -218,6 +218,40 @@ func TestRestoreDrill_CountMismatchFails(t *testing.T) {
 	}
 }
 
+// TestRestoreDrill_NoCounts (B1, V3-5b-fix1): a dump from the archive host has only .dump and .sha256.
+// Without --no-counts the drill refuses and names the flag; with it, every other check runs, the counts
+// are printed and the PASS line says they were not compared, even when a stale .counts disagrees.
+func TestRestoreDrill_NoCounts(t *testing.T) {
+	e := newDrillEnv(t)
+	if err := os.Remove(e.dump + ".counts"); err != nil {
+		t.Fatal(err)
+	}
+	code, out := e.run(nil)
+	e.assertFailedClean(code, out, "run again with --no-counts")
+	if e.dockerCalls() != "" {
+		t.Fatalf("docker called before the .counts guard:\n%s", e.dockerCalls())
+	}
+	for _, args := range [][]string{{"--no-counts", e.dump}, {"--no-counts", "--no-counts", e.dump}} {
+		code, out = e.run(args)
+		lines := resultLine.FindAllString(out, -1)
+		if code != 0 || len(lines) != 1 || !strings.HasPrefix(lines[0], "PASS restore drill: COUNTS NOT COMPARED (--no-counts); ") ||
+			!strings.Contains(out, "restored counts: schema_version|") {
+			t.Fatalf("%q: want one PASS line saying counts were not compared, and the counts; exit %d:\n%s", args, code, out)
+		}
+		e.assertClean()
+	}
+	v, _ := latestMigration(t)
+	write(t, e.dump+".counts", strings.Replace(fmt.Sprintf(drillCounts, v), "jobs|2", "jobs|3", 1))
+	if code, out = e.run([]string{"--no-counts", e.dump}); code != 0 {
+		t.Fatalf("--no-counts still compared a stale .counts: exit %d\n%s", code, out)
+	}
+	// the other checks still run: a wrong schema fails with --no-counts too
+	code, out = e.run([]string{"--no-counts", e.dump}, "FAKE_SCHEMA=1|1")
+	e.assertFailedClean(code, out, "schema version|migrations is 1|1")
+	code, out = e.run([]string{"--bogus", e.dump})
+	e.assertFailedClean(code, out, "usage: restore-drill.sh [--serve] [--no-counts]")
+}
+
 func TestRestoreDrill_WrongSchemaVersionFails(t *testing.T) {
 	v, n := latestMigration(t)
 	for _, schema := range []string{fmt.Sprintf("%d|%d", v-1, n-1), fmt.Sprintf("%d|%d", v, n-1), fmt.Sprintf("%d|%d", v+1, n+1)} {

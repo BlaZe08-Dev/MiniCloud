@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # MiniCloud restore drill (ADR-0028 Section 4; slice V3-5b). Runbook: docs/runbooks/restore.md.
 #
-#   restore-drill.sh [--serve] <path>/minicloud-<UTC>-schema<N>.dump
+#   restore-drill.sh [--serve] [--no-counts] <path>/minicloud-<UTC>-schema<N>.dump
 #
 # Restores a dump made by scripts/backup-db.sh into a throwaway PostgreSQL container that this run
 # creates and removes, then proves the data: checksum, pg_restore, row counts against the .counts
 # file, schema version against the file name and the migration files of this checkout, every job has
 # its history. --serve also runs ./bin/migrate (expects 0 applied), a coordinator, one worker and one
-# echo job to SUCCEEDED (steps 5 and 6; run `make build` first). Every run ends with exactly one
-# "PASS restore drill" or "FAIL restore drill" line; a FAIL exits non-zero. Cleanup (container,
+# echo job to SUCCEEDED (steps 5 and 6; run `make build` first). --no-counts is for a dump from the
+# archive host, which has only the .dump and .sha256: the count comparison is skipped (every other check
+# runs), the restored counts are printed, and the PASS line says the counts were not compared.
+# Every run ends with exactly one "PASS restore drill" or "FAIL restore drill" line; a FAIL exits non-zero. Cleanup (container,
 # drill directory, processes) runs on every exit, Ctrl-C included.
 #
 # Never touches the live database: the container name must start with minicloud-restore-drill, an
@@ -96,9 +98,17 @@ q() { docker exec "$C" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d "$1" -At -c 
 port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 # --- arguments and guards (nothing created yet) ---
-SERVE=""
-if [ "${1:-}" = --serve ]; then SERVE=1; shift; fi
-[ $# -eq 1 ] || fail "usage: restore-drill.sh [--serve] <path>/minicloud-<UTC>-schema<N>.dump" 2
+SERVE="" NOCOUNTS=""
+USAGE="usage: restore-drill.sh [--serve] [--no-counts] <path>/minicloud-<UTC>-schema<N>.dump"
+while [[ ${1:-} == --* ]]; do
+	case $1 in
+	--serve) SERVE=1 ;;
+	--no-counts) NOCOUNTS=1 ;;
+	*) fail "$USAGE" 2 ;;
+	esac
+	shift
+done
+[ $# -eq 1 ] || fail "$USAGE" 2
 SRC=$1
 NAME=${SRC##*/}
 [[ $NAME =~ ^minicloud-[0-9]{8}T[0-9]{6}Z-schema([0-9]+)\.dump$ ]] || fail "not a backup-db.sh dump name: $NAME" 2
@@ -110,7 +120,8 @@ N=$((10#${BASH_REMATCH[1]}))
 [[ $READY =~ ^[1-9][0-9]*$ ]] || fail "MINICLOUD_DRILL_READY_SECONDS must be a positive whole number" 2
 [ -f "$SRC" ] || fail "dump not found: $SRC" 2
 [ -f "$SRC.sha256" ] || fail "missing $NAME.sha256 next to the dump" 2
-[ -f "$SRC.counts" ] || fail "missing $NAME.counts next to the dump" 2
+[ -n "$NOCOUNTS" ] || [ -f "$SRC.counts" ] ||
+	fail "missing $NAME.counts next to the dump (a copy from the archive host has none: run again with --no-counts)" 2
 if [ -n "$SERVE" ]; then
 	for p in "$PG_PORT" "$HTTP_PORT"; do
 		[[ $p =~ ^[1-9][0-9]{0,4}$ ]] && [ "$p" -le 65535 ] || fail "port $p is not a port number" 2
@@ -127,7 +138,8 @@ fi
 mkdir -p -- "$DIR"
 chmod 700 -- "$DIR"
 RUN=$(mktemp -d "$DIR/$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")
-cp -- "$SRC" "$SRC.sha256" "$SRC.counts" "$RUN/"
+cp -- "$SRC" "$SRC.sha256" "$RUN/"
+[ -n "$NOCOUNTS" ] || cp -- "$SRC.counts" "$RUN/"
 WANT=$(cut -d' ' -f1 -- "$RUN/$NAME.sha256")
 GOT=$(sha256sum -- "$RUN/$NAME" | cut -d' ' -f1)
 [ "$WANT" = "$GOT" ] || fail "checksum mismatch for $NAME (file $GOT, .sha256 $WANT)"
@@ -161,7 +173,7 @@ DB=$(q postgres "SELECT datname FROM pg_database WHERE NOT datistemplate AND dat
 [[ $DB =~ ^minicloud(_[a-z0-9]+_test)?$ ]] || fail "restored database name not one minicloud database: ${DB//$'\n'/,}"
 SQL=$(cat -- "$ROOT/scripts/backup-counts.sql") || fail "cannot read scripts/backup-counts.sql"
 GOT=$(q "$DB" "$SQL") || fail "count query failed on the restored database"
-if [ "$GOT" != "$(cat -- "$RUN/$NAME.counts")" ]; then
+if [ -z "$NOCOUNTS" ] && [ "$GOT" != "$(cat -- "$RUN/$NAME.counts")" ]; then
 	diff <(cat -- "$RUN/$NAME.counts") <(printf '%s\n' "$GOT") | sed -n 's/^[<>]/count &/p' || true
 	fail "row counts differ from $NAME.counts (< file, > restored)"
 fi
@@ -221,6 +233,8 @@ trap - INT TERM
 cleanup || { DONE=1; exit 1; }
 DONE=1
 printf 'restored counts: %s\n' "$(paste -sd' ' - <<<"$COUNTS")"
-printf 'PASS restore drill: %s (%d bytes) into %s, schema %d; copy+checksum %s, start %s, pg_restore %s, checks %s%s; total %s\n' \
-	"$NAME" "$SIZE" "$DB" "$N" "$(secs $((T_COPY - T0)))" "$(secs $((T_READY - T_COPY)))" \
+CMP=""
+[ -n "$NOCOUNTS" ] && CMP="COUNTS NOT COMPARED (--no-counts); "
+printf 'PASS restore drill: %s%s (%d bytes) into %s, schema %d; copy+checksum %s, start %s, pg_restore %s, checks %s%s; total %s\n' \
+	"$CMP" "$NAME" "$SIZE" "$DB" "$N" "$(secs $((T_COPY - T0)))" "$(secs $((T_READY - T_COPY)))" \
 	"$(secs $((T_RESTORE - T_READY)))" "$(secs $((T_CHECK - T_RESTORE)))" "$SERVED" "$(secs $((T_END - T0)))"
