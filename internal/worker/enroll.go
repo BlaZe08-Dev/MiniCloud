@@ -463,6 +463,13 @@ func Enroll(ctx context.Context, cfg *config.WorkerConfig, token, displayName st
 	if err := writeNodePair(certFile, keyFile, []byte(out.Certificate), keyPEM); err != nil {
 		return "", "", err
 	}
+	// A distrust that landed during the enrollment wins: the marker stays and the new pair goes.
+	if e := distrustedCA(dir, cfg.CAFile); e != nil {
+		for _, f := range identityFiles(dir, certFile, keyFile) {
+			os.Remove(f)
+		}
+		return "", "", fmt.Errorf("this CA was distrusted on %s; install the new CA first", e.Time)
+	}
 	// ADR-0028 Section 21.4: enrolled against a CA not on distrusted-cas, so the marker goes (the list stays).
 	if err := os.Remove(filepath.Join(dir, DistrustMarkerFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", "", fmt.Errorf("enrolled, but %s could not be removed: %w", DistrustMarkerFile, err)

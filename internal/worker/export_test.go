@@ -154,5 +154,13 @@ func SetDistrustStepForTest(f func(step string) error) func() {
 	return func() { distrustStep = prev }
 }
 
+// SetDistrustFaultForTest replaces the hook that can fail each write or removal of Distrust and
+// returns the restore.
+func SetDistrustFaultForTest(f func(op string) error) func() {
+	prev := distrustFault
+	distrustFault = f
+	return func() { distrustFault = prev }
+}
+
 // SetMarkerDirForTest sets the state directory whose marker the agent watches, as Run does.
 func SetMarkerDirForTest(a *Agent, dir string) { a.markerDir = dir }
