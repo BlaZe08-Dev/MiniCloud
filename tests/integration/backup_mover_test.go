@@ -549,3 +549,254 @@ func TestBackupMover_NoOverwriteCatchesMvF(t *testing.T) {
 		t.Fatalf("archive file overwritten! got %q (err %v), want precious-archive", got, err)
 	}
 }
+
+// G1(a): impossible date matching the dump name pattern is quarantined and does not stop later dumps or retention.
+func TestBackupMover_ImpossibleDateDoesNotBlockQueueOrRetention(t *testing.T) {
+	m := newMoverEnv(t)
+	oldArc := dumpNameAt(time.Now().UTC().Add(-20 * 24 * time.Hour))
+	writeMoverPair(t, m.archive, oldArc, "old-archive")
+	oldTime := time.Now().Add(-20 * 24 * time.Hour)
+	_ = os.Chtimes(filepath.Join(m.archive, oldArc), oldTime, oldTime)
+	_ = os.Chtimes(filepath.Join(m.archive, oldArc+".sha256"), oldTime, oldTime)
+
+	badDate := "minicloud-20261399T999999Z-schema17.dump"
+	writeMoverPair(t, m.incoming, badDate, "impossible-date-body")
+	good := dumpNameAt(time.Now().UTC().Add(-1 * time.Hour))
+	writeMoverPair(t, m.incoming, good, "good-body")
+
+	t1 := time.Now().Add(-10 * time.Minute)
+	t2 := time.Now().Add(-5 * time.Minute)
+	_ = os.Chtimes(filepath.Join(m.incoming, badDate+".sha256"), t1, t1)
+	_ = os.Chtimes(filepath.Join(m.incoming, good+".sha256"), t2, t2)
+
+	code, out := m.run("--keep-days", "7", "--keep-weekly", "0", "--keep-min", "1")
+	if code == 0 {
+		t.Fatalf("expected non-zero exit on impossible date, got 0 %q", out)
+	}
+	if _, err := os.Stat(filepath.Join(m.quarantine, badDate)); err != nil {
+		t.Fatalf("impossible-date dump not quarantined: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(m.archive, good)); err != nil {
+		t.Fatalf("good dump after impossible-date dump was not archived: %v\noutput:\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(m.archive, oldArc)); !os.IsNotExist(err) {
+		t.Fatalf("retention did not run after impossible-date dump")
+	}
+}
+
+// G1(b): unreadable dump (mode 000) is quarantined and does not stop later dumps or retention.
+func TestBackupMover_UnreadableDumpDoesNotBlockQueueOrRetention(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("skipping unreadable-dump test: running as root")
+	}
+	m := newMoverEnv(t)
+	oldArc := dumpNameAt(time.Now().UTC().Add(-20 * 24 * time.Hour))
+	writeMoverPair(t, m.archive, oldArc, "old-archive")
+	oldTime := time.Now().Add(-20 * 24 * time.Hour)
+	_ = os.Chtimes(filepath.Join(m.archive, oldArc), oldTime, oldTime)
+	_ = os.Chtimes(filepath.Join(m.archive, oldArc+".sha256"), oldTime, oldTime)
+
+	unreadable := dumpNameAt(time.Now().UTC().Add(-2 * time.Hour))
+	writeMoverPair(t, m.incoming, unreadable, "secret-unreadable")
+	if err := os.Chmod(filepath.Join(m.incoming, unreadable), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	good := dumpNameAt(time.Now().UTC().Add(-1 * time.Hour))
+	writeMoverPair(t, m.incoming, good, "good-body")
+
+	t1 := time.Now().Add(-10 * time.Minute)
+	t2 := time.Now().Add(-5 * time.Minute)
+	_ = os.Chtimes(filepath.Join(m.incoming, unreadable+".sha256"), t1, t1)
+	_ = os.Chtimes(filepath.Join(m.incoming, good+".sha256"), t2, t2)
+
+	code, out := m.run("--keep-days", "7", "--keep-weekly", "0", "--keep-min", "1")
+	if code == 0 {
+		t.Fatalf("expected non-zero exit on unreadable dump, got 0 %q", out)
+	}
+	if _, err := os.Stat(filepath.Join(m.quarantine, unreadable)); err != nil {
+		t.Fatalf("unreadable dump not quarantined: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(m.archive, good)); err != nil {
+		t.Fatalf("good dump after unreadable dump was not archived: %v\noutput:\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(m.archive, oldArc)); !os.IsNotExist(err) {
+		t.Fatalf("retention did not run after unreadable dump")
+	}
+}
+
+// G1(c): .sha256 already in archive/ without its dump when pair is re-sent.
+func TestBackupMover_ArchiveSha256OnlyCollisionAndRepair(t *testing.T) {
+	t.Run("matching_checksum_completes_pair", func(t *testing.T) {
+		m := newMoverEnv(t)
+		oldArc := dumpNameAt(time.Now().UTC().Add(-20 * 24 * time.Hour))
+		writeMoverPair(t, m.archive, oldArc, "old-archive")
+		oldTime := time.Now().Add(-20 * 24 * time.Hour)
+		_ = os.Chtimes(filepath.Join(m.archive, oldArc), oldTime, oldTime)
+		_ = os.Chtimes(filepath.Join(m.archive, oldArc+".sha256"), oldTime, oldTime)
+
+		c := dumpNameAt(time.Now().UTC().Add(-2 * time.Hour))
+		cBody := "crash-pair-body"
+		if err := os.WriteFile(filepath.Join(m.archive, c+".sha256"), []byte(moverSha([]byte(cBody))+"  "+c+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		writeMoverPair(t, m.incoming, c, cBody)
+
+		good := dumpNameAt(time.Now().UTC().Add(-1 * time.Hour))
+		writeMoverPair(t, m.incoming, good, "good-body")
+
+		t1 := time.Now().Add(-10 * time.Minute)
+		t2 := time.Now().Add(-5 * time.Minute)
+		_ = os.Chtimes(filepath.Join(m.incoming, c+".sha256"), t1, t1)
+		_ = os.Chtimes(filepath.Join(m.incoming, good+".sha256"), t2, t2)
+
+		code, out := m.run("--keep-days", "7", "--keep-weekly", "0", "--keep-min", "1")
+		if code != 0 {
+			t.Fatalf("expected exit 0 when archive sha256 matches incoming pair, got %d %q", code, out)
+		}
+		got, err := os.ReadFile(filepath.Join(m.archive, c))
+		if err != nil || string(got) != cBody {
+			t.Fatalf("repaired archive dump = %q (err %v), want %q", got, err, cBody)
+		}
+		if _, err := os.Stat(filepath.Join(m.incoming, c+".sha256")); !os.IsNotExist(err) {
+			t.Fatalf("incoming %s.sha256 not cleaned up", c)
+		}
+		if _, err := os.Stat(filepath.Join(m.archive, good)); err != nil {
+			t.Fatalf("good dump not archived: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(m.archive, oldArc)); !os.IsNotExist(err) {
+			t.Fatalf("retention did not run")
+		}
+	})
+
+	t.Run("different_checksum_quarantines_without_overwrite", func(t *testing.T) {
+		m := newMoverEnv(t)
+		c := dumpNameAt(time.Now().UTC().Add(-2 * time.Hour))
+		origSha := moverSha([]byte("original-c-body")) + "  " + c + "\n"
+		if err := os.WriteFile(filepath.Join(m.archive, c+".sha256"), []byte(origSha), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		writeMoverPair(t, m.incoming, c, "tampered-c-body")
+
+		good := dumpNameAt(time.Now().UTC().Add(-1 * time.Hour))
+		writeMoverPair(t, m.incoming, good, "good-body")
+
+		t1 := time.Now().Add(-10 * time.Minute)
+		t2 := time.Now().Add(-5 * time.Minute)
+		_ = os.Chtimes(filepath.Join(m.incoming, c+".sha256"), t1, t1)
+		_ = os.Chtimes(filepath.Join(m.incoming, good+".sha256"), t2, t2)
+
+		code, out := m.run()
+		if code == 0 {
+			t.Fatalf("expected non-zero exit on archive sha256 mismatch, got 0 %q", out)
+		}
+		gotSha, err := os.ReadFile(filepath.Join(m.archive, c+".sha256"))
+		if err != nil || string(gotSha) != origSha {
+			t.Fatalf("archive sha256 was overwritten: %q (err %v)", gotSha, err)
+		}
+		if _, err := os.Stat(filepath.Join(m.archive, c)); !os.IsNotExist(err) {
+			t.Fatalf("tampered dump reached archive")
+		}
+		if _, err := os.Stat(filepath.Join(m.quarantine, c)); err != nil {
+			t.Fatalf("tampered dump not quarantined: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(m.quarantine, c+".sha256")); err != nil {
+			t.Fatalf("tampered sha256 not quarantined: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(m.archive, good)); err != nil {
+			t.Fatalf("good dump not archived after sha256 mismatch: %v", err)
+		}
+	})
+}
+
+// G1: a file vanishing between listing and checksum must not stop the run.
+func TestBackupMover_VanishedFileMidRunDoesNotStopRun(t *testing.T) {
+	m := newMoverEnv(t)
+	vanish := dumpNameAt(time.Now().UTC().Add(-2 * time.Hour))
+	writeMoverPair(t, m.incoming, vanish, "vanishing-body")
+	good := dumpNameAt(time.Now().UTC().Add(-1 * time.Hour))
+	writeMoverPair(t, m.incoming, good, "good-body")
+
+	t1 := time.Now().Add(-10 * time.Minute)
+	t2 := time.Now().Add(-5 * time.Minute)
+	_ = os.Chtimes(filepath.Join(m.incoming, vanish+".sha256"), t1, t1)
+	_ = os.Chtimes(filepath.Join(m.incoming, good+".sha256"), t2, t2)
+
+	binDir := t.TempDir()
+	shaWrap := "#!/usr/bin/env bash\n" +
+		"for arg in \"$@\"; do\n" +
+		"  if [ \"$arg\" = \"" + filepath.Join(m.incoming, vanish) + "\" ]; then\n" +
+		"    rm -f -- \"" + filepath.Join(m.incoming, vanish) + "\"\n" +
+		"  fi\n" +
+		"done\n" +
+		"exec /usr/bin/sha256sum \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(binDir, "sha256sum"), []byte(shaWrap), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := m.runWithPath(binDir)
+	if code == 0 {
+		t.Fatalf("expected non-zero exit when file vanished mid-run, got 0 %q", out)
+	}
+	if _, err := os.Stat(filepath.Join(m.archive, good)); err != nil {
+		t.Fatalf("good dump after vanished dump was not archived: %v\noutput:\n%s", err, out)
+	}
+}
+
+// G2: quarantine age counts from the moment of quarantine, not the sender's mtime.
+func TestBackupMover_QuarantineAgeCountsFromQuarantineTime(t *testing.T) {
+	m := newMoverEnv(t)
+	bad := dumpNameAt(time.Now().UTC().Add(-2 * time.Hour))
+	if err := os.WriteFile(filepath.Join(m.incoming, bad), []byte("bad-data"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(m.incoming, bad+".sha256"), []byte(moverSha([]byte("other"))+"  "+bad+"\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	// Sender sets a 40-day-old mtime on both files.
+	oldTime := time.Now().Add(-40 * 24 * time.Hour)
+	_ = os.Chtimes(filepath.Join(m.incoming, bad), oldTime, oldTime)
+	_ = os.Chtimes(filepath.Join(m.incoming, bad+".sha256"), oldTime, oldTime)
+
+	// Also place a symlink target outside quarantine to verify quarantine_file never touches through a symlink.
+	target := filepath.Join(t.TempDir(), "outside-target")
+	if err := os.WriteFile(target, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(target, oldTime, oldTime)
+	symName := dumpNameAt(time.Now().UTC().Add(-3 * time.Hour))
+	if err := os.Symlink(target, filepath.Join(m.incoming, symName)); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(m.incoming, symName+".sha256"), []byte(moverSha([]byte("x"))+"  "+symName+"\n"), 0o640)
+
+	code, out := m.run("--quarantine-max-days", "30")
+	if code == 0 {
+		t.Fatalf("expected non-zero exit, got 0 %q", out)
+	}
+	qDump := filepath.Join(m.quarantine, bad)
+	fi, err := os.Stat(qDump)
+	if err != nil {
+		t.Fatalf("old-mtime bad file was deleted in the same run instead of staying in quarantine: %v", err)
+	}
+	if time.Since(fi.ModTime()) > 2*time.Minute {
+		t.Fatalf("quarantined file mtime %v was not reset to now", fi.ModTime())
+	}
+	tfi, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(tfi.ModTime()) < 30*24*time.Hour {
+		t.Fatalf("quarantine_file touched target through symlink! target mtime=%v", tfi.ModTime())
+	}
+
+	// Only after the quarantined item itself ages past 30 days is it pruned.
+	_ = os.Chtimes(qDump, oldTime, oldTime)
+	_ = os.Chtimes(filepath.Join(m.quarantine, bad+".sha256"), oldTime, oldTime)
+	code, out = m.run("--quarantine-max-days", "30")
+	if code != 0 {
+		t.Fatalf("expected exit 0 on pruning aged quarantine item, got %d %q", code, out)
+	}
+	if _, err := os.Stat(qDump); !os.IsNotExist(err) {
+		t.Fatalf("aged quarantine item should have been pruned")
+	}
+}
