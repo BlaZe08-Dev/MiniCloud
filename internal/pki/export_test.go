@@ -10,7 +10,7 @@ import (
 
 // UnwrapTransportForTest returns the *http.Transport inside a ClientTransport result.
 func UnwrapTransportForTest(rt http.RoundTripper) *http.Transport {
-	return rt.(noRedirect).base.(*http.Transport)
+	return httpTransport(rt)
 }
 
 // TestReadKeyFile_OwnerUID: a 0600 key file owned by another UID is refused (ADR-0025 Section 4.2).
