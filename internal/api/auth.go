@@ -52,7 +52,11 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			if leaf == nil && strings.Contains(pattern, " /v1/workers/") {
 				s.handler.noNodeCert(r, pattern)
 			}
-			s.handler.unauthenticated(w, r, cause.Error(), pattern)
+			kind := authKindToken
+			if leaf != nil {
+				kind = authKindCert
+			}
+			s.handler.unauthenticated(w, r, kind, cause.Error(), pattern)
 			return
 		default:
 			status, code, msg := mapDomainErrorToHTTP(cause)

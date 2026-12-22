@@ -244,6 +244,8 @@ type Handler struct {
 	bindMu sync.Mutex
 	// authFails samples the authentication-failure log (ADR-0025 Section 9.1).
 	authFails failureLog
+	// metrics are the API series of ADR-0028 Section 5.2 (metrics.go); no-ops without WithMetrics.
+	metrics apiMetrics
 }
 
 func NewHandler(coord *coordinator.Service) *Handler {
@@ -289,6 +291,7 @@ func (h *Handler) HandleSubmitJob(w http.ResponseWriter, r *http.Request) {
 	if h.rateLimiter != nil {
 		if p := principalFrom(r.Context()); p != nil && p.ClientID != "" {
 			if allowed, retryAfter := h.rateLimiter.Allow(p.ClientID); !allowed {
+				h.metrics.rateLimited.Inc(limitSubmitRate)
 				w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
 				writeError(w, http.StatusTooManyRequests, "RATE_LIMITED", "rate limit exceeded")
 				return
@@ -345,6 +348,12 @@ func (h *Handler) HandleSubmitJob(w http.ResponseWriter, r *http.Request) {
 
 	job, err := h.coord.SubmitJobAs(r.Context(), ownerOf(r.Context()), req.TaskType, req.Payload, timeoutSec, maxAttempts, requirements)
 	if err != nil {
+		switch {
+		case errors.Is(err, coordinator.ErrQueueLimit):
+			h.metrics.rateLimited.Inc(limitClientOpenJobs)
+		case errors.Is(err, coordinator.ErrQueueFull):
+			h.metrics.rateLimited.Inc(limitGlobalOpenJobs)
+		}
 		status, code, msg := mapDomainErrorToHTTP(err)
 		writeError(w, status, code, msg)
 		return

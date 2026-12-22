@@ -205,3 +205,16 @@ func TestArchitecture_PlatformIsolation(t *testing.T) {
 		t.Errorf("internal/platform no longer imports internal/domain; the rule or the package moved, check this test")
 	}
 }
+
+// TestArchitecture_MetricsReportThroughInterfaces enforces ADR-0028 Section 5.1 (AM-5): internal/domain
+// and internal/storage (with its subpackages) never import internal/metrics; storage reports through
+// a callback the caller wires (postgres.WithQueryObserver), and the coordinator reads its state.
+func TestArchitecture_MetricsReportThroughInterfaces(t *testing.T) {
+	forbidden := []string{modulePath + "internal/metrics"}
+	for _, relDir := range []string{filepath.Join("internal", "domain"), filepath.Join("internal", "storage")} {
+		for _, dir := range packageDirs(t, relDir) {
+			checkPackageBoundaries(t, dir, forbidden,
+				"internal/domain and internal/storage must not import internal/metrics (ADR-0028 Section 5.1, AM-5).")
+		}
+	}
+}

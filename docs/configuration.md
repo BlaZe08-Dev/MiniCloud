@@ -112,6 +112,7 @@ The HTTP API is implemented in `internal/api` and fully specified in [protocol.m
 ### System Health
 - `GET /healthz` - Basic coordinator service liveness check (returns HTTP 200 `{"status":"ok"}`).
 - `GET /readyz` - Readiness probe verifying database reachability via `repo.Ping` (returns HTTP 200 or HTTP 503 `SERVICE_UNAVAILABLE`).
+- `GET /metrics` - Prometheus text format `0.0.4` (V3-5c, [ADR-0028](adr/0028-operations-backup-metrics.md) Section 5). Open with `MINICLOUD_AUTH_MODE=off`; with `on` it needs a token with `metrics:read` (or `admin`): `mc admin client create prometheus --scopes metrics:read`, then `mc admin token create`. No setting: job and worker counts are cached for 15 s. Series and labels: [protocol.md](protocol.md) Section 3.7.
 
 ### Job Lifecycle
 - `POST /v1/jobs` - Submit a new job payload. Returns HTTP 201 `CREATED` with job metadata.

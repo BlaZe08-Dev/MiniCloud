@@ -35,6 +35,7 @@ const pgLockNotAvailable = "55P03"
 // CANCEL_REQUESTED job the call reports cancel_requested and returns the current expiry without
 // extending it. A renewal records no event; every rejection leaves the database unchanged.
 func (r *Repository) RenewLease(ctx context.Context, jobID, attemptID, leaseToken, workerID string) (*domain.LeaseRenewal, error) {
+	defer r.observe("RenewLease", time.Now())
 	// ADR-0025 Section 6.6: attempt, token and worker are checked before the job row is locked.
 	if err := r.checkAttemptCredentials(ctx, jobID, attemptID, leaseToken, workerID); err != nil {
 		return nil, err
@@ -179,6 +180,7 @@ type sweepCandidate struct {
 // lock timeout skips the candidate and is counted, not returned: only a returned error is a
 // failed tick.
 func (r *Repository) SweepExpiredLeases(ctx context.Context, params domain.SweepParams) (*domain.SweepResult, error) {
+	defer r.observe("SweepExpiredLeases", time.Now())
 	if params.Backoff == nil {
 		return nil, domain.ErrInvalidRequest
 	}

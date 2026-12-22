@@ -20,6 +20,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/logsafe"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/metrics"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/scheduler"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
@@ -198,7 +199,7 @@ func main() {
 			os.Exit(1)
 		}
 		slog.Info("MINICLOUD_AUTH_MODE=on: TLS 1.3 listener; client and admin routes need a bearer token; worker and node " +
-			"routes need an approved node certificate (ADR-0025 V3-2c); only /healthz and /readyz are open")
+			"routes need an approved node certificate (ADR-0025 V3-2c); only /healthz and /readyz are open; /metrics needs metrics:read")
 	}
 
 	// 3. Initialize storage and core components
@@ -213,6 +214,7 @@ func main() {
 	reg := coordinator.NewTaskRegistry(cfg.AuthMode == config.AuthModeOn, cfg.ContainerJobsEnabled, cfg.ContainerImages)
 	slog.Info("container jobs decision", "container_jobs", containerJobs, "allowlisted_images", len(cfg.ContainerImages))
 	var svc *coordinator.Service
+	metricsReg := metrics.NewRegistry() // GET /metrics (ADR-0028 Section 5)
 
 	if cfg.StorageDriver == "postgres" {
 		bootCtx, bootCancel := context.WithTimeout(context.Background(), cfg.DBQueryTimeout)
@@ -264,7 +266,8 @@ func main() {
 		}
 
 		slog.Info("connected to postgres storage", "schema_version", currentVer, "max_conns", cfg.DBMaxConns)
-		repo = postgres.NewRepository(pool, postgres.WithLeaseDuration(cfg.LeaseDuration), postgres.WithNodeMaxCount(cfg.NodeMaxCount))
+		repo = postgres.NewRepository(pool, postgres.WithLeaseDuration(cfg.LeaseDuration), postgres.WithNodeMaxCount(cfg.NodeMaxCount),
+			postgres.WithQueryObserver(registerDBMetrics(metricsReg, pool)))
 		svc = coordinator.NewPostgresService(repo, sched, reg, cfg.WorkerTimeout)
 	} else {
 		slog.Info("using in-memory storage driver")
@@ -272,6 +275,7 @@ func main() {
 		svc = coordinator.NewService(repo, sched, reg, cfg.WorkerTimeout)
 	}
 
+	svc.SetMetrics(metricsReg)
 	if err := configureService(svc, cfg); err != nil {
 		slog.Error("invalid coordinator configuration", "err", err)
 		os.Exit(1)
@@ -279,7 +283,7 @@ func main() {
 	// The local-only decision is taken once, from the configured address (ADR-0022 Section 4.4),
 	// logged once with the boolean only, and never recomputed.
 	slog.Info("node routes local-only decision", "local_only", cfg.NodeLocalOnly)
-	opts := []api.Option{api.WithLocalOnly(cfg.NodeLocalOnly)}
+	opts := []api.Option{api.WithLocalOnly(cfg.NodeLocalOnly), api.WithMetrics(metricsReg)}
 	if tlsCfg != nil {
 		opts = append(opts, api.WithAuth(repo.(storage.AuthRepository)), api.WithNodeIssuer(issuer),
 			api.WithRateLimit(cfg.RateLimitRPS, cfg.RateLimitBurst))

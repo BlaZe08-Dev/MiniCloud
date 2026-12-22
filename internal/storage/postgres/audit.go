@@ -46,6 +46,7 @@ func (r *Repository) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 }
 
 func (r *Repository) ListAuditEvents(ctx context.Context, since time.Duration, limit int) ([]*storage.AuditEvent, error) {
+	defer r.observe("ListAuditEvents", time.Now())
 	rows, err := r.pool.Query(ctx, `SELECT id, at, actor_kind, actor_id, event, target, details FROM audit_events
 		WHERE $1::bigint <= 0 OR at >= now() - $1::bigint * interval '1 microsecond' ORDER BY at DESC, id DESC LIMIT $2`,
 		since.Microseconds(), limit)
@@ -56,6 +57,7 @@ func (r *Repository) ListAuditEvents(ctx context.Context, since time.Duration, l
 }
 
 func (r *Repository) ListAuditEventsAfter(ctx context.Context, afterID int64, since time.Duration, limit int) ([]*storage.AuditEvent, error) {
+	defer r.observe("ListAuditEventsAfter", time.Now())
 	rows, err := r.pool.Query(ctx, `SELECT id, at, actor_kind, actor_id, event, target, details FROM audit_events
 		WHERE id > $1 AND ($2::bigint <= 0 OR at >= now() - $2::bigint * interval '1 microsecond') ORDER BY id ASC LIMIT $3`,
 		afterID, since.Microseconds(), limit)
@@ -79,6 +81,7 @@ func collectAuditRows(rows pgx.Rows) ([]*storage.AuditEvent, error) {
 // DeleteExpiredAuditEvents is the retention delete of Section 9.2: one bounded statement, its own
 // transaction, the database clock decides age.
 func (r *Repository) DeleteExpiredAuditEvents(ctx context.Context, retention time.Duration, limit int) (int, error) {
+	defer r.observe("DeleteExpiredAuditEvents", time.Now())
 	if retention <= 0 || limit <= 0 {
 		return 0, nil
 	}
