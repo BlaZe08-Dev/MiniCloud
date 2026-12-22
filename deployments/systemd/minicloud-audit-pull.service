@@ -9,6 +9,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+TimeoutStartSec=2min
 User=blazeee
 Group=blazeee
 UMask=0077
