@@ -14,7 +14,7 @@ import (
 )
 
 // ConnectAttemptLimit bounds the TCP connection plus TLS handshake to one coordinator URL when
-// MINICLOUD_COORDINATOR_URL lists several (ADR-0028 Section 18.2 RA-6). [Proposed] 3 s: a TLS 1.3
+// MINICLOUD_COORDINATOR_URL lists several (ADR-0028 Section 18.2 RA-6). [Decided: orchestrator, 2026-12-23] 3 s, a constant (it applies only to a list): a TLS 1.3
 // handshake on a LAN or VPN takes one or two round trips, far below 1 s; with the default 30 s lease
 // a renewal has 10 s, so one dead URL leaves 7 s and two dead URLs leave 4 s for the request.
 // The caller's own deadline still applies on top. A var only so tests can shorten it.
@@ -164,10 +164,13 @@ func (f *failover) try(req *http.Request) (*http.Response, bool, error) {
 	const connecting, connected, timedOut = 0, 1, 2
 	var state atomic.Int32
 	ctx, cancel := context.WithCancel(req.Context())
-	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
-		if !state.CompareAndSwap(connecting, connected) {
-			info.Conn.Close() // the limit passed first: this request must not be written
-		}
+	// Every GotConn marks the attempt connected and nothing is closed (V3-5h2-fix1 K1, K2):
+	//   - net/http calls GotConn again when it retries on a fresh connection after a dead reused one;
+	//   - if the limit passed first, the request may still be written (net/http does not check ctx
+	//     before writing), and closing a shared HTTP/2 connection would cut its other requests, so the
+	//     attempt counts as sent: its error goes to the caller and no other URL is tried.
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) {
+		state.Store(connected)
 	}})
 	timer := time.AfterFunc(ConnectAttemptLimit, func() {
 		if state.CompareAndSwap(connecting, timedOut) {
