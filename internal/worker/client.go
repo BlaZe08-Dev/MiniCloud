@@ -279,17 +279,7 @@ func (a *Agent) Run(ctx context.Context) (err error) {
 		a.markerDir = dir
 		var watchWG sync.WaitGroup
 		defer func() { cancel(); watchWG.Wait() }()
-		watchWG.Go(func() {
-			t := time.NewTicker(markerCheckInterval)
-			defer t.Stop()
-			for !a.distrustSeen() {
-				select {
-				case <-ctx.Done():
-					return
-				case <-t.C:
-				}
-			}
-		})
+		watchWG.Go(func() { a.watchMarker(ctx) })
 	}
 
 	slog.Info("starting worker agent",

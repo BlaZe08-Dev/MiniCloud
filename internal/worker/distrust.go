@@ -3,6 +3,7 @@ package worker
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
@@ -311,6 +312,21 @@ func (a *Agent) distrustSeen() bool {
 		}
 	}
 	return true
+}
+
+// watchMarker stats the marker every markerCheckInterval until it appears or ctx ends. It uses the
+// real clock, not a.clock: it is a plain file check, not a lease timer, and an extra a.clock timer
+// would change what the fake-clock tests of Run count.
+func (a *Agent) watchMarker(ctx context.Context) {
+	t := time.NewTicker(markerCheckInterval)
+	defer t.Stop()
+	for !a.distrustSeen() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // distrustGate refuses every request once the worker is distrusted. It stats the marker before each
