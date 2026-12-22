@@ -203,3 +203,14 @@ journalctl -u minicloud-backup-mover -n 20 --no-pager
 | `alert: quarantine age limit hit (...)` | Quarantine item older than `--quarantine-max-days` (default 30) pruned; younger items are never deleted. |
 | `alert: quarantine over size cap (...)` | Quarantine total exceeds `--quarantine-max-bytes` (default 1 GiB); younger items are kept and an alert is logged. |
 | `pruned: <name>` | Removed from `archive/` by retention using arrival time (older than `--keep-days`, outside `--keep-weekly` ISO weeks, and outside `--keep-min` newest dumps). |
+
+### Drop-box disk limit (generic principle, owner setup on Mint)
+
+`incoming/` has no built-in total size limit: `--max-bytes-per-day` only skips over-budget dumps (leaving them in `incoming/`), and `--quarantine-max-bytes` only logs an alert. A compromised coordinator could therefore fill the disk hosting `incoming/` and starve `archive/` or the root filesystem. Bound `/srv/minicloud/incoming` at the OS level:
+
+| Option | How it works | Trade-off |
+|---|---|---|
+| **Separate small filesystem** (dedicated partition, LVM LV, or fixed-size loopback image mounted at `/srv/minicloud/incoming`) | Hard size wall at the mount point | Completely isolates `incoming/` from `archive/` and `/`, even if `archive/` sits on the same disk; requires creating a small volume/partition once. |
+| **User disk quota** on `mcbackup` (`quota` / `xfs_quota` with `usrquota`) | Caps total blocks/inodes owned by `mcbackup` on the shared filesystem | No repartitioning needed, but `mcbackup` still shares the underlying pool's free space and requires enabling filesystem quotas. |
+
+**Recommendation:** put `/srv/minicloud/incoming` on a **separate small filesystem** (for example, a 2–4 GiB LVM logical volume or partition, sized to hold a few days of dumps) so a full drop box can never affect `archive/` or `/`. Use a `mcbackup` user quota only if the host layout cannot accommodate a separate mount.

@@ -1,0 +1,34 @@
+# MiniCloud local worker on the coordinator machine (ADR-0028 Section 19.1, slice V3-5d).
+# Install and test: docs/runbooks/coordinator.md. Generic unit template; the values
+# (User=minicloud, worker ID zorin-1, /usr/local/lib/minicloud/worker) are owner setup.
+# RestartPreventExitStatus=78 prevents restarts on distrust exit (behaviour added in V3-5j).
+[Unit]
+Description=MiniCloud local worker (in-process tasks)
+After=minicloud-coordinator.service
+PartOf=minicloud-coordinator.service
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=minicloud
+Group=minicloud
+Environment=MINICLOUD_COORDINATOR_URL=https://127.0.0.1:8443
+Environment=MINICLOUD_CA_FILE=/etc/minicloud/tls/ca.crt
+Environment=MINICLOUD_WORKER_ID=zorin-1
+# /var/lib/minicloud-worker, created 0700 for User= by systemd; worker distrust needs the same path.
+StateDirectory=minicloud-worker
+StateDirectoryMode=0700
+Environment=MINICLOUD_NODE_STATE_DIR=/var/lib/minicloud-worker
+ExecStart=/usr/local/lib/minicloud/worker
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+# Exit 78 = distrusted (ADR-0028 Section 21.2, V3-5j): never restarted.
+RestartPreventExitStatus=78
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=minicloud-coordinator.service
