@@ -85,17 +85,37 @@ func (rl *RateLimiter) Allow(clientID string) (bool, int) {
 	return false, sec
 }
 
-// LimitListener returns a net.Listener that accepts at most n concurrent connections at a time;
-// additional connections wait in the kernel backlog (ADR-0025 Section 8.3).
-func LimitListener(l net.Listener, n int) net.Listener {
+// ConnLimiter bounds concurrent accepted TCP connections across one or more listeners
+// (ADR-0025 Section 8.3, ADR-0028 Section 18.2 RA-1).
+type ConnLimiter struct {
+	sem chan struct{}
+}
+
+// NewConnLimiter returns a ConnLimiter allowing at most n concurrent connections across all wrapped
+// listeners. A non-positive n imposes no limit.
+func NewConnLimiter(n int) *ConnLimiter {
 	if n <= 0 {
+		return &ConnLimiter{}
+	}
+	return &ConnLimiter{sem: make(chan struct{}, n)}
+}
+
+// Wrap returns l wrapped so its accepted connections share c's capacity.
+func (c *ConnLimiter) Wrap(l net.Listener) net.Listener {
+	if c == nil || c.sem == nil {
 		return l
 	}
 	return &limitListener{
 		Listener: l,
-		sem:      make(chan struct{}, n),
+		sem:      c.sem,
 		done:     make(chan struct{}),
 	}
+}
+
+// LimitListener returns a net.Listener that accepts at most n concurrent connections at a time;
+// additional connections wait in the kernel backlog (ADR-0025 Section 8.3).
+func LimitListener(l net.Listener, n int) net.Listener {
+	return NewConnLimiter(n).Wrap(l)
 }
 
 type limitListener struct {

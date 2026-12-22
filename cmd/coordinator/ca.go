@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 )
 
@@ -90,21 +91,30 @@ func refuseExisting(paths ...string) error {
 }
 
 // coordinatorStopped is the --force guard of ADR-0025 Section 4.5 ("with the coordinator stopped"):
-// it refuses while something listens on MINICLOUD_HTTP_ADDR. shortcut: it sees only a coordinator on
-// this address; one started with another address is not detected.
+// it refuses while something listens on any address in MINICLOUD_HTTP_ADDR (ADR-0028 Section 18.2 RA-1).
+// shortcut: it sees only a coordinator on these addresses; one started with another address is not detected.
 func coordinatorStopped() error {
-	addr := os.Getenv("MINICLOUD_HTTP_ADDR")
-	if addr == "" {
-		addr = "127.0.0.1:8080"
+	raw := os.Getenv("MINICLOUD_HTTP_ADDR")
+	if raw == "" {
+		raw = "127.0.0.1:8080"
 	}
-	ln, err := net.Listen("tcp", addr)
-	if errors.Is(err, syscall.EADDRINUSE) {
-		return fmt.Errorf("MINICLOUD_HTTP_ADDR %s is in use; stop the coordinator before replacing the CA", addr)
-	}
+	addrs, err := config.ParseHTTPAddrs(raw)
 	if err != nil {
-		return fmt.Errorf("cannot check that the coordinator is stopped on %s: %w", addr, err)
+		return fmt.Errorf("cannot check that the coordinator is stopped: %w", err)
 	}
-	return ln.Close()
+	for _, addr := range addrs {
+		ln, err := net.Listen("tcp", addr)
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return fmt.Errorf("MINICLOUD_HTTP_ADDR %s is in use; stop the coordinator before replacing the CA", addr)
+		}
+		if err != nil {
+			return fmt.Errorf("cannot check that the coordinator is stopped on %s: %w", addr, err)
+		}
+		if err := ln.Close(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func caInit(force bool, stdout io.Writer) error {
