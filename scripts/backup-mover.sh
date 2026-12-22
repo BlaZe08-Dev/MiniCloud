@@ -143,18 +143,31 @@ record_archive_index() {
 }
 
 quarantine_file() {
-	local src=$1 base dst
+	local src=$1 base dst ts suffix=1
 	if [ ! -e "$src" ] && [ ! -L "$src" ]; then
 		return 0
 	fi
 	base=${src##*/}
 	dst="$QUARANTINE/$base"
 	if [ -e "$dst" ] || [ -L "$dst" ]; then
-		dst="$QUARANTINE/$base.$(date -u +%Y%m%dT%H%M%SZ).$$"
+		ts=$(date -u +%Y%m%dT%H%M%SZ)
+		dst="$QUARANTINE/$base.$ts.$$"
+		while [ -e "$dst" ] || [ -L "$dst" ]; do
+			suffix=$((suffix + 1))
+			dst="$QUARANTINE/$base.$ts.$$.$suffix"
+		done
 	fi
-	mv -n -- "$src" "$dst"
-	if [ ! -L "$dst" ] && [ -f "$dst" ]; then
-		chmod 0600 -- "$dst" 2>/dev/null || true
+	mv -n -- "$src" "$dst" 2>/dev/null || true
+	if [ -e "$src" ] || [ -L "$src" ]; then
+		log "alert: failed to move $src to quarantine"
+		rc=1
+		return 0
+	fi
+	if [ ! -L "$dst" ] && [ -e "$dst" ]; then
+		if [ -f "$dst" ]; then
+			chmod 0600 -- "$dst" 2>/dev/null || true
+		fi
+		touch -- "$dst" 2>/dev/null || true
 	fi
 }
 
@@ -185,9 +198,13 @@ save_daily_state() {
 rc=0
 
 validate_sha_file() {
-	local sha_file=$1 expected_name=$2 want_line
-	want_line=$(head -n 1 -- "$sha_file" 2>/dev/null || true)
-	if [ "$(wc -l <"$sha_file")" -ne 1 ] || ! [[ $want_line =~ $SHA_LINE_RE ]]; then
+	local sha_file=$1 expected_name=$2 want_line line_count
+	if [ ! -r "$sha_file" ]; then
+		return 1
+	fi
+	want_line=$(head -n 1 -- "$sha_file" 2>/dev/null) || return 1
+	line_count=$(wc -l <"$sha_file" 2>/dev/null) || return 1
+	if [ "$line_count" -ne 1 ] || ! [[ $want_line =~ $SHA_LINE_RE ]]; then
 		return 1
 	fi
 	VALID_WANT_SHA=${BASH_REMATCH[1]}
@@ -233,12 +250,21 @@ process_incoming() {
 					rc=1
 					continue
 				fi
-				arc_sha=$(sha_of "$ARCHIVE/$name")
+				if ! arc_sha=$(sha_of "$ARCHIVE/$name" 2>/dev/null); then
+					log "alert: failed to hash archived $name during repair"
+					rc=1
+					continue
+				fi
 				if [ "$arc_sha" = "$VALID_WANT_SHA" ]; then
-					mv -n -- "$sha_file" "$ARCHIVE/$name.sha256"
-					chmod 0600 -- "$ARCHIVE/$name.sha256"
+					mv -n -- "$sha_file" "$ARCHIVE/$name.sha256" 2>/dev/null || true
+					if [ ! -f "$ARCHIVE/$name.sha256" ] || [ -e "$sha_file" ]; then
+						log "alert: failed to move $sha_name to archive during repair"
+						rc=1
+						continue
+					fi
+					chmod 0600 -- "$ARCHIVE/$name.sha256" 2>/dev/null || true
 					touch -d "@$now_epoch" -- "$ARCHIVE/$name.sha256" 2>/dev/null || true
-					record_archive_index "$name" "$(stat -c '%Y' -- "$ARCHIVE/$name")"
+					record_archive_index "$name" "$(stat -c '%Y' -- "$ARCHIVE/$name" 2>/dev/null || echo "$now_epoch")"
 					log "repaired: moved $sha_name to archive"
 				else
 					quarantine_file "$sha_file"
@@ -249,7 +275,10 @@ process_incoming() {
 			fi
 
 			# F7: lone .sha256 waits ORPHAN_HOURS before quarantine.
-			mtime_epoch=$(stat -c '%Y' -- "$sha_file")
+			if ! mtime_epoch=$(stat -c '%Y' -- "$sha_file" 2>/dev/null); then
+				rc=1
+				continue
+			fi
 			if [ $((now_epoch - mtime_epoch)) -ge "$orphan_secs" ]; then
 				quarantine_file "$sha_file"
 				log "quarantined: $sha_name (orphan sha256 older than ${ORPHAN_HOURS}h without dump)"
@@ -271,8 +300,12 @@ process_incoming() {
 			continue
 		fi
 
-		# F2: refuse names dated more than 1 day in the future.
-		name_epoch=$(dump_name_epoch "$name")
+		# F2: refuse names dated more than 1 day in the future (and impossible dates).
+		if ! name_epoch=$(dump_name_epoch "$name" 2>/dev/null); then
+			quarantine_pair "$name" "invalid dump name (bad date)"
+			rc=1
+			continue
+		fi
 		if [ "$name_epoch" -gt $((now_epoch + 86400)) ]; then
 			quarantine_pair "$name" "future-dated dump name"
 			log "alert: future-dated dump name refused: $name"
@@ -287,7 +320,16 @@ process_incoming() {
 		fi
 		want_sha=$VALID_WANT_SHA
 
-		got_sha=$(sha_of "$INCOMING/$name")
+		if ! got_sha=$(sha_of "$INCOMING/$name" 2>/dev/null); then
+			if [ ! -e "$INCOMING/$name" ] && [ ! -L "$INCOMING/$name" ]; then
+				log "alert: $name vanished before checksum"
+				quarantine_file "$sha_file"
+			else
+				quarantine_pair "$name" "unreadable dump (sha256sum failed)"
+			fi
+			rc=1
+			continue
+		fi
 		if [ "$got_sha" != "$want_sha" ]; then
 			quarantine_pair "$name" "checksum mismatch"
 			rc=1
@@ -296,7 +338,12 @@ process_incoming() {
 
 		# Same name already in archive?
 		if [ -e "$ARCHIVE/$name" ] || [ -L "$ARCHIVE/$name" ]; then
-			arc_sha=$(sha_of "$ARCHIVE/$name")
+			if ! arc_sha=$(sha_of "$ARCHIVE/$name" 2>/dev/null); then
+				log "alert: failed to hash archived $name"
+				quarantine_pair "$name" "cannot verify against archive"
+				rc=1
+				continue
+			fi
 			if [ "$arc_sha" = "$want_sha" ]; then
 				rm -f -- "$INCOMING/$name" "$INCOMING/$name.sha256"
 				log "already archived: $name"
@@ -310,7 +357,12 @@ process_incoming() {
 
 		# F1: Flood guard: single file > whole daily limit goes to quarantine;
 		# file exceeding remaining budget is skipped (left for tomorrow), continue with later files.
-		sz=$(file_size "$INCOMING/$name")
+		if ! sz=$(file_size "$INCOMING/$name" 2>/dev/null); then
+			log "alert: failed to stat $name"
+			quarantine_file "$sha_file"
+			rc=1
+			continue
+		fi
 		if [ "$sz" -gt "$MAX_BYTES_PER_DAY" ]; then
 			quarantine_pair "$name" "exceeds daily limit ($sz > $MAX_BYTES_PER_DAY)"
 			log "alert: incoming file exceeds daily limit: $name ($sz > $MAX_BYTES_PER_DAY)"
@@ -323,24 +375,43 @@ process_incoming() {
 			continue
 		fi
 
-		# F3: Move .sha256 first, then .dump, both with no-overwrite.
-		mv -n -- "$INCOMING/$name.sha256" "$ARCHIVE/$name.sha256"
-		mv -n -- "$INCOMING/$name" "$ARCHIVE/$name"
-		if [ ! -f "$ARCHIVE/$name" ] || [ ! -f "$ARCHIVE/$name.sha256" ] || [ -e "$INCOMING/$name" ] || [ -e "$INCOMING/$name.sha256" ]; then
-			log "alert: move to archive did not complete for $name (no overwrite)"
-			rc=1
-			continue
+		# G1(c): .sha256 already in archive/ without its dump (crash between the two moves), and pair re-sent.
+		if [ -e "$ARCHIVE/$name.sha256" ] || [ -L "$ARCHIVE/$name.sha256" ]; then
+			if [ -f "$ARCHIVE/$name.sha256" ] && [ ! -L "$ARCHIVE/$name.sha256" ] &&
+				validate_sha_file "$ARCHIVE/$name.sha256" "$name" && [ "$VALID_WANT_SHA" = "$want_sha" ]; then
+				mv -n -- "$INCOMING/$name" "$ARCHIVE/$name" 2>/dev/null || true
+				if [ ! -f "$ARCHIVE/$name" ] || [ -e "$INCOMING/$name" ]; then
+					log "alert: move to archive did not complete for $name (no overwrite)"
+					rc=1
+					continue
+				fi
+				rm -f -- "$INCOMING/$name.sha256"
+			else
+				quarantine_pair "$name" "duplicate name refused (archive sha256 mismatch)"
+				log "alert: duplicate name refused (archive sha256 mismatch): $name"
+				rc=1
+				continue
+			fi
+		else
+			# F3: Move .sha256 first, then .dump, both with no-overwrite.
+			mv -n -- "$INCOMING/$name.sha256" "$ARCHIVE/$name.sha256" 2>/dev/null || true
+			mv -n -- "$INCOMING/$name" "$ARCHIVE/$name" 2>/dev/null || true
+			if [ ! -f "$ARCHIVE/$name" ] || [ ! -f "$ARCHIVE/$name.sha256" ] || [ -e "$INCOMING/$name" ] || [ -e "$INCOMING/$name.sha256" ]; then
+				log "alert: move to archive did not complete for $name (no overwrite)"
+				rc=1
+				continue
+			fi
 		fi
 
 		# F5: Verify checksum after move; if wrong, quarantine archived copy so a later correct send is accepted.
-		if [ "$(sha_of "$ARCHIVE/$name")" != "$want_sha" ]; then
+		if ! arc_sha=$(sha_of "$ARCHIVE/$name" 2>/dev/null) || [ "$arc_sha" != "$want_sha" ]; then
 			quarantine_file "$ARCHIVE/$name"
 			quarantine_file "$ARCHIVE/$name.sha256"
 			log "alert: archived checksum mismatch after move for $name (quarantined)"
 			rc=1
 			continue
 		fi
-		chmod 0600 -- "$ARCHIVE/$name" "$ARCHIVE/$name.sha256"
+		chmod 0600 -- "$ARCHIVE/$name" "$ARCHIVE/$name.sha256" 2>/dev/null || true
 		touch -d "@$now_epoch" -- "$ARCHIVE/$name" "$ARCHIVE/$name.sha256" 2>/dev/null || true
 		record_archive_index "$name" "$now_epoch"
 
@@ -370,10 +441,20 @@ process_incoming() {
 		if [[ $dname =~ $DUMP_RE ]] && [ -f "$ARCHIVE/$dname.sha256" ] && [ ! -L "$ARCHIVE/$dname.sha256" ] &&
 			[ ! -e "$ARCHIVE/$dname" ] && [ ! -L "$ARCHIVE/$dname" ]; then
 			if validate_sha_file "$ARCHIVE/$dname.sha256" "$dname"; then
-				got_sha=$(sha_of "$dump_file")
+				if ! got_sha=$(sha_of "$dump_file" 2>/dev/null); then
+					quarantine_file "$dump_file"
+					log "alert: unreadable orphan dump during repair: $dname"
+					rc=1
+					continue
+				fi
 				if [ "$got_sha" = "$VALID_WANT_SHA" ]; then
-					mv -n -- "$dump_file" "$ARCHIVE/$dname"
-					chmod 0600 -- "$ARCHIVE/$dname"
+					mv -n -- "$dump_file" "$ARCHIVE/$dname" 2>/dev/null || true
+					if [ ! -f "$ARCHIVE/$dname" ] || [ -e "$dump_file" ]; then
+						log "alert: repair move did not complete for $dname"
+						rc=1
+						continue
+					fi
+					chmod 0600 -- "$ARCHIVE/$dname" 2>/dev/null || true
 					touch -d "@$now_epoch" -- "$ARCHIVE/$dname" 2>/dev/null || true
 					record_archive_index "$dname" "$now_epoch"
 					log "repaired: moved $dname to archive"
@@ -387,7 +468,10 @@ process_incoming() {
 			fi
 		fi
 
-		mtime_epoch=$(stat -c '%Y' -- "$dump_file")
+		if ! mtime_epoch=$(stat -c '%Y' -- "$dump_file" 2>/dev/null); then
+			rc=1
+			continue
+		fi
 		if [ $((now_epoch - mtime_epoch)) -ge "$orphan_secs" ]; then
 			quarantine_file "$dump_file"
 			log "quarantined: $dname (orphan dump older than ${ORPHAN_HOURS}h without .sha256)"
@@ -414,12 +498,13 @@ do_retention() {
 		done <"$ARCHIVE_INDEX"
 	fi
 
+	now_epoch=$(date -u +%s)
 	for f in "$ARCHIVE"/minicloud-*.dump; do
 		[ -f "$f" ] && [ ! -L "$f" ] || continue
 		n=${f##*/}
 		[[ $n =~ $DUMP_RE ]] || continue
 		if [ -z "${arrival[$n]:-}" ]; then
-			arrival["$n"]=$(stat -c '%Y' -- "$f")
+			arrival["$n"]=$(stat -c '%Y' -- "$f" 2>/dev/null || echo "$now_epoch")
 		fi
 	done
 
@@ -434,7 +519,6 @@ do_retention() {
 
 	[ "${#all_desc[@]}" -eq 0 ] && return 0
 
-	now_epoch=$(date -u +%s)
 	cutoff_epoch=$((now_epoch - KEEP_DAYS * 86400))
 
 	# Pass 1: newest KEEP_MIN and younger than KEEP_DAYS (by arrival record).
@@ -448,9 +532,11 @@ do_retention() {
 			keep["$n"]=1
 		else
 			local week
-			week=$(date -u -d "@$ep" +%G-W%V)
-			# Since all_desc is sorted newest-first, overwriting on each match leaves the oldest dump of that week.
-			week_oldest["$week"]=$n
+			week=$(date -u -d "@$ep" +%G-W%V 2>/dev/null || true)
+			if [ -n "$week" ]; then
+				# Since all_desc is sorted newest-first, overwriting on each match leaves the oldest dump of that week.
+				week_oldest["$week"]=$n
+			fi
 		fi
 	done
 
