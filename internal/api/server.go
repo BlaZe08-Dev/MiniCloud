@@ -102,6 +102,9 @@ func NewServer(addr string, coord *coordinator.Service, opts ...Option) *Server 
 	h.issuer = s.issuer
 	h.rateLimiter = s.rateLimiter
 	s.registerRoutes()
+	if h.metrics.reg != nil {
+		s.registerMetrics()
+	}
 
 	// Apply global middleware: Panic Recovery and Request Size Limit (1 MiB). With auth, the token
 	// check sits outside the request deadline with its own deadline (ADR-0025 Section 5.3).
@@ -112,6 +115,9 @@ func NewServer(addr string, coord *coordinator.Service, opts ...Option) *Server 
 		handler = s.authMiddleware(handler)
 	}
 	handler = recoveryMiddleware(handler)
+	if h.metrics.reg != nil {
+		handler = s.metricsMiddleware(handler) // outermost: it also counts the 500 of a recovered panic
+	}
 
 	s.httpServer = &http.Server{
 		Addr:              addr,
@@ -161,6 +167,9 @@ func (s *Server) registerRoutes() {
 	// Health and Readiness
 	s.handle("GET /healthz", openRoute, s.handler.HandleHealthz)
 	s.handle("GET /readyz", openRoute, s.handler.HandleReadyz)
+	if s.handler.metrics.reg != nil {
+		s.handle(MetricsRoute, metricsRead, s.handler.HandleMetrics) // ADR-0028 Section 5
+	}
 
 	// Public Client Job API
 	s.handle("POST /v1/jobs", submitRoute, s.handler.HandleSubmitJob)
