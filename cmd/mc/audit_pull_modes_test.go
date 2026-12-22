@@ -10,7 +10,7 @@ import (
 )
 
 // TestAuditPull_FileModes (V3-5i-audit, ADR-0028 Section 20.2): the audit directory is 0700 and every
-// file the puller writes (month file, reset file, cursor, anchor, active_file) is 0600, even when the
+// file the puller writes (month file, reset file, state.json, active_file, .lock) is 0600, even when the
 // caller's umask is permissive.
 func TestAuditPull_FileModes(t *testing.T) {
 	mcBin := buildMCForPullTest(t)
