@@ -468,6 +468,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: fix G1 (no single file may abort the run under `set -euo pipefail`: guard `dump_name_epoch`, `sha_of`, `stat`, `validate_sha_file`, `mv -n`, vanished files; handle `.sha256`-only in `archive/` by checksum without relying on `mv -n` exit code) and G2 (set quarantined file mtime to now, never through a symlink, so quarantine age counts from quarantine time).
 - Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
 
+### V3-5c-audit — Audit V3-5c `/metrics` endpoint
+- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5c-audit`, from `origin/agent/claude/V3-5c` (`c4598f7`) + `origin/main` (`4ec5f13`). Status: done, verdict APPROVE (1 minor finding: `F-V3-5c-audit-1` on `CANCELLED` attempts in HELP text and `docs/protocol.md`).
+- Owned files: `internal/api/metrics_audit_test.go`, `docs/agents/reviews/V3-5c-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5c-audit.md`.
+
 ## Done
 
 | ID | Title | Merged in |
