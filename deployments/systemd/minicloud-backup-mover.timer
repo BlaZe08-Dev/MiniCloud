@@ -1,0 +1,10 @@
+# Every 10 minutes on machine 2 (ADR-0028 Section 20.1, slice V3-5a2). docs/runbooks/backup.md.
+[Unit]
+Description=MiniCloud database backup mover every 10 minutes
+
+[Timer]
+OnCalendar=*:0/10
+Persistent=true
+
+[Install]
+WantedBy=timers.target

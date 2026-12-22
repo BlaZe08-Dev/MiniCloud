@@ -157,7 +157,10 @@ do_copy() {
 		: >"$SENT"
 		# Older dumps go to the held list: never sent automatically (a burst would hit the mover's byte
 		# limit) and, not being in the sent list, never pruned. The owner resolves it (runbook).
-		local_dumps | head -n -1 >>"$HELD"
+		while IFS= read -r n; do
+			[ -r "$HELD" ] && grep -qxF -- "$n" "$HELD" && continue
+			printf '%s\n' "$n" >>"$HELD"
+		done < <(local_dumps | head -n -1)
 		log "warning: sent list missing; older dumps not resent (listed in $HELD)"
 		rc=1
 	fi
