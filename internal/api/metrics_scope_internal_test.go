@@ -17,7 +17,7 @@ import (
 // TestMetricsRead_OnlyTheMetricsRoute (ADR-0028 Section 5.3, AM-2): walks the whole route table with
 // the middleware's own check (slices.ContainsFunc(a.anyOf, p.Has)). A client holding only
 // metrics:read passes on GET /metrics and on no other credentialed route; admin passes everywhere,
-// GET /metrics included; GET /metrics is neither open nor a node route.
+// GET /metrics included; GET /metrics admits metrics:read and nothing else, and is neither open nor a node route.
 func TestMetricsRead_OnlyTheMetricsRoute(t *testing.T) {
 	repo := storage.NewInMemoryRepository()
 	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
@@ -34,8 +34,8 @@ func TestMetricsRead_OnlyTheMetricsRoute(t *testing.T) {
 	if !ok {
 		t.Fatalf("%s not registered", MetricsRoute)
 	}
-	if a.open || a.node || a.pendingOK {
-		t.Errorf("%s access %+v: must need a client scope", MetricsRoute, a)
+	if a.open || a.node || a.pendingOK || !slices.Equal(a.anyOf, []string{storage.ScopeMetricsRead}) {
+		t.Errorf("%s access %+v: must need exactly metrics:read (or admin)", MetricsRoute, a)
 	}
 	for pattern, a := range s.access {
 		if a.open {
