@@ -113,6 +113,17 @@ func (r *InMemoryRepository) CountOpenJobs(ctx context.Context, ownerClientID *s
 	return r.countOpenJobsLocked(ownerClientID), nil
 }
 
+// CountJobsByState implements JobStateCounter.
+func (r *InMemoryRepository) CountJobsByState(ctx context.Context) (map[domain.JobState]int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := map[domain.JobState]int{}
+	for _, j := range r.jobs {
+		out[j.State]++
+	}
+	return out, nil
+}
+
 func (r *InMemoryRepository) countOpenJobsLocked(ownerClientID *string) int {
 	n := 0
 	for _, j := range r.jobs {

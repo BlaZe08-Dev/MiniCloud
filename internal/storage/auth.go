@@ -23,12 +23,13 @@ const (
 	ScopeClusterRead     = "cluster:read"
 	ScopeContainerSubmit = "container:submit" // granted only explicitly; not checked before V3-2g
 	ScopeAuditRead       = "audit:read"
+	ScopeMetricsRead     = "metrics:read" // GET /metrics only (ADR-0028 Section 5.3, AM-2)
 	ScopeAdmin           = "admin"
 )
 
 // AllScopes is every scope a client may hold, in the order of ADR-0025 Section 7.1.
 var AllScopes = []string{ScopeJobsSubmit, ScopeJobsRead, ScopeJobsCancel, ScopeJobsReadAll,
-	ScopeJobsCancelAll, ScopeClusterRead, ScopeContainerSubmit, ScopeAuditRead, ScopeAdmin}
+	ScopeJobsCancelAll, ScopeClusterRead, ScopeContainerSubmit, ScopeAuditRead, ScopeMetricsRead, ScopeAdmin}
 
 // DefaultClientScopes is what a client gets when it is created without scopes (Section 7.1).
 var DefaultClientScopes = []string{ScopeJobsSubmit, ScopeJobsRead, ScopeJobsCancel}
