@@ -557,3 +557,42 @@ func TestDistrust_EnrollNewCAClearsMarker(t *testing.T) {
 		t.Fatalf("startup with the old CA = %v, want still distrusted", err)
 	}
 }
+
+// TestDistrust_WatcherStopsQuietAgent (Section 21.5 item 6, the once-per-second check): an agent that
+// sends nothing while its one attempt runs (one slot, so no poll; hourly heartbeat; 30 s lease, so
+// renewals every 10 s) still sees the marker through the periodic stat: the attempt is cancelled
+// and Run returns the distrusted error within 2 s, with no request after the marker.
+func TestDistrust_WatcherStopsQuietAgent(t *testing.T) {
+	c := &dtCoord{}
+	ts := httptest.NewServer(c)
+	t.Cleanup(ts.Close)
+	dir := t.TempDir()
+	stopper := &dtStopper{started: make(chan struct{})}
+	reg := executor.NewRegistry()
+	reg.Register(stopper)
+	c.queue = []*coordinator.WorkAssignment{{JobID: "job_q", AttemptID: "att_q", LeaseToken: "tok", TaskType: "stopper",
+		Payload: json.RawMessage(`{}`), TimeoutSeconds: 600, LeaseDurationSeconds: 30}}
+	cfg := &config.WorkerConfig{WorkerID: "w1", CoordinatorURL: ts.URL, TotalSlots: 1, HeartbeatInterval: time.Hour, NodeStateDir: dir}
+	done := make(chan error, 1)
+	go func() { done <- worker.NewAgent(cfg, reg).Run(context.Background()) }()
+	<-stopper.started
+	time.Sleep(100 * time.Millisecond)
+	dtWrite(t, dir, worker.DistrustMarkerFile, []byte("ab 2026-12-22T10:00:00Z quiet\n"))
+	written := time.Now()
+	select {
+	case err := <-done:
+		if !errors.Is(err, worker.ErrDistrusted) {
+			t.Fatalf("Run = %v, want the distrusted error", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not return within 2 s of the marker")
+	}
+	if !stopper.stopped.Load() {
+		t.Fatal("the running attempt was not cancelled")
+	}
+	for _, r := range c.snapshot() {
+		if r.at.After(written) {
+			t.Errorf("%s sent after the marker", r.path)
+		}
+	}
+}
