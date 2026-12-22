@@ -32,6 +32,28 @@ func (r *InMemoryRepository) ListAuditEvents(ctx context.Context, since time.Dur
 	return out, nil
 }
 
+func (r *InMemoryRepository) ListAuditEventsAfter(ctx context.Context, afterID int64, since time.Duration, limit int) ([]*AuditEvent, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	cutoff := r.clock.Now().Add(-since)
+	out := []*AuditEvent{}
+	for _, ev := range r.auditEvents {
+		if len(out) >= limit {
+			break
+		}
+		if ev.ID <= afterID {
+			continue
+		}
+		if since > 0 && ev.At.Before(cutoff) {
+			continue
+		}
+		cp := *ev
+		cp.Details = maps.Clone(ev.Details)
+		out = append(out, &cp)
+	}
+	return out, nil
+}
+
 func (r *InMemoryRepository) DeleteExpiredAuditEvents(ctx context.Context, retention time.Duration, limit int) (int, error) {
 	if retention <= 0 || limit <= 0 {
 		return 0, nil

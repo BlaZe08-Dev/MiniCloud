@@ -41,4 +41,24 @@ func TestMC_AdminAudit(t *testing.T) {
 	if _, errs, code := run(t, handleAdmin, "audit"); code == 0 || !strings.Contains(errs, "403") {
 		t.Fatalf("non-admin: %d %q", code, errs)
 	}
+
+	// V3-5i: audit:read scope, --after-id, and --json.
+	t.Setenv("MINICLOUD_TOKEN", "")
+	t.Setenv("MINICLOUD_TOKEN_FILE", adminFile)
+	if _, errs, code := run(t, handleAdmin, "client", "create", "auditor", "--scopes", "audit:read"); code != 0 {
+		t.Fatalf("auditor client create: %q", errs)
+	}
+	audTok, errs, code := run(t, handleAdmin, "token", "create", "--client", "auditor")
+	if code != 0 {
+		t.Fatalf("auditor token create: %q", errs)
+	}
+	t.Setenv("MINICLOUD_TOKEN_FILE", "")
+	t.Setenv("MINICLOUD_TOKEN", strings.TrimSpace(audTok))
+	out, errs, code = run(t, handleAdmin, "audit", "--after-id", "0", "--limit", "2", "--json")
+	if code != 0 || !strings.Contains(out, `"events":[`) || !strings.Contains(out, `"admin.bootstrap"`) {
+		t.Fatalf("audit --after-id 0 --json: %d %q %q", code, out, errs)
+	}
+	if _, _, code := run(t, handleAdmin, "audit", "--after-id", "-1"); code == 0 {
+		t.Fatal("--after-id -1 accepted")
+	}
 }

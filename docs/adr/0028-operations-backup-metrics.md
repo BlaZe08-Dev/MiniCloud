@@ -980,7 +980,8 @@ The mover works only on a dump whose final `<name>.dump.sha256` exists in `incom
 - New generic product features needed (slice V3-5i):
   - Scope **`audit:read`** (`admin` implies it; same pattern as `metrics:read`, Section 5.3). Mint then does not hold an admin token. No migration: scopes are `TEXT[]` (Section 5.3).
   - Parameter **`after_id=<n>`** on `GET /v1/admin/audit`, returning events with `id > n` **oldest first**, still at most 1000 per call. The puller loops until it gets fewer than 1000. Without this, more than 1000 events between two pulls would be lost, because the route returns the newest first. The existing `since` and `limit` stay unchanged (additive `/v1`).
-  - `mc admin audit --after-id <n> --json` for the puller, so Mint needs only the `mc` binary and the CA file.
+  - `mc admin audit --after-id <n> --json` for the puller, so Mint needs only the `mc` binary, `python3` (for the puller wrapper), and the CA file.
+- **AM note (V3-5i-fix1):** `insertAudit` takes `pg_advisory_xact_lock` on a fixed key inside the audit-writing transaction so `BIGSERIAL` ids become visible in id order and `after_id` paging never skips a late-committing row. Audit-writing transactions serialize briefly until commit; audit volume is low (`audit_events` is last in the lock order).
 - Each line keeps the event's `id`, so a gap in ids shows that events were deleted before the pull (`BIGSERIAL`; rolled-back inserts also leave gaps, so a gap is a reason to look, not proof) [Inferred].
 - **Authentication failures and job events:** Prometheus on Mint already keeps their counts off-machine (`minicloud_auth_failures_total`, Section 5.2; history on Mint, Section 16). Copying `job_events` or the coordinator journal is not proposed. Forwarding the journal (`systemd-journal-upload` to Mint) is optional owner setup.
 - When Mint cannot reach Zorin, the puller retries. After a long gap it catches up from its last `id`.

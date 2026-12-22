@@ -12,10 +12,20 @@ import (
 // Audit events (ADR-0025 Section 9, migration 000017). insertAudit runs inside the transaction of the
 // change it records; audit_events is last in the lock order and nothing else locks it.
 
+// auditInsertLockID is a fixed advisory lock key ("MCAudit") used to serialize audit_events
+// inserts until transaction commit, ensuring BIGSERIAL ids become visible in id order so
+// after_id paging never skips a late-committing row (ADR-0028 Section 20.2).
+const auditInsertLockID int64 = 0x4d434175646974
+
 func insertAudit(ctx context.Context, tx pgx.Tx, ev *storage.AuditEvent) error {
 	details, err := json.Marshal(ev.Details)
 	if err != nil {
 		return err
+	}
+	// Serialize audit inserts until commit so BIGSERIAL ids become visible in id order;
+	// audit_events is last in the lock order, so taking this lock here cannot invert lock order.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, auditInsertLockID); err != nil {
+		return mapAuthErr(err)
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO audit_events (actor_kind, actor_id, event, target, details) VALUES ($1, $2, $3, $4, $5)`,
 		ev.ActorKind, ev.ActorID, ev.Event, ev.Target, details)
@@ -42,6 +52,20 @@ func (r *Repository) ListAuditEvents(ctx context.Context, since time.Duration, l
 	if err != nil {
 		return nil, mapAuthErr(err)
 	}
+	return collectAuditRows(rows)
+}
+
+func (r *Repository) ListAuditEventsAfter(ctx context.Context, afterID int64, since time.Duration, limit int) ([]*storage.AuditEvent, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, at, actor_kind, actor_id, event, target, details FROM audit_events
+		WHERE id > $1 AND ($2::bigint <= 0 OR at >= now() - $2::bigint * interval '1 microsecond') ORDER BY id ASC LIMIT $3`,
+		afterID, since.Microseconds(), limit)
+	if err != nil {
+		return nil, mapAuthErr(err)
+	}
+	return collectAuditRows(rows)
+}
+
+func collectAuditRows(rows pgx.Rows) ([]*storage.AuditEvent, error) {
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*storage.AuditEvent, error) {
 		var e storage.AuditEvent
 		return &e, row.Scan(&e.ID, &e.At, &e.ActorKind, &e.ActorID, &e.Event, &e.Target, &e.Details)

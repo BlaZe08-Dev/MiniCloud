@@ -83,6 +83,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-4d-audit | Audit V3-4d two-machine test script `scripts/test-two-machine.sh` (findings only) | Claude Code (claude) | Gemini | agent/gemini/V3-4d-audit | done |
 | V3-4e2 | ADR-0027 amendments (AM-3, AM-5, AM-6, AM-7, AM-8), Section 3.3 wording, build record, and AGENTS.md DB rules (docs only) | Gemini (gemini) | Claude Code | agent/gemini/V3-4e2 | done |
 | V3-4-close | Record the Part 6 systemd checks on machine 2 and close V3-4 (docs only) | Gemini (gemini) | Claude Code | agent/gemini/V3-4-close | done |
+| V3-5i | Off-machine audit pull: `audit:read` scope, `after_id` oldest-first on `GET /v1/admin/audit`, `mc admin audit --after-id --json`, `scripts/audit-pull.sh` with anchor check and `--reset-cursor`, systemd units, `docs/runbooks/audit-pull.md`, AM-14 (ADR-0028 Section 20.2) | Gemini (gemini) | Claude Code | agent/gemini/V3-5i | in progress |
+| V3-5i-audit | Audit V3-5i off-machine audit pull (`audit:read`, `after_id`, puller, units, runbook, AM-14) | Gemini (gemini) | Claude Code | agent/claude/V3-5i-audit | done |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -427,10 +429,19 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5a-audit`, from `origin/agent/claude/V3-5a` (`7999dd3`) + `origin/main` (`813def1`). Status: done, verdict APPROVE (0 blocker, 0 major, 2 minor notes; 10 fake-docker + 1 real-DB tests pass, 5 new mutants caught).
 - Owned files: `docs/agents/reviews/V3-5a-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a-audit.md`.
 
+### V3-5i-audit — Audit V3-5i off-machine audit pull
+- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5i-audit`, from `origin/agent/gemini/V3-5i` (`9d2c678`) + `origin/main` (`2e8e35b`). Status: done, verdict CHANGES REQUESTED (2 major, 4 minor, 2 nit; 8 auditor mutants caught; added tests: 4 pass, 1 fails as F1 evidence).
+- Owned files: `docs/agents/reviews/V3-5i-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5i-audit.md`, `internal/storage/postgres/audit_after_commit_order_test.go`, `internal/storage/postgres/audit_export_test.go`, `internal/api/audit_scope_internal_test.go`, `internal/api/audit_after_id_values_test.go`, `cmd/mc/audit_pull_modes_test.go`.
+
 ### V3-5e-fix1 — Fix round 1 for V3-5e reproducible release
 - Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5e`, merged `origin/agent/claude/V3-5e-audit` (`21d0d33`) and `origin/main` (`2e8e35b`). Status: done, awaiting re-audit.
 - Goal: fix F1–F5 from `docs/agents/reviews/V3-5e-audit.md` (`verify-release` compares current tree and `DIST_DIR` against fresh clones and `release` refuses `v2+`/non-reproducible tags, `deployments/docker-compose.yml` parameterizes container/volume/port, README loads `.env` + warns/shows isolated setup + checks postgres job, ADR-0028 Section 7.2/7.3 updated, `verify-release` traps `INT TERM HUP`, `build-worker-static` adds `-trimpath`).
 - Owned files: `Makefile`, `deployments/docker-compose.yml`, `README.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
+
+### V3-5i-fix1 — Fix round 1 for V3-5i off-machine audit pull
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5i`, merged `origin/agent/claude/V3-5i-audit` (`66ed2a9`) and `origin/main` (`6167ff2`). Status: done, awaiting re-audit.
+- Goal: fix F1–F7 from `docs/agents/reviews/V3-5i-audit.md` (`pg_advisory_xact_lock` in `insertAudit` + ADR-0028 Section 20.2 AM note, `TimeoutStartSec=2min` + `MINICLOUD_HTTP_TIMEOUT` in `mc`, `/usr/bin/python3 -I`, `flock` run lock + atomic `state.json`, runbook env/timer/expiry/transfer, AM-14 in ADR-0025 & `docs/protocol.md`, tests and mutation proofs).
+- Owned files: `internal/storage/postgres/audit.go`, `cmd/mc/main.go`, `cmd/mc/audit_pull_test.go`, `cmd/mc/audit_pull_modes_test.go`, `deployments/systemd/minicloud-audit-pull.service`, `scripts/audit-pull.sh`, `docs/runbooks/audit-pull.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/protocol.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5i.md`.
 
 ## Done
 

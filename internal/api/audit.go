@@ -89,8 +89,9 @@ func (h *Handler) unauthenticated(w http.ResponseWriter, r *http.Request, cause,
 	writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "authentication required")
 }
 
-// HandleListAudit serves GET /v1/admin/audit?since=<Go duration>&limit=<1..1000>: audit events newest
-// first (admin only, Section 5.4). since 0 or absent: no age bound.
+// HandleListAudit serves GET /v1/admin/audit?since=<Go duration>&limit=<1..1000>&after_id=<0..>:
+// without after_id, returns audit events newest first; with after_id, returns events with id > after_id
+// oldest first (audit:read or admin scope, ADR-0028 Section 20.2). since 0 or absent: no age bound.
 func (h *Handler) HandleListAudit(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var since time.Duration
@@ -111,7 +112,28 @@ func (h *Handler) HandleListAudit(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	evs, err := h.auth.ListAuditEvents(r.Context(), since, limit)
+	var (
+		hasAfterID bool
+		afterID    int64
+	)
+	if v := q.Get("after_id"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "after_id must be a non-negative integer")
+			return
+		}
+		hasAfterID = true
+		afterID = n
+	}
+	var (
+		evs []*storage.AuditEvent
+		err error
+	)
+	if hasAfterID {
+		evs, err = h.auth.ListAuditEventsAfter(r.Context(), afterID, since, limit)
+	} else {
+		evs, err = h.auth.ListAuditEvents(r.Context(), since, limit)
+	}
 	if err != nil {
 		h.writeErr(w, err)
 		return

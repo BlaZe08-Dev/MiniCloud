@@ -1,0 +1,12 @@
+# Timer for MiniCloud audit log puller on Mint (ADR-0028 Section 20.2, slice V3-5i).
+# Pulls every 5 minutes; Persistent=true catches up after Mint was powered off.
+[Unit]
+Description=Pull MiniCloud audit log every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=minicloud-audit-pull.service
+
+[Install]
+WantedBy=timers.target
