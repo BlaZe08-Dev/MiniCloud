@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -15,6 +16,7 @@ import (
 )
 
 type auditRow struct {
+	ID        int64          `json:"id"`
 	ActorKind string         `json:"actor_kind"`
 	ActorID   string         `json:"actor_id"`
 	Event     string         `json:"event"`
@@ -178,5 +180,88 @@ func TestAudit_AuthFailureLogSampled(t *testing.T) {
 	}
 	if got := e.auditTrail(); len(got) != 1 { // only the bootstrap
 		t.Fatalf("authentication failures reached audit_events: %v", got)
+	}
+}
+
+// TestAudit_ScopeAndAfterID (V3-5i, ADR-0028 Section 20.2): audit:read grants GET /v1/admin/audit
+// (403 without it; admin still works); after_id returns events with id > after_id oldest first,
+// paging across >1000 events without loss, while omitting after_id keeps newest-first behaviour.
+func TestAudit_ScopeAndAfterID(t *testing.T) {
+	e := newMTLSEnv(t)
+	e.call(nil, e.admin, "POST", "/v1/admin/clients", `{"name":"no-audit","scopes":["jobs:read_all","cluster:read"]}`)
+	e.call(nil, e.admin, "POST", "/v1/admin/clients", `{"name":"auditor","scopes":["audit:read"]}`)
+
+	noAuditTok := func() string {
+		tr := e.call(nil, e.admin, "POST", "/v1/admin/tokens", `{"client":"no-audit"}`)
+		var tok struct{ Token string }
+		_ = json.Unmarshal([]byte(tr.body), &tok)
+		return tok.Token
+	}()
+	auditTok := func() string {
+		tr := e.call(nil, e.admin, "POST", "/v1/admin/tokens", `{"client":"auditor"}`)
+		var tok struct{ Token string }
+		_ = json.Unmarshal([]byte(tr.body), &tok)
+		return tok.Token
+	}()
+
+	if r := e.call(nil, noAuditTok, "GET", "/v1/admin/audit", ""); r.status != http.StatusForbidden {
+		t.Fatalf("without audit:read: %d %s, want 403", r.status, r.body)
+	}
+	if r := e.call(nil, auditTok, "GET", "/v1/admin/audit?limit=1", ""); r.status != http.StatusOK {
+		t.Fatalf("with audit:read: %d %s, want 200", r.status, r.body)
+	}
+	if r := e.call(nil, e.admin, "GET", "/v1/admin/audit?limit=1", ""); r.status != http.StatusOK {
+		t.Fatalf("admin: %d %s, want 200", r.status, r.body)
+	}
+	for _, q := range []string{"after_id=-1", "after_id=abc"} {
+		if r := e.call(nil, auditTok, "GET", "/v1/admin/audit?"+q, ""); r.status != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s, want 400", q, r.status, r.body)
+		}
+	}
+
+	// Create 1,050 additional audit events so total > 1,000.
+	ctx := context.Background()
+	for i := range 1050 {
+		id := fmt.Sprintf("cl_bulk_%04d", i)
+		if err := e.repo.CreateClient(ctx, &storage.APIClient{ID: id, Name: id, Scopes: []string{storage.ScopeJobsRead}}); err != nil {
+			t.Fatalf("create bulk client %d: %v", i, err)
+		}
+	}
+
+	// Without after_id: newest first.
+	newest := e.call(nil, auditTok, "GET", "/v1/admin/audit?limit=2", "")
+	var newestOut struct{ Events []auditRow }
+	_ = json.Unmarshal([]byte(newest.body), &newestOut)
+	if newest.status != http.StatusOK || len(newestOut.Events) != 2 || newestOut.Events[0].ID <= newestOut.Events[1].ID {
+		t.Fatalf("without after_id: %d %s", newest.status, newest.body)
+	}
+
+	// With after_id=0: oldest first, page past 1,000 events with no loss or duplicates.
+	var collected []auditRow
+	var cursor int64
+	for {
+		r := e.call(nil, auditTok, "GET", fmt.Sprintf("/v1/admin/audit?after_id=%d&limit=1000", cursor), "")
+		if r.status != http.StatusOK {
+			t.Fatalf("page after %d: %d %s", cursor, r.status, r.body)
+		}
+		var out struct{ Events []auditRow }
+		_ = json.Unmarshal([]byte(r.body), &out)
+		for _, ev := range out.Events {
+			if ev.ID <= cursor {
+				t.Fatalf("event id %d <= cursor %d", ev.ID, cursor)
+			}
+			collected = append(collected, ev)
+			cursor = ev.ID
+		}
+		if len(out.Events) < 1000 {
+			break
+		}
+	}
+	// 1 bootstrap + 2 clients + 2 tokens + 1050 bulk clients = 1055 events.
+	if len(collected) != 1055 {
+		t.Fatalf("collected %d events, want 1055", len(collected))
+	}
+	if collected[0].Event != storage.AuditAdminBootstrap || collected[len(collected)-1].Target != "cl_bulk_1049" {
+		t.Fatalf("first=%+v last=%+v", collected[0], collected[len(collected)-1])
 	}
 }

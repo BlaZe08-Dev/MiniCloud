@@ -28,19 +28,40 @@ func getCoordinatorURL() string {
 	return "http://127.0.0.1:8080"
 }
 
+const defaultHTTPTimeout = 30 * time.Second
+
+func getHTTPTimeout() (time.Duration, error) {
+	raw := os.Getenv("MINICLOUD_HTTP_TIMEOUT")
+	if raw == "" {
+		return defaultHTTPTimeout, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("MINICLOUD_HTTP_TIMEOUT must be a positive duration (got %q)", raw)
+	}
+	return d, nil
+}
+
 // client returns the HTTP client for url (ADR-0025 Section 4.4): today's default client for an http
 // URL without MINICLOUD_CA_FILE; for https, TLS 1.3 trusting only that CA, redirects refused, and the
 // API token (pki.APIToken, Section 5.5) sent as a bearer token.
 func client(url string) (*http.Client, error) {
+	timeout, err := getHTTPTimeout()
+	if err != nil {
+		return nil, err
+	}
 	rt, err := pki.ClientTransport(url, os.Getenv("MINICLOUD_CA_FILE"))
 	if err != nil {
-		return http.DefaultClient, err
+		return nil, err
 	}
 	tok, err := pki.APIToken(rt != nil)
-	if err != nil || rt == nil {
-		return http.DefaultClient, err
+	if err != nil {
+		return nil, err
 	}
-	return &http.Client{Transport: pki.WithBearer(rt, tok)}, nil
+	if rt == nil {
+		return &http.Client{Timeout: timeout}, nil
+	}
+	return &http.Client{Transport: pki.WithBearer(rt, tok), Timeout: timeout}, nil
 }
 
 func get(url string) (*http.Response, error) {
@@ -107,7 +128,8 @@ Environment Variables:
   MINICLOUD_COORDINATOR_URL   Coordinator HTTP API base URL (default: http://127.0.0.1:8080)
   MINICLOUD_CA_FILE           CA certificate for an https coordinator URL (required with https)
   MINICLOUD_TOKEN_FILE        file holding the API token (mode 0600, preferred); https only
-  MINICLOUD_TOKEN             the API token itself, when no token file is set; https only`)
+  MINICLOUD_TOKEN             the API token itself, when no token file is set; https only
+  MINICLOUD_HTTP_TIMEOUT      HTTP request/response timeout (default: 30s)`)
 }
 
 func handleSubmit(args []string) {

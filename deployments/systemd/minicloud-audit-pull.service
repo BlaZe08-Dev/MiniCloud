@@ -1,0 +1,22 @@
+# MiniCloud audit log puller on Mint (ADR-0028 Section 20.2, slice V3-5i).
+# Install and test: docs/runbooks/audit-pull.md. Template written with the owner's paths
+# (user blazeee, binaries in /home/blazeee/minicloud, audit copy in /srv/minicloud/audit);
+# change them if your layout differs.
+[Unit]
+Description=MiniCloud audit log puller
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+User=blazeee
+Group=blazeee
+UMask=0077
+EnvironmentFile=/etc/minicloud/audit-pull.env
+ExecStart=/home/blazeee/minicloud/audit-pull.sh
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+StandardOutput=journal
+StandardError=journal

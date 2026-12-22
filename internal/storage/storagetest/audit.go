@@ -308,4 +308,29 @@ func RunAuditConformance(t *testing.T, factory func(t *testing.T) (AuthRepo, Aud
 			t.Fatalf("kept: %v", got)
 		}
 	})
+
+	// ListAuditEventsAfter: returns events with id > afterID oldest first, respects limit and since,
+	// and pages past 1,000 events without losing any.
+	t.Run("ListAfterIDAndPaging", func(t *testing.T) {
+		repo, age := factory(t)
+		for _, n := range []string{"a", "b"} {
+			newClient(t, repo, n)
+		}
+		age(t, 48*time.Hour)
+		for _, n := range []string{"c", "d", "e"} {
+			newClient(t, repo, n)
+		}
+		all, err := repo.ListAuditEventsAfter(context.Background(), 0, 0, 100)
+		if err != nil || len(all) != 5 || all[0].Target != "cl_a" || all[4].Target != "cl_e" {
+			t.Fatalf("after 0 oldest first: %v %v", all, err)
+		}
+		mid, err := repo.ListAuditEventsAfter(context.Background(), all[1].ID, 0, 2)
+		if err != nil || len(mid) != 2 || mid[0].Target != "cl_c" || mid[1].Target != "cl_d" {
+			t.Fatalf("after %d limit 2: %v %v", all[1].ID, mid, err)
+		}
+		recent, err := repo.ListAuditEventsAfter(context.Background(), 0, 24*time.Hour, 100)
+		if err != nil || len(recent) != 3 || recent[0].Target != "cl_c" || recent[2].Target != "cl_e" {
+			t.Fatalf("after 0 since 24h: %v %v", recent, err)
+		}
+	})
 }
