@@ -1,14 +1,14 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: minicloud-postgres
+    container_name: ${MINICLOUD_PG_CONTAINER:-minicloud-postgres}
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-minicloud}
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+      - "127.0.0.1:${MINICLOUD_PG_PORT:-${POSTGRES_PORT:-5433}}:5432"
     volumes:
       - minicloud_pgdata:/var/lib/postgresql/data
       - ./init-test-db.sh:/docker-entrypoint-initdb.d/init-test-db.sh:ro
@@ -21,4 +21,4 @@ services:
 
 volumes:
   minicloud_pgdata:
-    name: minicloud_pgdata
+    name: ${MINICLOUD_PG_VOLUME:-minicloud_pgdata}

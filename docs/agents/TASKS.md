@@ -411,6 +411,15 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5-ADR-audit`, from `origin/agent/claude/V3-5-ADR` (`f62d5ba`). Status: done, verdict APPROVE WITH FINDINGS (4 major, 5 minor; 17 code/stdlib citations verified; `make test-docs` pass).
 - Owned files: `docs/agents/reviews/V3-5-ADR-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5-ADR-audit.md`.
 
+### V3-5e — Reproducible release from a clean checkout
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5e`, from `origin/main` (`813def1`). Status: done.
+- Goal: implement ADR-0028 slice V3-5e (`make build` with `-trimpath`, `make release`, `make verify-release`, README "From a clean checkout", AM-6 in `docs/release/RELEASE_CHECKLIST.md`) and record a clean-clone run with two `make release` runs and identical checksums.
+- Owned files: `Makefile`, `README.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
+
+### V3-5e-audit — Audit V3-5e reproducible release
+- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5e-audit`, from `origin/agent/gemini/V3-5e` (`aad0ad9`), `origin/main` merged (up to date). Status: done, verdict CHANGES REQUESTED (2 major, 3 minor, 1 nit; F2 has an owner question).
+- Owned files: `docs/agents/reviews/V3-5e-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5e-audit.md`.
+
 ### V3-5a — Backup script, backup and copy timers, backup runbook (ADR-0028 slice V3-5a)
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5a`, from `origin/main` (`813def1`, ADR-0028 merged). Status: built, awaiting audit.
 - Goal: ADR-0028 Sections 3.2 to 3.7 and the Zorin side of 20.1: `scripts/backup-db.sh` (`dump`, `copy`), the four unit templates, the runbook part (CIFS `fstab` lines, credentials file, marker file as owner setup); the ten tests of the slice row with mutation proofs. Not the Mint mover (later slice).
@@ -423,6 +432,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 ### V3-5i-audit — Audit V3-5i off-machine audit pull
 - Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5i-audit`, from `origin/agent/gemini/V3-5i` (`9d2c678`) + `origin/main` (`2e8e35b`). Status: done, verdict CHANGES REQUESTED (2 major, 4 minor, 2 nit; 8 auditor mutants caught; added tests: 4 pass, 1 fails as F1 evidence).
 - Owned files: `docs/agents/reviews/V3-5i-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5i-audit.md`, `internal/storage/postgres/audit_after_commit_order_test.go`, `internal/storage/postgres/audit_export_test.go`, `internal/api/audit_scope_internal_test.go`, `internal/api/audit_after_id_values_test.go`, `cmd/mc/audit_pull_modes_test.go`.
+
+### V3-5e-fix1 — Fix round 1 for V3-5e reproducible release
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5e`, merged `origin/agent/claude/V3-5e-audit` (`21d0d33`) and `origin/main` (`2e8e35b`). Status: done, awaiting re-audit.
+- Goal: fix F1–F5 from `docs/agents/reviews/V3-5e-audit.md` (`verify-release` compares current tree and `DIST_DIR` against fresh clones and `release` refuses `v2+`/non-reproducible tags, `deployments/docker-compose.yml` parameterizes container/volume/port, README loads `.env` + warns/shows isolated setup + checks postgres job, ADR-0028 Section 7.2/7.3 updated, `verify-release` traps `INT TERM HUP`, `build-worker-static` adds `-trimpath`).
+- Owned files: `Makefile`, `deployments/docker-compose.yml`, `README.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
 
 ## Done
 

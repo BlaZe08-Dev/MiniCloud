@@ -332,10 +332,10 @@ This proves the file is a complete archive, not that it restores. Only the drill
 
 [Proposed; V3-5e]
 
-- `make release TAG=vX.Y.Z` runs the checklist's build and tarball steps into `dist/` outside the source tree and refuses a dirty tree or a missing tag.
-- `make verify-release TAG=vX.Y.Z`: two `git clone` copies of the tag into two **different** paths, `make release` in each, then `cmp` of every binary and of the two tarball SHA-256 sums. Different paths prove `-trimpath`; a later run on another day proves the time does not leak.
+- `make release TAG=vX.Y.Z` runs the checklist's build and tarball steps into `dist/` outside the source tree and refuses a dirty tree, a missing tag, `HEAD != TAG`, or any tag Go cannot stamp as the module version (e.g. `v2+` tags without a `/vN` module path in `go.mod`, which fall back to differing pseudo-versions in full vs `--depth 1` clones).
+- `make verify-release TAG=vX.Y.Z`: two `git clone` copies of the tag into two **different** paths, `make release` in each, then `cmp` of every binary and of the two tarball SHA-256 sums, plus comparison against the current tree's `make release` output (when `HEAD == TAG`) and `$(DIST_DIR)/SHA256SUMS.txt` (when present). Different paths prove `-trimpath`; a later run on another day proves the time does not leak.
 - A recorded run of `verify-release` on the next tag is the evidence (planned).
-- `make build` stays the fast development build. It gains `-trimpath` so its binaries also carry no home path [Proposed]; its `git describe` version stays (development builds should show `-dirty`).
+- `make build` and `make build-worker-static` stay the fast development builds. Both gain `-trimpath` so their binaries also carry no home path [Proposed]; `make build`'s `git describe` version stays (development builds should show `-dirty`).
 
 ### 7.3 Exit criterion: setup from the README
 
@@ -343,11 +343,11 @@ This proves the file is a complete archive, not that it restores. Only the drill
 
 1. Requirements: Go `1.27.4` (`make go-version` checks it), Docker with Compose, GNU make, `git`.
 2. `cp .env.example .env` and set `POSTGRES_PASSWORD` (the file is ignored by git).
-3. `make db-up`, `make build`, `./bin/migrate`.
-4. `make demo` (or the Quick start with `MINICLOUD_STORAGE_DRIVER=postgres`).
+3. `make db-up`, `make build`, `set -a; . ./.env; set +a`, `./bin/migrate`.
+4. `make demo` and a PostgreSQL-backed `echo` job (`MINICLOUD_STORAGE_DRIVER=postgres`).
 5. `make gate`.
 
-The clean-clone run must not start a second compose project against the owner's container (`AGENTS.md` section 5): V3-5e runs steps 3 to 5 with `COMPOSE_PROJECT_NAME` and `POSTGRES_PORT` changed to a throwaway project and port, or with the owner present; V3-5e records which.
+[Amended, V3-5e-fix1] The clean-clone run must not touch the owner's `minicloud-postgres` container (`AGENTS.md` section 5): `deployments/docker-compose.yml` accepts `MINICLOUD_PG_CONTAINER`, `MINICLOUD_PG_VOLUME`, and `MINICLOUD_PG_PORT` (defaulting to `minicloud-postgres`, `minicloud_pgdata`, and `${POSTGRES_PORT:-5433}`), and the README warns to either skip `make db-up` or set those three settings plus `COMPOSE_PROJECT_NAME` when `minicloud-postgres` already exists on the machine. V3-5e records the clean-clone run and verifies `docker compose config` / `--dry-run` without touching the shared container.
 
 ## 8. Slices
 
