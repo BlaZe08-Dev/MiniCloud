@@ -452,6 +452,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: fix F1–F7 from `docs/agents/reviews/V3-5i-audit.md` (`pg_advisory_xact_lock` in `insertAudit` + ADR-0028 Section 20.2 AM note, `TimeoutStartSec=2min` + `MINICLOUD_HTTP_TIMEOUT` in `mc`, `/usr/bin/python3 -I`, `flock` run lock + atomic `state.json`, runbook env/timer/expiry/transfer, AM-14 in ADR-0025 & `docs/protocol.md`, tests and mutation proofs).
 - Owned files: `internal/storage/postgres/audit.go`, `cmd/mc/main.go`, `cmd/mc/audit_pull_test.go`, `cmd/mc/audit_pull_modes_test.go`, `deployments/systemd/minicloud-audit-pull.service`, `scripts/audit-pull.sh`, `docs/runbooks/audit-pull.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/protocol.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5i.md`.
 
+### V3-5a2-fix1 — Fix round 1 for V3-5a2 Mint backup mover
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, merged `origin/agent/claude/V3-5a2-audit` (`8f611d3`) and `origin/main` (`6167ff2`). Status: done, awaiting re-audit.
+- Goal: fix F1–F7 from `docs/agents/reviews/V3-5a2-audit.md` (arrival-order flood guard without head-of-line blocking + quarantine oversized single dumps, arrival-record retention via `archive/.index` + refuse >1d future names, `.sha256`-first move + bidirectional crash repair, refuse symlinks/non-regular files, quarantine on post-move checksum mismatch, `--quarantine-max-bytes`/`--quarantine-max-days` with alerts and never deleting younger items, lone `.sha256` waits `--orphan-hours`), catch surviving `mv -n -> mv -f` mutant, update ADR-0028 Section 20.1 & `docs/runbooks/backup.md` Part 8.
+- Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `tests/integration/backup_mover_audit_test.go`, `docs/adr/0028-operations-backup-metrics.md`, `docs/runbooks/backup.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
+
 ## Done
 
 | ID | Title | Merged in |
