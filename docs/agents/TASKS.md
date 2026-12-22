@@ -438,6 +438,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: fix F1–F5 from `docs/agents/reviews/V3-5e-audit.md` (`verify-release` compares current tree and `DIST_DIR` against fresh clones and `release` refuses `v2+`/non-reproducible tags, `deployments/docker-compose.yml` parameterizes container/volume/port, README loads `.env` + warns/shows isolated setup + checks postgres job, ADR-0028 Section 7.2/7.3 updated, `verify-release` traps `INT TERM HUP`, `build-worker-static` adds `-trimpath`).
 - Owned files: `Makefile`, `deployments/docker-compose.yml`, `README.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
 
+### V3-5i-fix1 — Fix round 1 for V3-5i off-machine audit pull
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5i`, merged `origin/agent/claude/V3-5i-audit` (`66ed2a9`) and `origin/main` (`6167ff2`). Status: done, awaiting re-audit.
+- Goal: fix F1–F7 from `docs/agents/reviews/V3-5i-audit.md` (`pg_advisory_xact_lock` in `insertAudit` + ADR-0028 Section 20.2 AM note, `TimeoutStartSec=2min` + `MINICLOUD_HTTP_TIMEOUT` in `mc`, `/usr/bin/python3 -I`, `flock` run lock + atomic `state.json`, runbook env/timer/expiry/transfer, AM-14 in ADR-0025 & `docs/protocol.md`, tests and mutation proofs).
+- Owned files: `internal/storage/postgres/audit.go`, `cmd/mc/main.go`, `cmd/mc/audit_pull_test.go`, `cmd/mc/audit_pull_modes_test.go`, `deployments/systemd/minicloud-audit-pull.service`, `scripts/audit-pull.sh`, `docs/runbooks/audit-pull.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/protocol.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5i.md`.
+
 ## Done
 
 | ID | Title | Merged in |
