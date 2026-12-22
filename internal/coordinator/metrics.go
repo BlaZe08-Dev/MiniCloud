@@ -55,7 +55,7 @@ func (s *Service) SetMetrics(reg *metrics.Registry) {
 	}
 	// task_type has no fixed list here: it is counted only after the task registry accepted it.
 	m.submissions = reg.NewCounter("minicloud_job_submissions_total", "Jobs accepted, by task type.", metrics.Label{Name: "task_type"})
-	m.attemptsFinished = reg.NewCounter("minicloud_attempts_finished_total", "Attempts that reached an end state through a result, a decline or the lease sweeper.",
+	m.attemptsFinished = reg.NewCounter("minicloud_attempts_finished_total", "Attempts that reached an end state through a result, a decline or the lease sweeper; attempts of cancelled jobs are not counted (see minicloud_jobs).",
 		metrics.Label{Name: "outcome", Values: attemptOutcomes})
 	m.leasesExpired = reg.NewCounter("minicloud_leases_expired_total", "Attempts closed by the lease sweeper.")
 	m.passDuration = reg.NewHistogram("minicloud_assignment_pass_duration_seconds", "Duration of one round-robin assignment pass.", metrics.DefaultBuckets)
