@@ -85,6 +85,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-4-close | Record the Part 6 systemd checks on machine 2 and close V3-4 (docs only) | Gemini (gemini) | Claude Code | agent/gemini/V3-4-close | done |
 | V3-5i | Off-machine audit pull: `audit:read` scope, `after_id` oldest-first on `GET /v1/admin/audit`, `mc admin audit --after-id --json`, `scripts/audit-pull.sh` with anchor check and `--reset-cursor`, systemd units, `docs/runbooks/audit-pull.md`, AM-14 (ADR-0028 Section 20.2) | Gemini (gemini) | Claude Code | agent/gemini/V3-5i | in progress |
 | V3-5i-audit | Audit V3-5i off-machine audit pull (`audit:read`, `after_id`, puller, units, runbook, AM-14) | Gemini (gemini) | Claude Code | agent/claude/V3-5i-audit | done |
+| V3-5b | Restore drill `scripts/restore-drill.sh` and restore runbook (drill, real restore, G1 break-glass), rehearsed on the own test database dump (ADR-0028 Section 4) | Claude Code (claude) | Gemini | agent/claude/V3-5b | done, awaiting audit |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -461,6 +462,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, from `19f1d16`. Status: done, awaiting re-audit.
 - Goal: fix G1 (no single file may abort the run under `set -euo pipefail`: guard `dump_name_epoch`, `sha_of`, `stat`, `validate_sha_file`, `mv -n`, vanished files; handle `.sha256`-only in `archive/` by checksum without relying on `mv -n` exit code) and G2 (set quarantined file mtime to now, never through a symlink, so quarantine age counts from quarantine time).
 - Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
+### V3-5b — Restore drill and restore runbook (ADR-0028 Section 4, slice V3-5b)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5b`, from `origin/main` (`4ec5f13`). Status: built, awaiting audit.
+- Goal: `scripts/restore-drill.sh` (checksum, throwaway `minicloud-restore-drill` container with tmpfs data and an `--env-file` password, `pg_restore`, counts against `.counts`, schema version against the name and the checkout, optional `--serve` with migrate, coordinator, worker and one job, one timed PASS/FAIL line, cleanup on every exit and Ctrl-C, refuses the live container and names without the drill prefix); restore runbook with the drill, the real restore as a separate procedure, and the G1 break-glass step; tests with mutation proofs; rehearsal on a dump of `minicloud_claude_test`.
+- Owned files: `scripts/restore-drill.sh`, `scripts/backup-counts.sql`, `scripts/backup-db.sh` (counts query moved to the shared file), `tests/integration/restore_drill_test.go`, `tests/db-integration-tests.list`, `docs/runbooks/restore.md`, `docs/runbooks/backup.md` (one link), `docs/agents/TASKS.md` (END), `reports/claude/V3-5b.md`.
 
 ## Done
 
