@@ -928,24 +928,25 @@ Every item is labelled **exists** or **new**.
 | Archive `/srv/minicloud/archive` and quarantine `/srv/minicloud/quarantine` | owned by the owner's Mint account, `0700`, files `0600`, **in no share at all** | nothing: cannot see, list, change or delete |
 | Mover `minicloud-backup-mover.{service,timer}` | runs on Mint as the owner's account every 10 minutes [placeholder] | nothing |
 
-The mover works only on a dump whose final `<name>.dump.sha256` exists in `incoming/`. Zorin writes that file last, after its own read-back, so the mover never takes a file Zorin is still writing or checking (Section 3.5 step 3). For each such pair:
-- It checks the name pattern of Section 3.2 and the dump against its `.sha256`.
-- If `archive/` has no file of that name, it copies the pair into `archive/` as new `0600` files owned by the owner's account, with no-overwrite semantics (`cp -n`, then the checksum of the archived copy), and only then deletes the pair from `incoming/`.
+The mover works only on a dump whose final `<name>.dump.sha256` exists in `incoming/`, processing in arrival order (mtime ascending). For each such pair:
+- It refuses symlinks and non-regular files (moving them to `quarantine/`), checks the name pattern of Section 3.2, refuses names dated more than 1 day in the future (`quarantine/` + alert), and verifies the dump against its `.sha256`.
+- If `archive/` has no file of that name, it moves the `.sha256` first then the `.dump` with no-overwrite semantics (`mv -n`), verifies the checksum of the archived copy (quarantining the archived pair on mismatch so a later valid send is accepted), sets `0600` owned by the owner's account, and records the arrival epoch in `archive/.index` (and file mtime). A crash between the two moves is repaired on the next run.
 - If `archive/` already has that name **with the same checksum**, the pair is a second send after a crash on Zorin (Section 3.5 step 4): it deletes the pair from `incoming/` and logs `already archived`.
 - If `archive/` already has that name **with a different checksum**, it keeps the archived file, moves the pair to `quarantine/` and logs `duplicate name refused`. A hacked Zorin can therefore never replace an old dump; it can only add new names.
-- A pair that fails the check goes to `quarantine/`, and the mover logs it. A `.dump` with no `.sha256` older than 1 day [placeholder] is left over from a failed send; it also goes to `quarantine/`.
+- A pair that fails the check goes to `quarantine/`, and the mover logs it. A lone `.dump` or lone `.sha256` older than `--orphan-hours` (default 24 h) is left over from a failed send and goes to `quarantine/`. Quarantine enforces `--quarantine-max-days` (default 30, pruning older items with an alert and never deleting younger items) and `--quarantine-max-bytes` (default 1 GiB, alerting when exceeded).
 - The mover deletes nothing in `archive/` except through the retention rule below.
 
 **Retention on Mint, by the mover: settings** [Decided: owner, 2026-12-18, OD-65; the setting names are Proposed]:
-- `--keep-days D`: keep every dump younger than D days.
-- `--keep-weekly W`: also keep the oldest dump of each of the last W calendar weeks (ISO weeks, UTC) older than D days.
-- `--keep-min N`: never delete the newest N dumps, whatever their age. If Zorin is hacked and stops sending, or sends only junk that fails the check, time alone never empties the archive.
+- Retention uses the mover's arrival record (`archive/.index` / archive mtime), never the filename timestamp.
+- `--keep-days D`: keep every dump whose arrival time is younger than D days.
+- `--keep-weekly W`: also keep the oldest-arrived dump of each of the last W calendar weeks (ISO weeks, UTC) whose arrival time is older than D days.
+- `--keep-min N`: never delete the newest N dumps by arrival time, whatever their age. If Zorin is hacked and stops sending, or sends only junk that fails the check, time alone never empties the archive.
 - Everything else in `archive/` is deleted. Invalid values (negative, D = 0 with N = 0) refuse to run.
 - Examples: a cheap company `--keep-days 7 --keep-weekly 0`; a careful one `--keep-days 7 --keep-weekly 8`. **Owner's own setup: `--keep-days 7 --keep-weekly 4 --keep-min 28`** [Decided: owner, 2026-12-18 for 7 + 4; 28 Proposed]. With weekly copies, an attack noticed after more than 7 days (up to about 4 weeks for the owner) still leaves a dump from before it.
 - Disk cost: not estimated. The restore drill records the real dump size (Section 4.4), and the owner multiplies by D × 4 + W.
 - Planned tests (V3-5a): a table of dump dates against each setting combination, the never-newest-N case with only old dumps, and invalid values.
 
-**Disk flooding:** a hacked Zorin can still fill `incoming/` with large files. The mover moves at most a fixed number of bytes per day [placeholder: 10 × the largest dump seen so far] and logs `incoming over limit`. The Samba share can also sit on its own filesystem or quota (owner setup), so a full `incoming/` cannot fill the disk that holds `archive/`. Disclosed: a full `incoming/` stops new backups from arriving; it cannot remove old ones.
+**Disk flooding:** a hacked Zorin can still fill `incoming/` with large files. The mover enforces `--max-bytes-per-day` (default 1 GiB): a single dump larger than the whole daily limit is quarantined with an alert; a dump that exceeds today's remaining budget is skipped (left for tomorrow) without blocking smaller later files, logging `incoming over limit`. The Samba share can also sit on its own filesystem or quota (owner setup), so a full `incoming/` cannot fill the disk that holds `archive/`. Disclosed: a full `incoming/` stops new backups from arriving; it cannot remove old ones.
 
 **What changes on Zorin** [Proposed]:
 - `/etc/minicloud/smb-backup.cred` holds `mcbackup`, not the owner's own Samba account. The owner's main Samba password is no longer stored on Zorin for backups. If the owner keeps it on Zorin for daily use (for example in the desktop keyring), the archive is still safe, because it is in no share.

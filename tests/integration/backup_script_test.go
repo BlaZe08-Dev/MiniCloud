@@ -188,8 +188,14 @@ func TestBackupScript_RestoreListCheck(t *testing.T) {
 	if string(s) != sha(b)+"  "+ds[0]+"\n" || !exists(filepath.Join(e.dir, ds[0]+".counts")) {
 		t.Fatalf("checksum file %q, want sha256sum format for %s; counts present %v", s, ds[0], exists(filepath.Join(e.dir, ds[0]+".counts")))
 	}
-	if fi, _ := os.Stat(filepath.Join(e.dir, ds[0])); fi.Mode().Perm() != 0o600 {
-		t.Fatalf("dump mode %v, want 0600", fi.Mode().Perm())
+	for _, path := range []string{
+		filepath.Join(e.dir, ds[0]),
+		filepath.Join(e.dir, ds[0]+".sha256"),
+		filepath.Join(e.dir, ds[0]+".counts"),
+	} {
+		if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("%s mode %v (err %v), want 0600", path, fi.Mode().Perm(), err)
+		}
 	}
 }
 
@@ -284,6 +290,15 @@ func TestBackupScript_MissingSentListSendsOnlyNewest(t *testing.T) {
 	// Next run: the list exists, so nothing more is sent and the exit is 0 (non-zero only once).
 	if code, out := e.run("copy", "MINICLOUD_BACKUP_COPY_DIRS="+box); code != 0 || len(dumps(t, box)) != 1 {
 		t.Fatalf("second run exit %d %q drop box %v", code, out, dumps(t, box))
+	}
+	// F-V3-5a-2: if sent.list is lost again, held.list must not accumulate duplicate lines.
+	_ = os.Remove(filepath.Join(e.dir, "sent.list"))
+	if code, out := e.run("copy", "MINICLOUD_BACKUP_COPY_DIRS="+box); code == 0 {
+		t.Fatalf("third run with missing sent.list exit %d %q, want non-zero", code, out)
+	}
+	held, _ = os.ReadFile(filepath.Join(e.dir, "held.list"))
+	if string(held) != old1+"\n"+old2+"\n" {
+		t.Fatalf("held list after second missing sent.list %q, want no duplicates", held)
 	}
 }
 

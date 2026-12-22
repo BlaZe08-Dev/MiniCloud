@@ -430,6 +430,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5a-audit`, from `origin/agent/claude/V3-5a` (`7999dd3`) + `origin/main` (`813def1`). Status: done, verdict APPROVE (0 blocker, 0 major, 2 minor notes; 10 fake-docker + 1 real-DB tests pass, 5 new mutants caught).
 - Owned files: `docs/agents/reviews/V3-5a-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a-audit.md`.
 
+### V3-5a2 — Mint backup mover + V3-5a minor fixes (ADR-0028 Section 20.1, OD-65)
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, from `origin/main` (`2e8e35b`). Status: built, awaiting audit.
+- Goal: `scripts/backup-mover.sh`, `deployments/systemd/minicloud-backup-mover.{service,timer}`, runbook Part 8 in `docs/runbooks/backup.md`, V3-5a minor fixes (`F-V3-5a-1` mode assertions on `.sha256`/`.counts`, `F-V3-5a-2` no duplicate lines in `held.list`), and 7 mover tests with mutation proofs.
+- Owned files: `scripts/backup-mover.sh`, `deployments/systemd/minicloud-backup-mover.service`, `deployments/systemd/minicloud-backup-mover.timer`, `scripts/backup-db.sh`, `tests/integration/backup_script_test.go`, `tests/integration/backup_mover_test.go`, `docs/runbooks/backup.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
+
 ### V3-5i-audit — Audit V3-5i off-machine audit pull
 - Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5i-audit`, from `origin/agent/gemini/V3-5i` (`9d2c678`) + `origin/main` (`2e8e35b`). Status: done, verdict CHANGES REQUESTED (2 major, 4 minor, 2 nit; 8 auditor mutants caught; added tests: 4 pass, 1 fails as F1 evidence).
 - Owned files: `docs/agents/reviews/V3-5i-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5i-audit.md`, `internal/storage/postgres/audit_after_commit_order_test.go`, `internal/storage/postgres/audit_export_test.go`, `internal/api/audit_scope_internal_test.go`, `internal/api/audit_after_id_values_test.go`, `cmd/mc/audit_pull_modes_test.go`.
@@ -438,6 +443,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5e`, merged `origin/agent/claude/V3-5e-audit` (`21d0d33`) and `origin/main` (`2e8e35b`). Status: done, awaiting re-audit.
 - Goal: fix F1–F5 from `docs/agents/reviews/V3-5e-audit.md` (`verify-release` compares current tree and `DIST_DIR` against fresh clones and `release` refuses `v2+`/non-reproducible tags, `deployments/docker-compose.yml` parameterizes container/volume/port, README loads `.env` + warns/shows isolated setup + checks postgres job, ADR-0028 Section 7.2/7.3 updated, `verify-release` traps `INT TERM HUP`, `build-worker-static` adds `-trimpath`).
 - Owned files: `Makefile`, `deployments/docker-compose.yml`, `README.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
+
+### V3-5a2-audit — Audit V3-5a2 Mint backup mover + V3-5a minor fixes
+- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5a2-audit`, from `origin/agent/gemini/V3-5a2` (`5000922`) + `origin/main` (`6167ff2`). Status: done, verdict CHANGES REQUESTED (2 major, 4 minor, 1 nit; 10 auditor mutants, 1 survived everything; added tests: 4 pass, 4 fail as F1 to F4 evidence).
+- Owned files: `docs/agents/reviews/V3-5a2-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5a2-audit.md`, `tests/integration/backup_mover_audit_test.go`.
 
 ### V3-5i-fix1 — Fix round 1 for V3-5i off-machine audit pull
 - Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5i`, merged `origin/agent/claude/V3-5i-audit` (`66ed2a9`) and `origin/main` (`6167ff2`). Status: done, awaiting re-audit.
@@ -448,6 +457,16 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5c`, from `origin/main` at `106ce58`. Status: done, awaiting audit.
 - Goal: ADR-0028 slice V3-5c and Section 5: `GET /metrics` (text format 0.0.4, standard library only), every Section 5.2 series with closed label sets (including the Section 18.4 names, F-6), `metrics:read` (admin implies it) reaching only `/metrics`, pgxpool and per-method query timing, job and worker counts cached 15 s; tests for cardinality under many IDs, leaks, scope, no-block under load and auth `off`/`on`, each with a mutation proof; AM-2 to AM-5. The Prometheus server is V3-5d.
 - Owned files: `internal/metrics/*`, `internal/api/metrics.go`, `internal/api/metrics_test.go`, `internal/api/metrics_scope_internal_test.go`, `internal/api/server.go`, `internal/api/handlers.go`, `internal/api/auth.go`, `internal/api/audit.go`, `internal/api/enroll.go`, `internal/api/enroll_test.go` (variadic options on `newMTLSEnv`), `internal/coordinator/metrics.go`, `internal/coordinator/metrics_test.go`, `internal/coordinator/service.go`, `internal/coordinator/placement.go`, `internal/coordinator/sweeper.go`, `internal/coordinator/assignment_loop.go`, `internal/storage/auth.go`, `internal/storage/repository.go`, `internal/storage/inmemory.go`, `internal/storage/postgres/*.go` (one `observe` line per exported method; `WithQueryObserver`; `CountJobsByState`), `internal/storage/postgres/metrics_test.go`, `cmd/coordinator/main.go`, `cmd/coordinator/metrics.go`, `cmd/coordinator/metrics_test.go`, `tests/architecture/boundaries_test.go`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/protocol.md`, `docs/configuration.md`, `docs/security/threat-model.md`, `docs/security/test-plan.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5c.md`.
+
+### V3-5a2-fix1 — Fix round 1 for V3-5a2 Mint backup mover
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, merged `origin/agent/claude/V3-5a2-audit` (`8f611d3`) and `origin/main` (`6167ff2`). Status: done, awaiting re-audit.
+- Goal: fix F1–F7 from `docs/agents/reviews/V3-5a2-audit.md` (arrival-order flood guard without head-of-line blocking + quarantine oversized single dumps, arrival-record retention via `archive/.index` + refuse >1d future names, `.sha256`-first move + bidirectional crash repair, refuse symlinks/non-regular files, quarantine on post-move checksum mismatch, `--quarantine-max-bytes`/`--quarantine-max-days` with alerts and never deleting younger items, lone `.sha256` waits `--orphan-hours`), catch surviving `mv -n -> mv -f` mutant, update ADR-0028 Section 20.1 & `docs/runbooks/backup.md` Part 8.
+- Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `tests/integration/backup_mover_audit_test.go`, `docs/adr/0028-operations-backup-metrics.md`, `docs/runbooks/backup.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
+
+### V3-5a2-fix2 — Fix round 2 for V3-5a2 Mint backup mover
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, from `19f1d16`. Status: done, awaiting re-audit.
+- Goal: fix G1 (no single file may abort the run under `set -euo pipefail`: guard `dump_name_epoch`, `sha_of`, `stat`, `validate_sha_file`, `mv -n`, vanished files; handle `.sha256`-only in `archive/` by checksum without relying on `mv -n` exit code) and G2 (set quarantined file mtime to now, never through a symlink, so quarantine age counts from quarantine time).
+- Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
 
 ## Done
 
