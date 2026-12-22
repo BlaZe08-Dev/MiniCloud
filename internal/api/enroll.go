@@ -14,6 +14,14 @@ import (
 
 // Node enrollment, approval and the node-identity bindings (ADR-0025 Sections 6.2 to 6.5, slice V3-2c).
 
+// Fixed authentication-failure causes of this file (logged, and the reason label of
+// minicloud_auth_failures_total).
+const (
+	causeCertNoNode       = "certificate names no node"
+	causeCertNodeMismatch = "certificate node does not match its credential"
+	causeEnrollMalformed  = "enrollment token malformed"
+)
+
 // clientCert returns the verified client certificate of a TLS request, nil without one. With
 // VerifyClientCertIfGiven a presented certificate that does not chain to the MiniCloud CA, or is
 // expired, has already failed the handshake.
@@ -29,7 +37,7 @@ func clientCert(r *http.Request) *x509.Certificate {
 func (s *Server) authenticateNode(r *http.Request, leaf *x509.Certificate) (*storage.Principal, error) {
 	nodeID, ok := pki.NodeIDFromCert(leaf)
 	if !ok || domain.ValidateNodeID(nodeID) != nil {
-		return nil, authFailure("certificate names no node")
+		return nil, authFailure(causeCertNoNode)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), RequestTimeout)
 	defer cancel()
@@ -40,7 +48,7 @@ func (s *Server) authenticateNode(r *http.Request, leaf *x509.Certificate) (*sto
 	case err != nil:
 		return nil, err
 	case cred.NodeID != nodeID:
-		return nil, authFailure("certificate node does not match its credential")
+		return nil, authFailure(causeCertNodeMismatch)
 	}
 	return &storage.Principal{NodeID: nodeID, Serial: cred.Serial, NodeState: cred.State}, nil
 }
@@ -112,7 +120,7 @@ func (h *Handler) HandleEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !storage.WellFormedEnrollToken(req.Token) {
-		h.unauthenticated(w, r, "enrollment token malformed", "POST /v1/enroll")
+		h.unauthenticated(w, r, authKindEnroll, causeEnrollMalformed, "POST /v1/enroll")
 		return
 	}
 	if domain.ValidateNodeID(req.NodeID) != nil || domain.ValidateDisplayName(req.DisplayName) != nil {
@@ -128,7 +136,7 @@ func (h *Handler) HandleEnroll(w http.ResponseWriter, r *http.Request) {
 	err = h.auth.Enroll(r.Context(), storage.HashAPIToken(req.Token), req.DisplayName, cred)
 	switch {
 	case errors.Is(err, storage.ErrEnrollTokenInvalid):
-		h.unauthenticated(w, r, err.Error(), "POST /v1/enroll")
+		h.unauthenticated(w, r, authKindEnroll, err.Error(), "POST /v1/enroll")
 		return
 	case err != nil:
 		h.writeErr(w, err)
@@ -166,7 +174,7 @@ func (h *Handler) HandleEnrollRenew(w http.ResponseWriter, r *http.Request) {
 	err = h.auth.RenewNodeCredential(r.Context(), p.Serial, cred)
 	switch {
 	case errors.Is(err, storage.ErrCredentialNotApproved): // revoked or expired since the middleware read
-		h.unauthenticated(w, r, err.Error(), "POST /v1/enroll/renew")
+		h.unauthenticated(w, r, authKindEnroll, err.Error(), "POST /v1/enroll/renew")
 		return
 	case err != nil:
 		h.writeErr(w, err)

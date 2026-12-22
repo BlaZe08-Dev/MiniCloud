@@ -33,6 +33,7 @@ const fkNodeTelemetryNode = "node_telemetry_node_id_fkey"
 // time is read once, after the node row lock, and that single value serves the rate-limit decision
 // and every timestamp the transaction writes, so the decision and the stored time agree.
 func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistration, limit domain.HardwareChangePolicy, telemetryInterval time.Duration) (*domain.NodeRegistrationResult, error) {
+	defer r.observe("RegisterNode", time.Now())
 	if err := reg.Validate(); err != nil {
 		return nil, err
 	}
@@ -173,6 +174,7 @@ func (r *Repository) RegisterNode(ctx context.Context, reg domain.NodeRegistrati
 // (the one stored before this report). An accepted report then stores telemetryInterval on the node
 // row, only when it differs, so a steady stream never writes nodes (ADR-0022 Section 8.3).
 func (r *Repository) RecordNodeTelemetry(ctx context.Context, nodeID string, report domain.NodeTelemetryReport, telemetryInterval time.Duration) error {
+	defer r.observe("RecordNodeTelemetry", time.Now())
 	if err := report.Validate(); err != nil {
 		return err
 	}
@@ -237,6 +239,7 @@ func (r *Repository) RecordNodeTelemetry(ctx context.Context, nodeID string, rep
 
 // GetNode implements storage.Repository.
 func (r *Repository) GetNode(ctx context.Context, nodeID string) (*domain.NodeView, error) {
+	defer r.observe("GetNode", time.Now())
 	views, err := r.loadNodeViews(ctx, &nodeID, "", 0)
 	if err != nil {
 		return nil, err
@@ -251,6 +254,7 @@ func (r *Repository) GetNode(ctx context.Context, nodeID string) (*domain.NodeVi
 // ORDER BY id, LIMIT), then loads hardware, telemetry and worker IDs only for those IDs in the same
 // read-only REPEATABLE READ transaction.
 func (r *Repository) ListNodes(ctx context.Context, afterID string, limit int) ([]*domain.NodeView, error) {
+	defer r.observe("ListNodes", time.Now())
 	if err := domain.ValidateNodePageLimit(limit); err != nil {
 		return nil, err
 	}
@@ -262,6 +266,7 @@ func (r *Repository) ListNodes(ctx context.Context, afterID string, limit int) (
 
 // CountNodes implements storage.Repository.
 func (r *Repository) CountNodes(ctx context.Context) (int, error) {
+	defer r.observe("CountNodes", time.Now())
 	var n int
 	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM nodes;`).Scan(&n); err != nil {
 		return 0, mapPgError(err)
