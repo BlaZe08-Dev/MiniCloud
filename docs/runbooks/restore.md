@@ -138,10 +138,11 @@ run saved.
 
 ```bash
 docker exec minicloud-postgres sh -c 'createdb -U "$POSTGRES_USER" "$1"' sh minicloud_restored_<date>
-docker exec -i minicloud-postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$1" --exit-on-error' sh minicloud_restored_<date> < <dump>
+docker exec -i minicloud-postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$1" --exit-on-error --no-owner --no-privileges' sh minicloud_restored_<date> < <dump>
 ```
 
 `--create` is left out on purpose: it would restore into the name stored in the dump, `minicloud`, the broken one.
+`--no-owner --no-privileges` matches the drill so the restore still succeeds on a new machine whose `POSTGRES_USER` differs from the old machine's.
 On an error, drop only the new database (`dropdb -U "$POSTGRES_USER" minicloud_restored_<date>` through the same
 `docker exec`) and start B2 again.
 
@@ -156,8 +157,7 @@ drill already compared them with the counts taken in the dump's own snapshot.
 
 ### B4. Swap the names (coordinator stopped)
 
-Stop the coordinator first (Ctrl-C in its terminal, or `sudo systemctl stop minicloud-coordinator` once the
-service of ADR-0028 Section 15 is installed). Workers keep retrying and reconnect by themselves.
+Stop the coordinator first (`sudo systemctl stop minicloud-coordinator` when running as the `minicloud` service per [Coordinator & Local Worker](coordinator.md), or Ctrl-C in its terminal if started manually). Workers keep retrying and reconnect by themselves.
 
 ```bash
 docker exec -i minicloud-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' <<'SQL'
@@ -171,12 +171,14 @@ backup run, an open `psql`). Stop it and run the block again. If the first line 
 
 ### B5. Start and check
 
+Run `migrate` (when running as the `minicloud` service, use `systemd-run` with `/etc/minicloud/coordinator.service.env` as in [Coordinator & Local Worker](coordinator.md#6-upgrading-generic-on-zorin); for a manual run, load `.env` and run `./bin/migrate`):
+
 ```bash
-./bin/migrate        # with MINICLOUD_DATABASE_URL in the environment, as when the coordinator starts
+./bin/migrate        # manual run with MINICLOUD_DATABASE_URL in the environment
 ```
 
 Expected: `Database is already up to date. 0 migrations applied.` (or the migrations newer than the dump, if the
-checkout is newer). Start the coordinator; `curl -fsS https://<coordinator>/readyz` (or `http://127.0.0.1:8080/readyz`
+checkout is newer). Start the coordinator (`sudo systemctl start minicloud-coordinator` or manual start); `curl -fsS https://<coordinator>/readyz` (or `http://127.0.0.1:8080/readyz`
 with auth off) answers, and its log shows `schema_version`. Submit one job and wait for `SUCCEEDED`. That is the
 end of the RTO clock (ADR-0028 Section 2).
 
@@ -212,12 +214,14 @@ After the restore [Inferred, ADR-0028 Sections 3.6 and 4.3]:
 
 3. Bootstrap a new admin with a **new** name (names are unique; the old row keeps its name), token straight into a
    `0600` file:
+   - When the coordinator runs as the `minicloud` service with `/etc/minicloud/coordinator.service.env` and `/etc/minicloud/tls/`, use the `sudo systemd-run --uid=minicloud` `admin bootstrap` command in [Coordinator & Local Worker](coordinator.md#3-install-and-start-the-coordinator-unit-generic-template-owner-setup-on-zorin) with `--name owner-<date>`.
+   - For a manual setup using `.env`:
 
-   ```bash
-   cd ~/MiniCloud
-   (set -a; . ./.env; set +a; umask 077; set -C; ./bin/coordinator admin bootstrap --name owner-<date> > "$HOME/.config/minicloud-tls/admin.tok")
-   stat -c '%a %s %n' "$HOME/.config/minicloud-tls/admin.tok"
-   ```
+     ```bash
+     cd ~/MiniCloud
+     (set -a; . ./.env; set +a; umask 077; set -C; ./bin/coordinator admin bootstrap --name owner-<date> > "$HOME/.config/minicloud-tls/admin.tok")
+     stat -c '%a %s %n' "$HOME/.config/minicloud-tls/admin.tok"
+     ```
 
    Expected: a line starting with `600` and a size above 0. `cannot overwrite existing file`: an old token file is
    still there; move it away first. `an enabled admin client already exists`: step 2 missed a client; repeat step 1.
@@ -235,7 +239,7 @@ What was lost with the disk, and what replaces it:
 |---|---|---|
 | The database | Yes: the dumps in Mint's `archive/` (`.dump` and `.sha256` only, no `.counts`) | Steps D3 to D6 |
 | `~/MiniCloud/.env` (database password and URL) | No | A new one from `.env.example`, step D2 |
-| The CA (`~/.config/minicloud-tls/ca.key`, `ca.crt`) and the server certificate | No | **A new CA**, step D7 |
+| The CA (`ca.key`, `ca.crt` in `/etc/minicloud/tls/` or `~/.config/minicloud-tls/`) and the server certificate | No | **A new CA**, step D7 |
 | `~/.config/minicloud-tls/admin.tok` | No (its digest is in the dump) | Part C after the restore |
 | `~/minicloud-backups/` and `sent.list` | No (the dumps are on Mint) | `backup-db.sh` recreates them, step D8 |
 | Tokens held by others (Mint's `metrics:read` and `audit:read` tokens, people's `mc` tokens) | Their digests are in the dump | Nothing: they work again once their machine trusts the new `ca.crt` |
@@ -246,8 +250,7 @@ Steps:
    1.27.4 and git. Clone the repository and check out a commit whose newest migration is at least the dump's
    `schema<N>` (the drill counts only migration files up to `N`), then `make build`.
 2. **D2. Settings** `[Not run]`. `cp .env.example .env` (mode `0600`), choose a **new** `POSTGRES_PASSWORD` and put
-   the same password in `MINICLOUD_DATABASE_URL`. The coordinator settings file is written as in
-   [remote-worker.md](remote-worker.md) Step 3.
+   the same password in `MINICLOUD_DATABASE_URL`. For the `minicloud` service, create `/etc/minicloud/coordinator.service.env` as in [Coordinator & Local Worker](coordinator.md#2-environment-file-generic-format-owner-setup-values).
 3. **D3. Empty database** `[Not run]`. `make db-up`. On a new volume the container creates the empty `minicloud`
    database (`POSTGRES_DB`) and `minicloud_test`. Check that `minicloud` is empty before going on:
 
@@ -266,8 +269,8 @@ Steps:
    it renames the **empty** database to `minicloud_broken_<date>` (empty, deleting it later is an owner decision).
    B5's `./bin/migrate` applies any migrations newer than the dump.
 7. **D7. New CA** `[Not run]`. The old CA key is gone with the disk, so the server cannot get a certificate the
-   workers and clients trust. `./bin/coordinator ca init` and `./bin/coordinator ca issue-server` with every
-   host name, as in [remote-worker.md](remote-worker.md) Step 4, then start the coordinator (Step 7). What a new
+   workers and clients trust. Run `./bin/coordinator ca init` and `./bin/coordinator ca issue-server` with every
+   host name, install the TLS files into `/etc/minicloud/tls/` and start the coordinator service as in [Coordinator & Local Worker](coordinator.md#1-account-directories-and-binaries-owner-setup-sudo-once-on-zorin) and [Section 3](coordinator.md#3-install-and-start-the-coordinator-unit-generic-template-owner-setup-on-zorin). What a new
    CA means is ADR-0028 Section 20.4 steps 5 and 7: every node certificate signed by the old CA stops working,
    every worker re-enrolls against the new `ca.crt` ([worker-distrust.md](worker-distrust.md) section 4, steps 2 to
    5, without the distrust), and every `mc` client and Mint's Prometheus and audit puller get the new `ca.crt`.
