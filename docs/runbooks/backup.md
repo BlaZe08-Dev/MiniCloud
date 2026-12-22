@@ -194,9 +194,12 @@ journalctl -u minicloud-backup-mover -n 20 --no-pager
 
 | Journal line | Meaning |
 |---|---|
-| `archived: <name> (<N> bytes)` | Verified and moved into `archive/` (`0600`) without overwriting. |
+| `archived: <name> (<N> bytes)` | Verified and moved into `archive/` (`0600`) without overwriting; arrival recorded in `archive/.index`. |
+| `repaired: moved <file> to archive` | Mid-move crash recovered on next run after verifying checksum against `archive/`. |
 | `already archived: <name>` | Same name and checksum already in `archive/`; incoming duplicate removed. |
-| `quarantined: <name> (<reason>)` | Bad name, bad/missing `.sha256`, checksum mismatch, or orphan `.dump` older than `--orphan-hours` (default 24). |
+| `quarantined: <name> (<reason>)` | Bad name, symlink/non-regular file, future-dated name (> 1 day), bad/missing `.sha256`, checksum mismatch, oversized single file, or lone `.dump`/`.sha256` older than `--orphan-hours` (default 24). |
 | `alert: duplicate name refused: <name>` | Same name with a different checksum already in `archive/`; both kept apart (`archive/` untouched, incoming in `quarantine/`). |
-| `alert: incoming over limit (...)` | Daily byte limit (`--max-bytes-per-day`) exceeded; remaining files stay in `incoming/` and nothing else is accepted that UTC day. |
-| `pruned: <name>` | Removed from `archive/` by retention (older than `--keep-days`, outside `--keep-weekly` ISO weeks, and outside `--keep-min` newest dumps). |
+| `alert: incoming over limit (...)` | Daily byte limit (`--max-bytes-per-day`) exceeded; over-budget file stays in `incoming/` while smaller later files that fit continue. |
+| `alert: quarantine age limit hit (...)` | Quarantine item older than `--quarantine-max-days` (default 30) pruned; younger items are never deleted. |
+| `alert: quarantine over size cap (...)` | Quarantine total exceeds `--quarantine-max-bytes` (default 1 GiB); younger items are kept and an alert is logged. |
+| `pruned: <name>` | Removed from `archive/` by retention using arrival time (older than `--keep-days`, outside `--keep-weekly` ISO weeks, and outside `--keep-min` newest dumps). |
