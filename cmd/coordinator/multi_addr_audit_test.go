@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -154,5 +155,47 @@ func TestAuditServeUntilStopped_ListenerFailureStopsWithinGrace(t *testing.T) {
 		}
 		close(release)
 		badLn.Close()
+	}
+}
+
+// TestAuditListenAll_BindCases (V3-5h1-audit item 3): IPv6 loopback binds; a wildcard plus a
+// specific address on the same port, and one address written two ways, are refused at bind with an
+// error naming the second entry, and the first listener is released. The text parser does not catch
+// the last two (they are different strings); startup still fails, so nothing is silently skipped.
+func TestAuditListenAll_BindCases(t *testing.T) {
+	port := func() string { _, p, _ := net.SplitHostPort(freeAddr(t)); return p }
+	if lns, err := listenAll([]string{"127.0.0.1:" + port(), "[::1]:" + port()}, nil, 2); err != nil {
+		t.Logf("IPv6 loopback not available here: %v", err)
+	} else {
+		for _, l := range lns {
+			l.Close()
+		}
+	}
+	for _, tc := range []struct{ name, first, second string }{
+		{"wildcard then specific", "0.0.0.0", "127.0.0.1"},
+		{"IPv6 wildcard then IPv4", "[::]", "127.0.0.1"},
+		{"localhost then 127.0.0.1", "localhost", "127.0.0.1"},
+		{"v4-mapped then 127.0.0.1", "[::ffff:127.0.0.1]", "127.0.0.1"},
+	} {
+		p := port()
+		a1, a2 := tc.first+":"+p, tc.second+":"+p
+		lns, err := listenAll([]string{a1, a2}, nil, 2)
+		if err == nil {
+			for _, l := range lns {
+				l.Close()
+			}
+			t.Errorf("%s: %s and %s both bound", tc.name, a1, a2)
+			continue
+		}
+		if !strings.Contains(err.Error(), a2) {
+			t.Errorf("%s: err %v does not name %s", tc.name, err, a2)
+		}
+		t.Logf("%s: %v", tc.name, err)
+		ln, err := net.Listen("tcp", a1)
+		if err != nil {
+			t.Errorf("%s: first address %s not released: %v", tc.name, a1, err)
+			continue
+		}
+		ln.Close()
 	}
 }
