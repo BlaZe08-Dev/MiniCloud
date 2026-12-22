@@ -150,6 +150,8 @@ Security documentation and risk tracking are maintained in [security/findings.md
 
 For a step-by-step remote worker setup (router reservation, firewall, static binary, `/etc/hosts`, enrollment, and troubleshooting), see [runbooks/remote-worker.md](runbooks/remote-worker.md).
 
+To stop a worker trusting its coordinator (for example when the coordinator machine may be hacked), run `worker distrust [--reason <text>] [--state-dir <dir>] [--ca-file <file>]` on the worker machine. It records every certificate of the CA file in `distrusted-cas`, writes the `DISTRUSTED` marker and deletes the node key and certificate; the worker then exits with status 78 at startup or within about a second while running, and sends nothing more to the coordinator. `worker enroll` refuses a distrusted CA, and a successful enrollment against a new CA removes the marker ([ADR-0028](adr/0028-operations-backup-metrics.md) Section 21). Steps, remote use and undo: [runbooks/worker-distrust.md](runbooks/worker-distrust.md).
+
 ### Worker Drain and Upgrade Runbook
 With `MINICLOUD_AUTH_MODE=on` ([ADR-0026](adr/0026-node-agent-evolution.md) Section 7.5, owner OD-50 B, OD-51 A):
 
