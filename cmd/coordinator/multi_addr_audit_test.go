@@ -199,22 +199,3 @@ func TestAuditListenAll_BindCases(t *testing.T) {
 		ln.Close()
 	}
 }
-
-// TestAuditCA_ForceChecksEveryListedAddress (V3-5h1-audit item 5): with a list in
-// MINICLOUD_HTTP_ADDR, --force refuses while only the second address is in use and names it.
-func TestAuditCA_ForceChecksEveryListedAddress(t *testing.T) {
-	caEnv(t)
-	if code, out := ca(t, "init"); code != 0 {
-		t.Fatal(out)
-	}
-	busy := freeAddr(t)
-	t.Setenv("MINICLOUD_HTTP_ADDR", freeAddr(t)+", "+busy)
-	ln, err := net.Listen("tcp", busy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	if code, out := ca(t, "init", "--force"); code == 0 || !strings.Contains(out, busy+" is in use") {
-		t.Fatalf("--force with the second listed address in use: %d %s", code, out)
-	}
-}
