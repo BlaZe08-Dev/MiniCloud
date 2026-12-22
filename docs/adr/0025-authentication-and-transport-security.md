@@ -258,7 +258,7 @@ Caches: the token and credential tables are loaded at startup and refreshed on a
 
 ### 5.4 Admin routes
 
-[Proposed] Additive `/v1` routes, all requiring `admin`: `POST /v1/admin/clients`, `GET /v1/admin/clients`, `POST /v1/admin/clients/{id}/disable`, `POST /v1/admin/tokens`, `GET /v1/admin/tokens`, `POST /v1/admin/tokens/{id}/revoke`, `POST /v1/admin/enroll-tokens`, `POST /v1/admin/enroll-tokens/{id}/revoke`, `GET /v1/admin/nodes/credentials`, `POST /v1/admin/nodes/{node_id}/approve`, `POST /v1/admin/nodes/{node_id}/revoke`, `GET /v1/admin/audit`. Not registered when `off`.
+[Proposed] Additive `/v1` routes, all requiring `admin`, except `GET /v1/admin/audit`, which also accepts `audit:read` (AM-14): `POST /v1/admin/clients`, `GET /v1/admin/clients`, `POST /v1/admin/clients/{id}/disable`, `POST /v1/admin/tokens`, `GET /v1/admin/tokens`, `POST /v1/admin/tokens/{id}/revoke`, `POST /v1/admin/enroll-tokens`, `POST /v1/admin/enroll-tokens/{id}/revoke`, `GET /v1/admin/nodes/credentials`, `POST /v1/admin/nodes/{node_id}/approve`, `POST /v1/admin/nodes/{node_id}/revoke`, `GET /v1/admin/audit`. Not registered when `off`.
 
 ### 5.5 How `mc` and a future SDK send the token
 
