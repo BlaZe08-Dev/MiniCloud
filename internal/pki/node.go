@@ -110,6 +110,20 @@ func (i *Issuer) IssueNode(csrPEM []byte, nodeID string, now time.Time) (*NodeCe
 		Fingerprint: sum[:], NotBefore: tmpl.NotBefore, NotAfter: tmpl.NotAfter}, nil
 }
 
+// ExpiredClientCert reports whether cert is a client certificate that this CA signed and whose
+// validity has ended at now: a former node. crypto/x509 checks a leaf's dates before its signature,
+// so an "expired" error alone says nothing about the signer. The chain is verified at the start of
+// cert's validity, because a node certificate may outlive the CA certificate.
+func (i *Issuer) ExpiredClientCert(cert *x509.Certificate, now time.Time) bool {
+	if !now.After(cert.NotAfter) {
+		return false
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(i.cert)
+	_, err := cert.Verify(x509.VerifyOptions{Roots: roots, CurrentTime: cert.NotBefore, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
+	return err == nil
+}
+
 // NodeURI is the URI SAN that names a node: minicloud:node:<uuid>.
 func NodeURI(nodeID string) *url.URL { return &url.URL{Scheme: "minicloud", Opaque: "node:" + nodeID} }
 

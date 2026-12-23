@@ -275,7 +275,7 @@ This proves the file is a complete archive, not that it restores. Only the drill
 | `minicloud_http_request_duration_seconds` | histogram | `route` |
 | `minicloud_auth_failures_total` | counter | `kind` (`token`, `cert`, `enroll`), `reason` (the fixed causes the auth middleware already logs) |
 | `minicloud_rate_limited_total` | counter | `limit` (the ADR-0025 Section 8 limits) |
-| `minicloud_address_limited_total` | counter | `reason` (`conns`, `banned`); added by V3-5k (Section 18.4) |
+| `minicloud_address_limited_total` | counter | `reason` (`conns`, `banned`, `cap`: `MINICLOUD_MAX_CONNS` is full); added by V3-5k (Section 18.4) |
 | `minicloud_limit_table_evictions_total` | counter | `kind` (`idle`, `expired_ban`, `active_ban`); added by V3-5k (Section 18.4) |
 | `minicloud_jobs` | gauge | `state` (the nine job states) |
 | `minicloud_workers` | gauge | `status` |
@@ -804,7 +804,7 @@ The private CA stays the trust root in every route; developers get `ca.crt` alon
 | Setting | Meaning | Default [Proposed; placeholder] | `0` |
 |---|---|---|---|
 | `MINICLOUD_MAX_CONNS_PER_ADDRESS` | Open connections from one source address at once. One more is closed at accept, before TLS | `64` | off |
-| `MINICLOUD_AUTH_FAILURES_BEFORE_BAN` | Failed authentications from one address inside the window that start a ban. Counts bad or revoked tokens, and rejected or revoked node certificates | `20` | off |
+| `MINICLOUD_AUTH_FAILURES_BEFORE_BAN` | Failed authentications from one address inside the window that start a ban. Counts bad or revoked tokens, and rejected or revoked node certificates, but not an expired one that the MiniCloud CA signed (implementation notes below) | `20` | off |
 | `MINICLOUD_AUTH_FAILURE_WINDOW` | Length of that window (Go duration) | `1m` | — |
 | `MINICLOUD_AUTH_BAN_DURATION` | How long a banned address is closed at accept (Go duration) | `5m` | — |
 | `MINICLOUD_LIMIT_EXEMPT_ADDRESSES` | Addresses or CIDR ranges never limited or banned, comma-separated | empty; loopback is always exempt | — |
@@ -826,7 +826,7 @@ The private CA stays the trust root in every route; developers get `ca.crt` alon
 - **Exempt addresses are never locked out** [Proposed]. Loopback and every address in `MINICLOUD_LIMIT_EXEMPT_ADDRESSES` are checked first at accept, before the table:
   - they never enter the table, so a flood can neither ban nor evict them;
   - they do not take a slot of the global cap, so a flood that fills `MINICLOUD_MAX_CONNS` from many addresses does not lock them out either.
-  - This changes the global cap of ADR-0025 Section 8.3 (AM-16): today `LimitListener` takes a slot **before** `Accept` (`internal/api/limits.go:110-121`), so it cannot see the address, and a full cap makes every new connection wait in the kernel backlog. V3-5k accepts first, exempts by address, and closes a non-exempt connection at once when the cap is full. Workers already retry with backoff; `mc` reports a connection error.
+  - This changes the global cap of ADR-0025 Section 8.3 (AM-16): when this was written, `LimitListener` (`internal/api/limits.go`) took a slot **before** `Accept`, so it could not see the address, and a full cap made every new connection wait in the kernel backlog. V3-5k accepts first, exempts by address, and closes a non-exempt connection at once when the cap is full. Workers already retry with backoff; `mc` reports a connection error.
   - The cost: an exempt host is limited only by the operating system. So only machines the deployment runs itself belong on the list.
   - **Owner setup:** the owner lists Mint's two addresses, `MINICLOUD_LIMIT_EXEMPT_ADDRESSES=192.168.1.14,100.86.149.114`, in the coordinator's environment file. Mint's worker and Prometheus share those addresses, so neither can be banned by a flood or by the other. `zorin-1` and `mc` on Zorin use loopback, which is always exempt.
 - **Allowlist: needed, small.**
@@ -834,7 +834,7 @@ The private CA stays the trust root in every route; developers get `ca.crt` alon
   - Loopback is always exempt, so a local worker (Section 19) and `mc` on the coordinator machine can never be banned.
   - It does **not** help with carrier NAT, whose addresses are unknown; that case is what the per-deployment numbers are for.
 - **Behind a reverse proxy** (OD-64 C setups), every request comes from the proxy's address. MiniCloud does not read `X-Forwarded-For`, because a client could forge it. Such a deployment exempts the proxy address and sets the limits on the proxy. Documented, no code [Proposed].
-- **What a banned or limited client sees:** the connection is closed at accept, which costs nothing before TLS. The coordinator logs at most one line per address per interval, with the address and the reason class, never a token. It counts `minicloud_address_limited_total{reason="conns"|"banned"}` (closed labels, Section 5.2; no address label).
+- **What a banned or limited client sees:** the connection is closed at accept, which costs nothing before TLS. The coordinator logs at most one line per address per interval, with the address and the reason class, never a token. It counts `minicloud_address_limited_total{reason="conns"|"banned"|"cap"}` (closed labels, Section 5.2; no address label).
 - **Health and enrollment routes:** the per-address limits apply to them too, because the checks happen at accept, before any route.
 - **Tests (planned, V3-5k), table-driven, `-race`, with mutation proofs:**
   - connection N+1 from one address is closed while other addresses still connect;
@@ -848,6 +848,17 @@ The private CA stays the trust root in every route; developers get `ca.crt` alon
   - `0` turns each limit off;
   - no token or path appears in the log line.
 - **Audit:** Gemini audits V3-5k (`AGENTS.md` section 7).
+
+**Implementation notes (V3-5k, `internal/api/connlimit.go`):**
+- **What counts as a failed authentication:** every 401 for a presented credential (API token, enrollment token, node certificate), and a client certificate refused in the TLS handshake (another CA, wrong usage, not valid yet, or without its private key). A request with **no** credential does not count: it is not a bad token, and an old worker without a certificate would otherwise ban its whole office. A 403 does not count.
+- **An expired client certificate that the MiniCloud CA signed does not count** [Decided: orchestrator, 2026-12-23, V3-5k-fix1]. It belongs to a former node, not to an attacker guessing, and its worker keeps retrying, so counting it would lock out everyone behind its address. It is still refused.
+  - Go checks a certificate's dates before its signature, so an "expired" error can also come from another CA's certificate. The coordinator therefore verifies the certificate again at the start of its own validity (`Issuer.ExpiredClientCert`, `internal/pki/node.go`), and skips the count only if the MiniCloud CA really signed it for client use. A certificate that is not valid yet counts: a normally issued one never is, unless a clock is wrong.
+  - **Trade-off:** the handshake stops before the client proves that it holds the private key. So somebody who has only an old public certificate can cause failed handshakes without being banned. They learn nothing from it, and the per-address connection limit and the global cap still apply.
+- **The window slides:** a ban starts when the configured number of failures lies within any window of that length. Failures while banned do not extend the ban.
+- **Connections already open** when a ban starts stay open; the ban applies at accept. A failed authentication closes its own connection.
+- **An entry is dropped** as soon as it has no connection, no recent failure and no ban, so the table holds only addresses that matter.
+- **A full global cap** counts `minicloud_address_limited_total{reason="cap"}` [Decided: orchestrator, 2026-12-23, V3-5k-fix1] and is logged at most once a minute, without an address. The per-address log interval is also one minute [Proposed; placeholder].
+- **A silent peer** counts for its address and is closed after `ReadHeaderTimeout` (2 s), which also bounds the TLS handshake.
 
 ## 19. Zorin works alone
 

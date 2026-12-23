@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -23,7 +25,7 @@ func TestMultiAddr_BothAnswerAndStopClosesBoth(t *testing.T) {
 	svc := coordinator.NewService(storage.NewInMemoryRepository(), scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
 	server := api.NewServer(addr1+","+addr2, svc, api.WithLocalOnly(true))
 
-	lns, err := listenAll([]string{addr1, addr2}, nil, 0)
+	lns, err := listenAll([]string{addr1, addr2}, nil, noLimits)
 	if err != nil {
 		t.Fatalf("listenAll: %v", err)
 	}
@@ -88,7 +90,7 @@ func TestMultiAddr_SecondInUseNamesItAndReleasesFirst(t *testing.T) {
 	defer blocker.Close()
 	addr2 := blocker.Addr().String()
 
-	lns, err := listenAll([]string{addr1, addr2}, nil, 0)
+	lns, err := listenAll([]string{addr1, addr2}, nil, noLimits)
 	if err == nil {
 		for _, ln := range lns {
 			_ = ln.Close()
@@ -115,7 +117,7 @@ func TestMultiAddr_SharedMaxConnsAcrossTwoAddresses(t *testing.T) {
 	server := api.NewServer(addr1+","+addr2, svc, api.WithLocalOnly(true))
 
 	// Shared cap of 2 across both listeners.
-	lns, err := listenAll([]string{addr1, addr2}, nil, 2)
+	lns, err := listenAll([]string{addr1, addr2}, nil, remoteLimit(api.ConnLimits{MaxConns: 2}))
 	if err != nil {
 		t.Fatalf("listenAll: %v", err)
 	}
@@ -157,29 +159,59 @@ func TestMultiAddr_SharedMaxConnsAcrossTwoAddresses(t *testing.T) {
 		}
 	}
 
-	// A 3rd request on addr1 must block on the shared cap until one of c1/c2 closes.
+	// A 3rd request on addr1 is closed at once while c1 and c2 fill the shared cap (AM-16).
 	blockedClient := &http.Client{
-		Timeout:   200 * time.Millisecond,
+		Timeout:   5 * time.Second,
 		Transport: &http.Transport{DisableKeepAlives: true},
 	}
 	if resp, err := blockedClient.Get("http://" + addr1 + "/healthz"); err == nil {
 		resp.Body.Close()
 		t.Fatal("3rd concurrent connection succeeded despite shared MaxConns=2")
+	} else if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("3rd concurrent connection waited instead of being closed at once: %v", err)
 	}
 
-	// Close the connection on addr2; now addr1 must accept and serve immediately.
+	// Close the connection on addr2; addr1 must then serve, once the server has seen the close.
 	c2.Close()
-	okClient := &http.Client{
-		Timeout:   2 * time.Second,
-		Transport: &http.Transport{DisableKeepAlives: true},
-	}
-	resp, err := okClient.Get("http://" + addr1 + "/healthz")
-	if err != nil {
+	if err := getWithin(addr1, 5*time.Second); err != nil {
 		t.Fatalf("request on addr1 after closing addr2 connection failed: %v", err)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
+}
+
+// noLimits is a listenAll limit that limits nothing.
+func noLimits(l net.Listener) net.Listener { return l }
+
+// remoteLimit is a listenAll limit with lim, on connections that seem to come from 10.0.0.1
+// (loopback, where tests connect from, is always exempt).
+func remoteLimit(lim api.ConnLimits) func(net.Listener) net.Listener {
+	limiter := api.NewConnLimiter(lim)
+	return func(l net.Listener) net.Listener { return limiter.Wrap(remoteListener{l}) }
+}
+
+type remoteListener struct{ net.Listener }
+
+func (l remoteListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return remoteConn{c}, nil
+}
+
+type remoteConn struct{ net.Conn }
+
+func (remoteConn) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(10, 0, 0, 1), Port: 40000} }
+
+// getWithin repeats GET /healthz until it is served: a connection over a limit is closed at once,
+// and the server frees a slot only when it sees that the previous connection closed.
+func getWithin(addr string, limit time.Duration) error {
+	deadline := time.Now().Add(limit)
+	for {
+		err := auditGet(addr, limit)
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 

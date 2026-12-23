@@ -82,6 +82,12 @@ func WithRateLimiter(rl *RateLimiter) Option {
 	return func(s *Server) { s.rateLimiter = rl }
 }
 
+// WithConnLimiter reports failed authentications to c, the limiter that wraps the server's listeners,
+// and connects its metrics (ADR-0028 Section 18.4).
+func WithConnLimiter(c *ConnLimiter) Option {
+	return func(s *Server) { s.handler.connLimiter = c }
+}
+
 // NewServer configures an HTTP server with route pattern matching, limits, and timeouts.
 func NewServer(addr string, coord *coordinator.Service, opts ...Option) *Server {
 	mux := http.NewServeMux()
@@ -127,6 +133,9 @@ func NewServer(addr string, coord *coordinator.Service, opts ...Option) *Server 
 		ReadTimeout:       5 * time.Second,
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
+	}
+	if h.connLimiter != nil {
+		s.httpServer.ConnState = func(c net.Conn, st http.ConnState) { h.connLimiter.countRejectedCert(c, st, h.issuer) }
 	}
 
 	return s

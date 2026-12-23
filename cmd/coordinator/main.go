@@ -145,11 +145,24 @@ func serverTLS(cfg *config.CoordinatorConfig) (*tls.Config, error) {
 	return pki.ServerTLSConfig(cfg.TLSCertFile, cfg.TLSKeyFile, cfg.TLSClientCAFile, cfg.CAKeyFile, time.Now())
 }
 
-// listenAll binds every address in addrs before any listener serves, sharing one ConnLimiter
-// (maxConns) across all listeners (ADR-0028 Section 18.2 RA-1). If any bind fails, all previously
-// bound listeners are closed and the error names the failing address.
-func listenAll(addrs []string, tlsCfg *tls.Config, maxConns int) ([]net.Listener, error) {
-	limiter := api.NewConnLimiter(maxConns)
+// connLimits maps the validated configuration to the connection limits (ADR-0028 Section 18.4).
+func connLimits(cfg *config.CoordinatorConfig) api.ConnLimits {
+	return api.ConnLimits{
+		MaxConns:              cfg.MaxConns,
+		MaxConnsPerAddress:    cfg.MaxConnsPerAddress,
+		AuthFailuresBeforeBan: cfg.AuthFailuresBeforeBan,
+		AuthFailureWindow:     cfg.AuthFailureWindow,
+		AuthBanDuration:       cfg.AuthBanDuration,
+		Exempt:                cfg.LimitExemptAddresses,
+		IPv6Prefix:            cfg.LimitIPv6Prefix,
+		TableMax:              cfg.LimitTableMax,
+	}
+}
+
+// listenAll binds every address in addrs before any listener serves, with limit (one
+// api.ConnLimiter's Wrap, so all listeners share its counts) under TLS (ADR-0028 Section 18.2 RA-1).
+// If any bind fails, all previously bound listeners are closed and the error names the failing address.
+func listenAll(addrs []string, tlsCfg *tls.Config, limit func(net.Listener) net.Listener) ([]net.Listener, error) {
 	lns := make([]net.Listener, 0, len(addrs))
 	for _, addr := range addrs {
 		ln, err := net.Listen("tcp", addr)
@@ -159,7 +172,7 @@ func listenAll(addrs []string, tlsCfg *tls.Config, maxConns int) ([]net.Listener
 			}
 			return nil, fmt.Errorf("listen %s: %w", addr, err)
 		}
-		ln = limiter.Wrap(ln)
+		ln = limit(ln)
 		if tlsCfg != nil {
 			ln = tls.NewListener(ln, tlsCfg)
 		}
@@ -287,7 +300,8 @@ func main() {
 	// The local-only decision is taken once, from the configured address (ADR-0022 Section 4.4),
 	// logged once with the boolean only, and never recomputed.
 	slog.Info("node routes local-only decision", "local_only", cfg.NodeLocalOnly)
-	opts := []api.Option{api.WithLocalOnly(cfg.NodeLocalOnly), api.WithMetrics(metricsReg)}
+	limiter := api.NewConnLimiter(connLimits(cfg))
+	opts := []api.Option{api.WithLocalOnly(cfg.NodeLocalOnly), api.WithMetrics(metricsReg), api.WithConnLimiter(limiter)}
 	if tlsCfg != nil {
 		opts = append(opts, api.WithAuth(repo.(storage.AuthRepository)), api.WithNodeIssuer(issuer),
 			api.WithRateLimit(cfg.RateLimitRPS, cfg.RateLimitBurst))
@@ -295,7 +309,7 @@ func main() {
 	server := api.NewServer(cfg.HTTPAddr, svc, opts...)
 
 	// 4. Bind every configured address before serving any (ADR-0028 Section 18.2 RA-1).
-	lns, err := listenAll(cfg.HTTPAddrs, tlsCfg, cfg.MaxConns)
+	lns, err := listenAll(cfg.HTTPAddrs, tlsCfg, limiter.Wrap)
 	if err != nil {
 		slog.Error("failed to bind coordinator listener", "err", err)
 		if pool != nil {

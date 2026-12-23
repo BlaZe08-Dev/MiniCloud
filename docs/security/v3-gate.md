@@ -16,7 +16,7 @@ The V3 gate cannot pass today. Six things block it:
 
 | # | Open item | Row |
 |---|---|---|
-| B1 | V3-5k (per-address limits) is built but its audit is not finished and it is not merged | G-32 |
+| B1 | V3-5k (per-address limits): audit approved (`agent/gemini/V3-5k-audit`), met once this branch is merged | G-32 |
 | B2 | The README setup from a clean checkout has never been run in full: both recorded runs skipped or replaced `make db-up` | G-28 |
 | B3 | No recorded rollback run of the latest release (`v1.4.0`) against today's database schema | G-34 |
 | B4 | The "coordinator compromised" runbook and its tested SQL (ADR-0028 Section 20.4) were never written | G-31 |
@@ -88,7 +88,7 @@ Sources: `docs/roadmap.md` V3-5 and gate rows; the gate sentence in ADR-0028 Sec
 | G-29 | Reproducible release | `make release` and `make verify-release` passed on a throwaway tag (`reports/gemini/V3-5e.md`). They need the real tag | run again |
 | G-30 | Kolkata part of the two-place run recorded | `docs/runs/2026-12-23-two-places.md`: every Kolkata row PASS. Durgapur is not a gate condition by ADR-0028 Section 8, but that sentence is still marked [Proposed] | met, question 6 |
 | G-31 | V3-5d content complete, including the "coordinator compromised" runbook with SQL tested on an agent database | The runbook index points only to `docs/runbooks/worker-distrust.md`. The steps exist only as a design in ADR-0028 Section 20.4, and the SQL that revokes every credential was not found anywhere | **open** |
-| G-32 | V3-5h, V3-5i, V3-5j and V3-5k merged | V3-5h1 (PR #186), V3-5h2 (PR #187), V3-5i (PR #180), V3-5j (PR #183) are merged. **V3-5k is not**: audit running, and two accepted changes wait for its next fix round | **open** |
+| G-32 | V3-5h, V3-5i, V3-5j and V3-5k merged | V3-5h1 (PR #186), V3-5h2 (PR #187), V3-5i (PR #180), V3-5j (PR #183) are merged. V3-5k + V3-5k-audit: met once this branch (`agent/gemini/V3-5k-audit`) is merged | **met once merged** |
 | | Tests of the merged slices | `TestMultiAddr_BothAnswerAndStopClosesBoth`, `TestFailover_NoMoveAfterRequestSent`, `TestAuditRead_OnlyTheAuditRoute`, `TestAuditPull_PagingRestoreAndReset`, `TestDistrust_RunningAgentSendsNothingMore` (`make gate`); `TestFault_TLS_URLSwitchDuringJob` (`make test-security`); `TestAuditAfterID_LateCommitNotSkipped` (`make test-db`) | run again |
 | | Owner check of `worker distrust` on Mint (slice row V3-5j) | Not in either run record | question 7 |
 
@@ -126,7 +126,7 @@ Each AM-n was compared with its target file [confirmed by reading]. Not listed m
 | ADR-0028 AM-9, AM-10 | ADR-0027 still says "not `0.0.0.0`" and that Tailscale is not used, with no note about the change | fix before the release |
 | ADR-0028 AM-11 | `docs/runbooks/remote-worker.md` still has one bind address, `ufw` rules without an interface, and one hosts line. This contradicts `docs/runbooks/coordinator.md` | fix before the release |
 | ADR-0028 AM-15 | The threat model has no "coordinator machine compromised" row | fix before the release, with G-31 |
-| ADR-0028 AM-16 | Exists only on the V3-5k branch | comes with V3-5k |
+| ADR-0028 AM-16 | Applied on the V3-5k branch (`agent/gemini/V3-5k-audit`) | applied (with V3-5k) |
 
 ADR-0026: AM-1 to AM-7 are all applied.
 

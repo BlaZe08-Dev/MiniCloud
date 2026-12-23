@@ -59,7 +59,10 @@ MINICLOUD_TLS_CERT_FILE=/etc/minicloud/tls/server.crt
 MINICLOUD_TLS_KEY_FILE=/etc/minicloud/tls/server.key
 MINICLOUD_TLS_CLIENT_CA_FILE=/etc/minicloud/tls/ca.crt
 MINICLOUD_CA_KEY_FILE=/etc/minicloud/tls/ca.key
+MINICLOUD_LIMIT_EXEMPT_ADDRESSES=192.168.1.14,100.86.149.114
 ```
+
+`MINICLOUD_LIMIT_EXEMPT_ADDRESSES` is the **Owner setup** value: Mint's LAN and Tailscale addresses, so Mint's worker and Prometheus are never limited or banned. Other deployments: see [Remote access](remote-access.md) Section 7.
 
 ---
 
