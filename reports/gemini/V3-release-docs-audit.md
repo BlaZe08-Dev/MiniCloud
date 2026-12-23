@@ -50,3 +50,32 @@ ok  	github.com/BlaZe08-Dev/MiniCloud/tests/review	2.226s
 DB COVERAGE OK: 839 database skips, each in exactly one target
 GATE PASSED (273 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
 ```
+
+
+## 4. Close (`V3-RELEASE-DOCS-close`, work tip `e893dab`)
+
+- Merged `origin/main` (`541286e`, PR #192, containing `c9ca506` V3-GATE-G1 with fix round 1) into `agent/gemini/V3-release-docs-audit` (`e893dab`).
+- Resolved `docs/agents/TASKS.md` merge conflict keeping both sides in their new places; moved `V3-GATE-G1` and `V3-GATE-G1-audit` out of `Active` into `Done` and `Done task details` (PR #192 `541286e`).
+- Updated `docs/security/v3-gate.md`: marked `G-33` `met` (PR #190), updated the botnet row in Section 5 and the V3-5k line in Section 7 to reflect PR #190 merged, and marked Section 7 items completed by `V3-RELEASE-DOCS` / `V3-RELEASE-DOCS-audit` while keeping B6 open.
+- Updated `docs/PROJECT_STATE.md` ("Current implementation task" and "Current baseline") to describe merged `V3-GATE-G1` (PR #192 `541286e`) and `V3-RELEASE-DOCS`, with B6, laptop upgrade + short check, and owner's tag next.
+- Updated `CHANGELOG.md` `"Coordinator compromised"` line with `PR #192 \`541286e\``.
+- Verified nothing says the gate has passed, laptops are upgraded, or `v1.5.0` is released.
+
+`make gate` on `e893dab`:
+```text
+ok:     go version go1.27.4
+ok:     gofmt -l .
+ok:     go vet ./...
+ok:     go build ./...
+ok:     make test-docs
+ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+ok:     DB COVERAGE OK: 847 database skips, each in exactly one target
+PASS 1233 SKIP 277 FAIL 0
+-- tail of .gate.log
+PASS
+ok  	github.com/BlaZe08-Dev/MiniCloud/tests/review	1.977s
+?   	github.com/BlaZe08-Dev/MiniCloud/tests/stress	[no test files]
+== scripts/check-db-coverage.sh .gate.log
+DB COVERAGE OK: 847 database skips, each in exactly one target
+GATE PASSED (277 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+```
