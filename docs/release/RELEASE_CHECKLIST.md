@@ -34,7 +34,7 @@ This checklist documents the procedure for producing official MiniCloud releases
    - `make gate` prints the top-level `PASS`/`SKIP`/`FAIL` counts; for the database targets, count top-level lines starting with `--- PASS`, `--- SKIP`, and `--- FAIL`.
 3. **Run schema compatibility check (when the schema version increased):**
    - For a release whose schema version is higher than the latest released tag's, run `make test-compat COMPAT_TAG=<latest release>` (in the same subshell with an idle agent's `MINICLOUD_TEST_DATABASE_URL`) and record the result.
-   - The check runs without authentication. **`v1.4.0` has no authentication and no TLS, and ignores `MINICLOUD_AUTH_MODE=on`:** started with today's settings it serves plain HTTP to anyone who reaches the port (checked on loopback, `reports/claude/V3-gate-g1.md`). Before a rollback to `v1.4.0`, set `MINICLOUD_HTTP_ADDR=127.0.0.1:8080`; remote workers and clients then stay disconnected until the upgrade is repeated. Say this in the release notes.
+   - The check runs without authentication. **`v1.4.0` has no authentication and no TLS, and ignores `MINICLOUD_AUTH_MODE=on`:** started with today's settings it serves plain HTTP to anyone who reaches the port (checked on loopback, `docs/runs/2026-12-23-v3-gate-g1.md`). Before a rollback to `v1.4.0`, set `MINICLOUD_HTTP_ADDR=127.0.0.1:8080`; remote workers and clients then stay disconnected until the upgrade is repeated. Say this in the release notes.
 
 ---
 

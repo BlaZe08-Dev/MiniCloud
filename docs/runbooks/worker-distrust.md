@@ -1,6 +1,6 @@
 # Runbook: Stop a Worker Trusting Its Coordinator (`worker distrust`)
 
-This runbook is the worker-side kill switch of [ADR-0028](../adr/0028-operations-backup-metrics.md) Section 21 (slice V3-5j). Use it when the coordinator machine may be hacked ([ADR-0028](../adr/0028-operations-backup-metrics.md) Section 20.4 step 1): one command on each worker stops it and removes its trust in the current CA, and systemd will not start it again until it is enrolled against a **new** CA.
+This runbook is the worker-side kill switch of [ADR-0028](../adr/0028-operations-backup-metrics.md) Section 21 (slice V3-5j). Use it when the coordinator machine may be hacked ([The Coordinator Machine Was Hacked](coordinator-compromised.md) Step 1): one command on each worker stops it and removes its trust in the current CA, and systemd will not start it again until it is enrolled against a **new** CA.
 
 Steps marked **Generic** apply to any deployment. Steps marked **Owner setup** use the owner's machines (Mint, user `blazeee`; `zorin-1`, user `minicloud`) and are `[Not run: needs Mint]` until V3-5g.
 

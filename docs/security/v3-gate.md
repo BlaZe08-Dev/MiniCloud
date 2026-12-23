@@ -12,18 +12,18 @@ Written by task V3-GATE-PLAN (2026-12-23) against `main` at `15621e4`. **The gat
 
 ## 1. Summary
 
-The V3 gate cannot pass today. Six things block it:
+The V3 gate cannot pass today. Status after V3-GATE-DOCS and V3-GATE-G1 (2026-12-23): B1 to B5 are closed, B6 is open:
 
 | # | Open item | Row |
 |---|---|---|
-| B1 | V3-5k (per-address limits): audit approved (`agent/gemini/V3-5k-audit`), met once this branch is merged | G-32 |
-| B2 | The README setup from a clean checkout has never been run in full: both recorded runs skipped or replaced `make db-up` | G-28 |
-| B3 | No recorded rollback run of the latest release (`v1.4.0`) against today's database schema | G-34 |
-| B4 | The "coordinator compromised" runbook and its tested SQL (ADR-0028 Section 20.4) were never written | G-31 |
-| B5 | README, `AGENTS.md`, the threat model and the test plan still describe a MiniCloud without authentication, containers or a second machine | G-35, Section 3 (V3-GATE-DOCS updated all except `threat-model.md` compromised-coordinator row and README clean-checkout section, which are Claude's) |
+| B1 | Closed: V3-5k (per-address limits) and its audit are merged (PR #190) | G-32 |
+| B2 | Closed: the README setup ran in full from a clean clone, after five errors in it were fixed | G-28 |
+| B3 | Closed: the `v1.4.0` rollback run passed on schema 17. A rollback loses authentication and TLS; see the row | G-34 |
+| B4 | Closed: `docs/runbooks/coordinator-compromised.md` and its tested SQL exist and were rehearsed on one machine | G-31 |
+| B5 | Closed: README, `AGENTS.md`, the threat model and the test plan are updated (V3-GATE-DOCS, V3-GATE-G1) | G-35, Section 3 |
 | B6 | All suites must run on one release commit, including `make test-docker`, which has no recorded run after V3-3c2 | Section 6 |
 
-B4 and B5 are not named in the roadmap's gate row. They are commitments of accepted ADRs, so the owner may move B4 (Section 8, question 4).
+B4 and B5 are not named in the roadmap's gate row. They are commitments of accepted ADRs; the owner kept B4 before the release (Section 8, answer 4).
 
 ## 2. Gate conditions
 
@@ -84,11 +84,11 @@ Sources: `docs/roadmap.md` V3-5 and gate rows; the gate sentence in ADR-0028 Sec
 | G-26 | Restore drill recorded, inside the 1 hour goal (C8) | `docs/runs/2026-12-23-restore-drill.md`: PASS in 4.176 s with a real dump from Mint, schema 17. It covers the restore only, on a 55 KB dump, and row counts were not compared (`--no-counts`) | met, disclose |
 | | The scripts themselves | `TestRestoreDrill_PassesAndCleansUp`, `TestRestoreDrill_BadChecksumStops` (`make gate`); `TestRestoreDrill_RealOwnTestDatabase`, `TestBackupScript_RealDumpOwnTestDatabase` (`make test-db`) | run again |
 | G-27 | Metrics with bounded labels, no payloads or secrets, with pool and database times (C9); V3-5c merged | PR #182. `TestMetrics_SeriesBoundedUnderManyIDs`, `TestMetrics_NoPayloadTokenSecretOrPathLeaks`, `TestMetrics_AuthOnNeedsMetricsRead`, `TestMetrics_ScrapeNeverBlocksTheAPI` (`make gate`); `TestPostgres_QueryObserverAndJobStateCounts` (`make test-db`) | run again |
-| G-28 | Setup from the README in a clean clone, recorded | **Incomplete.** The builder's run skipped `make db-up` and `./bin/migrate`; the audit's run used another container in place of `make db-up` (`docs/agents/reviews/V3-5e-audit.md`). The README was then corrected, and the corrected steps were checked only by reading and `make test-docs`. ADR-0028 Section 7.3 was amended to accept a dry run of the compose step, but the PostgreSQL job of README step 4 has no recorded run either | **open** |
+| G-28 | Setup from the README in a clean clone, recorded | `docs/runs/2026-12-23-v3-gate-g1.md`: run 1 (text as it was) failed; run 2 (corrected text, new clone, isolated second instance) passed every step with `make db-up`, `./bin/migrate`, the PostgreSQL job `SUCCEEDED` and `make gate`, 68 s | run again |
 | G-29 | Reproducible release | `make release` and `make verify-release` passed on a throwaway tag (`reports/gemini/V3-5e.md`). They need the real tag | run again |
 | G-30 | Kolkata part of the two-place run recorded | `docs/runs/2026-12-23-two-places.md`: every Kolkata row PASS. Durgapur is not a gate condition by ADR-0028 Section 8, but that sentence is still marked [Proposed] | met, question 6 |
-| G-31 | V3-5d content complete, including the "coordinator compromised" runbook with SQL tested on an agent database | The runbook index points only to `docs/runbooks/worker-distrust.md`. The steps exist only as a design in ADR-0028 Section 20.4, and the SQL that revokes every credential was not found anywhere | **open** |
-| G-32 | V3-5h, V3-5i, V3-5j and V3-5k merged | V3-5h1 (PR #186), V3-5h2 (PR #187), V3-5i (PR #180), V3-5j (PR #183) are merged. V3-5k + V3-5k-audit: met once this branch (`agent/gemini/V3-5k-audit`) is merged | **met once merged** |
+| G-31 | V3-5d content complete, including the "coordinator compromised" runbook with SQL tested on an agent database | `docs/runbooks/coordinator-compromised.md`, `scripts/revoke-all-credentials.sql`; `TestRevokeAllSQL_NoOldCredentialWorks`, `TestRevokeAllSQL_RefusesOtherSchemaVersion`, `TestRevokeAllSQL_WaitsForOpenTransaction`, `TestRevokeAllSQL_MatchesSchema` (`make test-db`); rehearsed with real binaries (`docs/runs/2026-12-23-v3-gate-g1.md`). The owner steps on Zorin and Mint are `[Not run]` | run again, disclose |
+| G-32 | V3-5h, V3-5i, V3-5j and V3-5k merged | V3-5h1 (PR #186), V3-5h2 (PR #187), V3-5i (PR #180), V3-5j (PR #183) are merged. V3-5k and its audit are merged (PR #190) | met |
 | | Tests of the merged slices | `TestMultiAddr_BothAnswerAndStopClosesBoth`, `TestFailover_NoMoveAfterRequestSent`, `TestAuditRead_OnlyTheAuditRoute`, `TestAuditPull_PagingRestoreAndReset`, `TestDistrust_RunningAgentSendsNothingMore` (`make gate`); `TestFault_TLS_URLSwitchDuringJob` (`make test-security`); `TestAuditAfterID_LateCommitNotSkipped` (`make test-db`) | run again |
 | | Owner check of `worker distrust` on Mint (slice row V3-5j) | Not in either run record | question 7 |
 
@@ -97,8 +97,8 @@ Sources: `docs/roadmap.md` V3-5 and gate rows; the gate sentence in ADR-0028 Sec
 | ID | Condition | Evidence today | Status |
 |---|---|---|---|
 | G-33 | No unfixed High or Critical finding | `docs/security/findings.md`: every entry that is not fixed is Low or Informational. SEC-004 (Medium) stays an accepted risk for `off` on loopback only | met; check again after the V3-5k audit |
-| G-34 | The latest release still runs on the new schema (rollback) | `make test-compat COMPAT_TAG=v1.4.0`: no recorded run found. The schema goes from 11 to 17. The `Makefile` and the checklist still name `v1.3.0` | **open** |
-| G-35 | Documents state the truth | Updated in V3-GATE-DOCS (2026-12-23); `threat-model.md` compromised-coordinator row and README clean-checkout remain with Claude | **partial (V3-GATE-DOCS done)** |
+| G-34 | The latest release still runs on the new schema (rollback) | `make test-compat COMPAT_TAG=v1.4.0` passed, schema 11 to 17, 4 s (`docs/runs/2026-12-23-v3-gate-g1.md`). It tests with authentication off. `v1.4.0` ignores `MINICLOUD_AUTH_MODE=on` and serves plain HTTP without authentication, so a rollback must first bind to loopback (`docs/release/RELEASE_CHECKLIST.md` Step 1) | run again, disclose |
+| G-35 | Documents state the truth | Updated in V3-GATE-DOCS and V3-GATE-G1 (2026-12-23) | met |
 | G-36 | No invented numbers | Unmeasured numbers are labelled in the ADRs; Section 4 lists them | met once Section 4 is disclosed |
 | G-37 | Every slice report has a security review | Checked by search: `reports/claude/V3-1d2.md` is the only V3 code-slice builder report without one. It added tests only, and it has an audit | met, disclose |
 | G-38 | Database outage and stress suites | `make test-outage` (3 tests) and `make test-stress` (`TestStress_Burst`, `TestStress_WorkerSaturation`). No run found for V3 code | run again |
@@ -125,7 +125,7 @@ Each AM-n was compared with its target file [confirmed by reading]. Not listed m
 | ADR-0028 AM-8 (part) | `docs/PROJECT_STATE.md` still names V3-5 as next | release task |
 | ADR-0028 AM-9, AM-10 | ADR-0027 Sections 1 and 3.2 updated for `0.0.0.0:8443` + `ufw` and Tailscale/loopback | applied (2026-12-23, V3-GATE-DOCS) |
 | ADR-0028 AM-11 | `docs/runbooks/remote-worker.md` updated with notes for `0.0.0.0:8443`, per-interface `ufw`, and `mc-coord` two-place `/etc/hosts` | applied (2026-12-23, V3-GATE-DOCS) |
-| ADR-0028 AM-15 | The threat model has no "coordinator machine compromised" row | fix before the release, with G-31 |
+| ADR-0028 AM-15 | Applied in V3-GATE-G1 (2026-12-23) | done |
 | ADR-0028 AM-16 | Applied on the V3-5k branch (`agent/gemini/V3-5k-audit`) | applied (with V3-5k) |
 
 ADR-0026: AM-1 to AM-7 are all applied.
@@ -179,14 +179,14 @@ Export the agent's own `MINICLOUD_TEST_DATABASE_URL` first, never on the command
 | 4 | `flock ~/.minicloud-heavy.lock make test-security` | agent | no | about 5.5 min (V3-5h2: 281 + 49 s) |
 | 5 | `make test-docker` (skips must be 0) | agent, needs the `mcworker` account on Zorin | no | not recorded; note it this time |
 | 6 | `make test-mixed-fleet` (must not print `SKIP`) | agent | no | about 1 min (47 to 54 s) |
-| 7 | `flock ~/.minicloud-heavy.lock make test-compat COMPAT_TAG=v1.4.0` (must not print `SKIP`) | agent | no | not recorded |
+| 7 | `flock ~/.minicloud-heavy.lock make test-compat COMPAT_TAG=v1.4.0` (must not print `SKIP`) | agent | no | 4 s (V3-GATE-G1) |
 | 8 | `uptime`, `flock ~/.minicloud-heavy.lock make test-stress`, `uptime`; load below 1.0 at the start | agent, browser and IDE closed | no | 3.5 to 5 min |
-| 9 | README "From a clean checkout" in a new clone, with the isolated second instance, including the PostgreSQL job and `make gate` | **owner**, or an agent after question 2 | no | not recorded |
+| 9 | README "From a clean checkout" in a new clone, with the isolated second instance, including the PostgreSQL job and `make gate` | **owner**, or an agent (answer 2) | no | 68 s, `make gate` included (V3-GATE-G1) |
 | 10 | `make test-outage CONFIRM=minicloud-postgres`, last: it stops the shared database container | **owner** | no | not recorded |
 | 11 | Upgrade both machines to the release commit and run the short check of question 3 | **owner** | **yes** | full two-machine script: about 42 min of prompts on 2026-12-18 (09:13 to 09:54), without the setup |
 | 12 | After the owner tags: `make release TAG=<tag>` and `make verify-release TAG=<tag>` | **owner** | no | not recorded |
 
-**Estimate:** steps with a recorded time add up to about 18 to 19 minutes (steps 2, 3, 4, 6 and 8), plus about 42 minutes if the full two-machine test is repeated. Steps 5, 7, 9, 10 and 12 have no recorded time, so there is no honest total. Reserve half a day for one clean pass including Mint; that reservation is a guess, not a measurement.
+**Estimate:** steps with a recorded time add up to about 18 to 19 minutes (steps 2, 3, 4, 6 and 8; steps 7 and 9 add about 1 minute), plus about 42 minutes if the full two-machine test is repeated. Steps 5, 10 and 12 have no recorded time, so there is no honest total. Reserve half a day for one clean pass including Mint; that reservation is a guess, not a measurement.
 
 The restore drill does not have to run again if no migration is added after `000017` (ADR-0028 Section 4.5).
 
@@ -217,6 +217,21 @@ The restore drill does not have to run again if no migration is added after `000
 **Also.** `internal/version/version.go`; release notes with upgrade and rollback steps for schema 11 to 17; `docs/release/RELEASE_CHECKLIST.md` (`COMPAT_TAG=v1.4.0`, `make test-docker`, `make test-mixed-fleet`, the drill rule, new tag examples) and the `COMPAT_TAG` default in the `Makefile`; the ADR range in `AGENTS.md`; finished tasks still under Active in `docs/agents/TASKS.md`.
 
 ## 8. Questions for the owner
+
+Answered by the orchestrator on 2026-12-23; answer 1 is the owner's own.
+
+1. **`v1.5.0`.**
+2. **Yes**, with the isolated second instance of V3-5e: other project name, container, volume and port. Never `minicloud-postgres` or port 5433. Everything created is removed afterwards.
+3. **The short check** proposed in question 3, together with the upgrade of both laptops.
+4. **Yes, before the release.** Done in V3-GATE-G1.
+5. **The proposed wording:** "runs jobs in locked-down containers, only from images the owner approved".
+6. **Yes, final.** Durgapur does not block the release.
+7. **On a copy.** The owner tries `worker distrust` on Mint on a **copy** of the worker's state directory: real binary and real machine, no new CA. The release notes say that a distrust with a full re-enrollment was not tried.
+8. **Yes.** OD-06 and OD-13 are answered by V3-2 and V3-1. OD-25 and OD-29 stay open.
+9. **Yes**, disclosed in the release notes.
+10. **Yes**, marked as starting values.
+
+The questions as they were asked:
 
 1. **Which version number does this release get?** I suggest `v1.5.0`. `make release` refuses `v2.0.0` and higher with today's module path.
 2. **May the clean-checkout test create a second PostgreSQL container and volume on Zorin?** It uses other names and another port, so your real database is not touched. Without it, the README setup stays unproven.

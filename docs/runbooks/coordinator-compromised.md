@@ -22,7 +22,7 @@ Use this when machine 1 (Zorin) may be under someone else's control. Design: [AD
 
 **What you lose:** every job and change after the dump you choose in Step 2.
 
-**What was tried:** an agent rehearsed the generic part of Steps 1, 4, 5, 6, 7 and 10 with the real programs on one machine (2026-12-23, [report](../../reports/claude/V3-gate-g1.md)). Steps marked `[Not run]` were never done on the real machines. `<date>` means today as `YYYYMMDD`. All `sudo` commands are for the owner, never for an agent.
+**What was tried:** an agent rehearsed the generic part of Steps 1, 4, 5, 6, 7 and 10 with the real programs on one machine (2026-12-23, [run record](../runs/2026-12-23-v3-gate-g1.md)). Steps marked `[Not run]` were never done on the real machines. `<date>` means today as `YYYYMMDD`. All `sudo` commands are for the owner, never for an agent.
 
 ## Step 1: Cut the machine off
 

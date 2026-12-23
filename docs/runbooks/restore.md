@@ -232,8 +232,8 @@ After the restore [Inferred, ADR-0028 Sections 3.6 and 4.3]:
 ## Part D: new disk or new machine
 
 > **Owner only.** Use it when machine 1's disk or the whole machine is gone and the database exists only as dumps
-> in Mint's `/srv/minicloud/archive/`. **If the machine may have been hacked, follow ADR-0028 Section 20.4
-> instead**: it rebuilds the same way but also rotates every credential. Everything in this part is
+> in Mint's `/srv/minicloud/archive/`. **If the machine may have been hacked, follow
+> [The Coordinator Machine Was Hacked](coordinator-compromised.md) instead**: it rebuilds the same way but also rotates every credential. Everything in this part is
 > `[Not run]`; no agent can run it.
 
 What was lost with the disk, and what replaces it:
