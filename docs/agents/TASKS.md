@@ -93,6 +93,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-5h1 | RA-1 several listen addresses (`internal/config`, `internal/api`, `cmd/coordinator`), `docs/runbooks/remote-access.md` (RA-2, RA-4, RA-5), doc fixes (`coordinator.md`, `two-place-network.md`, `configuration.md`, ADR-0028 8/14.3, ADR-0025 AM-13) | Gemini (gemini) | Claude Code | agent/gemini/V3-5h1 | done, awaiting audit |
 | V3-5h1-audit | Audit V3-5h1 several listen addresses (RA-1), shared cap, remote-access runbook | Claude Code (claude) | Gemini | agent/claude/V3-5h1-audit | done; F1 to F3 fixed on the audit branch, F4 accepted, F6 in V3-5k; ready to merge |
 | V3-5b-audit | Audit V3-5b restore drill, backup snapshot, restore runbook, and README index | Claude Code (claude) | Gemini | agent/gemini/V3-5b-audit | fix round 2 done (V3-5b-fix2: H1, H2, H3) |
+| V3-GATE-PLAN | What the V3 gate must prove and what is open: `docs/security/v3-gate.md` (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-gate-plan | done, awaiting review |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -525,6 +526,12 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5h2-audit`, from `origin/agent/claude/V3-5h2` (`e738088`) + `origin/main` (`b73ae20`..HEAD). Status: APPROVE (after V3-5h2-fix2).
 - Owned files: `internal/pki/failover_audit_test.go`, `internal/worker/failover_audit_test.go`, `tests/faultinject/url_failover_audit_test.go`, `tests/security-tests.list` (one line), `docs/agents/reviews/V3-5h2-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5h2-audit.md`, plus `internal/pki/failover.go` (V3-5h2-fix2).
 - Fix round 1 (`V3-5h2-fix2`): merged `origin/main` (`2b70d66`), fixed `F-V3-5h2-audit-1` in `ParseCoordinatorURLs` (default `:443` dedup normalization including IPv6, empty-port refusal, returned URLs unchanged), added opposite/empty-port cases to `TestFailover_Audit_DefaultPortDuplicate` with mutation proof, re-ran `make gate` (`GATE PASSED`), `make test-db`, `make test-security`, and `make test-docs`.
+
+### V3-GATE-PLAN — What is missing for the V3 gate (docs only)
+- Builder: Claude Code (`claude`). Reviewer: orchestrator. Branch: `agent/claude/V3-gate-plan`, from `origin/main` (`15621e4`). Status: done, awaiting review.
+- Goal: one table row per V3 gate condition with its evidence and status, the amendments of ADR-0024 to ADR-0028 that are not applied, unmeasured numbers, known limits, the proposed gate run, the release preparation list, and the questions for the owner. The gate itself was not run.
+- Owned files: `docs/security/v3-gate.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-gate-plan.md`.
+- For the next V3-5k fix round (accepted, not done here): narrow the `docs/runbooks/remote-access.md` sentence about `ca init --force`, and add a [Proposed] TASKS item for a cap on exempt connections.
 
 ## Done
 
