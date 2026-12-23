@@ -24,13 +24,14 @@ import (
 
 const backupScript = "../../scripts/backup-db.sh"
 
-// fakeDocker answers the three calls the script makes. FAKE_DUMP_EXIT and FAKE_LIST_EXIT make pg_dump
-// or pg_restore --list fail; every call is logged to $FAKE_DOCKER_LOG.
+// fakeDocker answers the two calls the script makes: the one psql session (counts, the end line, then
+// the archive pg_dump writes on the same snapshot) and pg_restore --list. FAKE_DUMP_EXIT and
+// FAKE_LIST_EXIT make pg_dump or pg_restore --list fail; FAKE_NO_END ends the stream before the end line; every call is logged to $FAKE_DOCKER_LOG.
 const fakeDocker = `#!/bin/sh
 echo "$*" >> "$FAKE_DOCKER_LOG"
 case "$*" in
-*psql*) printf 'schema_version|17\njobs|2\njobs_state_QUEUED|2\n' ;;
-*pg_dump*) printf 'PGDMP-fake-archive'; exit "${FAKE_DUMP_EXIT:-0}" ;;
+*psql*) cat >/dev/null; printf 'schema_version|17\njobs|2\njobs_state_QUEUED|2\n'; [ -n "$FAKE_NO_END" ] && exit 0
+	printf -- '--minicloud-counts-end--\nPGDMP-fake-archive'; exit "${FAKE_DUMP_EXIT:-0}" ;;
 *pg_restore*) cat >/dev/null; exit "${FAKE_LIST_EXIT:-0}" ;;
 *) exit 99 ;;
 esac
@@ -154,15 +155,17 @@ func TestBackupScript_NameGuard(t *testing.T) {
 }
 
 func TestBackupScript_FailedDumpLeavesNoFinalFile(t *testing.T) {
-	e := newBackupEnv(t)
-	code, out := e.run("dump", "FAKE_DUMP_EXIT=1")
-	if code == 0 || !strings.Contains(out, "pg_dump failed") {
-		t.Fatalf("exit %d %q, want non-zero and pg_dump failed", code, out)
-	}
-	ents, _ := os.ReadDir(e.dir)
-	for _, en := range ents {
-		if en.Name() != ".lock" {
-			t.Fatalf("file left after a failed dump: %s", en.Name())
+	for _, fault := range []string{"FAKE_DUMP_EXIT=1", "FAKE_NO_END=1"} {
+		e := newBackupEnv(t)
+		code, out := e.run("dump", fault)
+		if code == 0 || !strings.Contains(out, "pg_dump failed") {
+			t.Fatalf("%s: exit %d %q, want non-zero and pg_dump failed", fault, code, out)
+		}
+		ents, _ := os.ReadDir(e.dir)
+		for _, en := range ents {
+			if en.Name() != ".lock" {
+				t.Fatalf("%s: file left after a failed dump: %s", fault, en.Name())
+			}
 		}
 	}
 }
@@ -444,4 +447,87 @@ func TestBackupScript_RealDumpOwnTestDatabase(t *testing.T) {
 	if !strings.Contains(string(counts), fmt.Sprintf("schema_version|%d\n", latest)) || !strings.Contains(string(counts), "\njobs_state_QUEUED|1\n") {
 		t.Fatalf("counts file %q", counts)
 	}
+
+	// B2 (V3-5b-fix1): counts and dump come from one snapshot. A writer adds a job and its event
+	// without pause while five dumps run; each dump's .counts must match the rows in its archive. When
+	// the counts were read in their own session before pg_dump started, every run here differed.
+	wconn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wconn.Close(context.Background())
+	stop := make(chan struct{})
+	written := make(chan int)
+	go func() {
+		i := 0
+		for {
+			select {
+			case <-stop:
+				written <- i
+				return
+			default:
+			}
+			id := fmt.Sprintf("v3-5b-busy-%d", i)
+			if _, err := wconn.Exec(ctx, `WITH j AS (INSERT INTO jobs (id, task_type, payload, state) VALUES ($1, 'echo', '\x7b7d', 'QUEUED') RETURNING id)
+				INSERT INTO job_events (job_id, event_type, to_state) SELECT id, 'job_submitted', 'QUEUED' FROM j`, id); err != nil {
+				t.Errorf("writer: %v", err)
+				written <- i
+				return
+			}
+			i++
+		}
+	}()
+	for run := range 5 {
+		busy := filepath.Join(t.TempDir(), "backups")
+		cmd := exec.Command("bash", backupScript, "dump")
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "MINICLOUD_BACKUP_DIR=" + busy, "MINICLOUD_BACKUP_DB=" + db}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			close(stop)
+			<-written
+			t.Fatalf("run %d: backup-db.sh dump: %v\n%s", run, err, out)
+		}
+		d := dumps(t, busy)[0]
+		counts, _ := os.ReadFile(filepath.Join(busy, d+".counts"))
+		for _, table := range []string{"jobs", "job_events"} {
+			want := fmt.Sprintf("\n%s|%d\n", table, archiveRows(t, filepath.Join(busy, d), table))
+			if !strings.Contains(string(counts), want) {
+				close(stop)
+				<-written
+				t.Fatalf("run %d: %s.counts does not match the archive (want %q):\n%s", run, d, strings.TrimSpace(want), counts)
+			}
+		}
+	}
+	close(stop)
+	if n := <-written; n < 50 {
+		t.Fatalf("the writer added only %d jobs during five dumps; the check above proves nothing", n)
+	}
+}
+
+// archiveRows counts the data rows of public.<table> in a custom-format archive, read inside
+// minicloud-postgres by pg_restore (no database connection).
+func archiveRows(t *testing.T, dump, table string) int {
+	t.Helper()
+	f, err := os.Open(dump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cmd := exec.Command("docker", "exec", "-i", "minicloud-postgres", "pg_restore", "--data-only", "--table="+table, "--file=-")
+	cmd.Stdin = f
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("pg_restore of %s: %v", table, err)
+	}
+	n, in := 0, false
+	for _, l := range strings.Split(string(out), "\n") {
+		switch {
+		case strings.HasPrefix(l, "COPY public."+table+" "):
+			in = true
+		case in && l == "\\.":
+			in = false
+		case in:
+			n++
+		}
+	}
+	return n
 }

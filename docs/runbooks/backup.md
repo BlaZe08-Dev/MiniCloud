@@ -1,7 +1,7 @@
 # Runbook: database backup on machine 1 and the copy to machine 2
 
 Design: [ADR 0028](../adr/0028-operations-backup-metrics.md) Sections 3.2 to 3.7 and 20.1 (Zorin side). Slice V3-5a.
-The restore drill is a separate runbook (V3-5b); the Mint mover and the `minicloud-incoming` share on Mint are
+The restore drill and the real restore are in [the restore runbook](restore.md) (V3-5b); the Mint mover and the `minicloud-incoming` share on Mint are
 installed by later slices (V3-5g with the mover's own slice). Until the drop box exists on Mint, run Parts 1, 2
 and 5 only: local dumps then work on their own, and the copy unit fails visibly (Part 6).
 
@@ -10,7 +10,7 @@ Each step is marked **generic** (MiniCloud script or unit template, the same for
 
 | File | What it is |
 |---|---|
-| `scripts/backup-db.sh` | `dump`: `pg_dump -Fc` inside `minicloud-postgres`, `pg_restore --list` check, `.sha256` and `.counts`, local retention. `copy`: sends dumps to the first drop box that has the marker file. Generic. |
+| `scripts/backup-db.sh` | `dump`: `pg_dump -Fc` inside `minicloud-postgres`, `pg_restore --list` check, `.sha256` and `.counts` (counts and dump from one snapshot), local retention. `copy`: sends dumps to the first drop box that has the marker file. Generic. |
 | `deployments/systemd/minicloud-backup.service`, `.timer` | Dump every 6 hours at 00, 06, 12, 18 local time, catch-up after sleep or power-off (`Persistent=true`); starts the copy unit on success. Template with the owner's values. |
 | `deployments/systemd/minicloud-backup-copy.service`, `.timer` | Copy every hour and after each dump. Template with the owner's values. |
 | `scripts/backup-mover.sh` | Mover on machine 2: verifies `.sha256`, moves into `archive/` without overwriting, enforces the daily byte limit, and runs retention (`--keep-days`, `--keep-weekly`, `--keep-min`). Generic. |
@@ -154,7 +154,7 @@ For each dump the copy writes, in this order, into the drop-box root:
 2. after the read-back matched: `<name>.dump.sha256.tmp`, renamed to `<name>.dump.sha256`.
 
 The `.sha256` file is in `sha256sum` format (`<64 hex>  <name>`), so `sha256sum -c` works in place. The mover
-acts only on a dump whose final `.sha256` exists. The `.counts` file and the lists stay on Zorin.
+acts only on a dump whose final `.sha256` exists. The `.counts` file and the lists stay on Zorin, so a drill on a dump from Mint's `archive/` runs with `--no-counts` ([restore runbook](restore.md) A1).
 
 ## Part 8: Mint mover (`minicloud-backup-mover`, machine 2)
 
@@ -199,10 +199,21 @@ journalctl -u minicloud-backup-mover -n 20 --no-pager
 | `already archived: <name>` | Same name and checksum already in `archive/`; incoming duplicate removed. |
 | `quarantined: <name> (<reason>)` | Bad name, symlink/non-regular file, future-dated name (> 1 day), bad/missing `.sha256`, checksum mismatch, oversized single file, or lone `.dump`/`.sha256` older than `--orphan-hours` (default 24). |
 | `alert: duplicate name refused: <name>` | Same name with a different checksum already in `archive/`; both kept apart (`archive/` untouched, incoming in `quarantine/`). |
+| `alert: archived files not owned by uid <uid> (...): <names>` | Dumps archived by an earlier mover version still belong to `mcbackup`; fix once with the `chown`/`chmod` command below. |
 | `alert: incoming over limit (...)` | Daily byte limit (`--max-bytes-per-day`) exceeded; over-budget file stays in `incoming/` while smaller later files that fit continue. |
 | `alert: quarantine age limit hit (...)` | Quarantine item older than `--quarantine-max-days` (default 30) pruned; younger items are never deleted. |
 | `alert: quarantine over size cap (...)` | Quarantine total exceeds `--quarantine-max-bytes` (default 1 GiB); younger items are kept and an alert is logged. |
 | `pruned: <name>` | Removed from `archive/` by retention using arrival time (older than `--keep-days`, outside `--keep-weekly` ISO weeks, and outside `--keep-min` newest dumps). |
+
+### Fix ownership on dumps archived before V3-5b-fix2 (owner, once on Mint)
+
+If the journal logs `alert: archived files not owned by uid ...`, files archived before `V3-5b-fix2` are still owned by `mcbackup`. Fix their ownership and permissions once on Mint:
+
+```bash
+sudo chown -R blazeee:blazeee /srv/minicloud/archive /srv/minicloud/quarantine
+sudo chmod 0700 /srv/minicloud/archive /srv/minicloud/quarantine
+sudo find /srv/minicloud/archive /srv/minicloud/quarantine -maxdepth 1 -type f -exec chmod 0600 {} +
+```
 
 ### Drop-box disk limit (generic principle, owner setup on Mint)
 
