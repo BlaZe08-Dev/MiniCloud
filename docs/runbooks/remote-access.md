@@ -141,7 +141,7 @@ The coordinator checks every new connection by its source address, before TLS. T
 | Setting | How to choose it |
 |---|---|
 | `MINICLOUD_MAX_CONNS_PER_ADDRESS` (`64`) | (people and workers behind your largest shared address) × 4, plus a margin. A worker holds about 2 connections, `mc` about 1 |
-| `MINICLOUD_AUTH_FAILURES_BEFORE_BAN` (`20`) within `MINICLOUD_AUTH_FAILURE_WINDOW` (`1m`) | high enough that one person with a wrong token file does not reach it. **A worker whose certificate has expired does reach the default:** it keeps retrying, with a poll every 1.5 to 3 s plus heartbeats, so it gets its own address banned, and everyone behind it. Renew or stop that worker, or exempt the address. (A worker with a revoked certificate stops by itself.) |
+| `MINICLOUD_AUTH_FAILURES_BEFORE_BAN` (`20`) within `MINICLOUD_AUTH_FAILURE_WINDOW` (`1m`) | high enough that one person with a wrong token file does not reach it. A worker whose MiniCloud certificate has expired does not count: it is refused and keeps retrying, but it does not get its address banned. Enroll it again or stop it. A certificate from another CA does count, for example after `ca init --force` replaced the CA: enroll those workers again, or stop them, before they get their address banned. (A worker with a revoked certificate stops by itself.) |
 | `MINICLOUD_AUTH_BAN_DURATION` (`5m`) | longer slows an attacker more, and also locks out everyone else behind that address for longer |
 | `MINICLOUD_LIMIT_IPV6_PREFIX` (`64`) | one host usually owns a whole `/64`. Use a shorter prefix such as `56` or `48` if attackers rotate through several |
 | `MINICLOUD_MAX_CONNS` (`256`) | the total for all addresses that are not exempt; larger than `MINICLOUD_MAX_CONNS_PER_ADDRESS`, or one address can still fill it |
@@ -161,10 +161,11 @@ The coordinator checks every new connection by its source address, before TLS. T
 
 **What a refused client sees:** the connection closes without an HTTP answer. Workers retry with backoff; `mc` reports a connection error. A worker behind a banned address keeps its certificate and approval and works again when the ban ends.
 
-**What to look at:** the log lines `connection closed by the per-address limits` (`address`, `reason` `conns` or `banned`; at most one a minute per address), `connection closed: MINICLOUD_MAX_CONNS connections are open`, and `limit table full of bans`; and the metrics `minicloud_address_limited_total{reason}` and `minicloud_limit_table_evictions_total{kind}`. Metrics never hold an address.
+**What to look at:** the log lines `connection closed by the per-address limits` (`address`, `reason` `conns` or `banned`; at most one a minute per address), `connection closed: MINICLOUD_MAX_CONNS connections are open`, and `limit table full of bans`; and the metrics `minicloud_address_limited_total{reason}` (`conns`, `banned`, or `cap` when `MINICLOUD_MAX_CONNS` is full) and `minicloud_limit_table_evictions_total{kind}`. Metrics never hold an address.
 
 **Still not covered:**
 
 - A botnet: each address stays under its own limit, and together they can fill `MINICLOUD_MAX_CONNS`. Exempt addresses still connect; everyone else is shut out while it lasts. With more attacking addresses than `MINICLOUD_LIMIT_TABLE_MAX`, some bans also end early.
 - An attacker behind the same address as a developer: they share one count and one ban.
+- Somebody with an old, expired MiniCloud certificate (the public part is enough): their failed handshakes never start a ban. They get no access, and the connection limits still apply.
 - Traffic that fills the network link or the kernel before the coordinator accepts it. That is for the firewall or provider.
