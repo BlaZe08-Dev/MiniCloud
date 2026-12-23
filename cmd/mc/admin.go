@@ -13,6 +13,8 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 )
 
 const adminUsage = `Usage:
@@ -111,8 +113,9 @@ func orDash(v any) any {
 
 // adminDo sends one admin request and returns the body of a 2xx answer.
 func adminDo(method, path string, body any) ([]byte, error) {
-	url := getCoordinatorURL() + path
-	c, err := client(url)
+	coordURL := getCoordinatorURL()
+	url := pki.FirstCoordinatorURL(coordURL) + path
+	c, err := client(coordURL)
 	if err != nil {
 		return nil, err
 	}

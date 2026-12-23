@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/config"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor/container"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 )
 
 // ContainerReapInterval is the deadline reaper's period (ADR-0024 Section 7.6 item 2) [placeholder].
@@ -26,7 +26,7 @@ const ContainerReapInterval = 60 * time.Second
 // registers or advertises container. Building is not advertising: the self-check decides that
 // (ADR-0024 Section 8.1). ConfigDir is left for the caller (it is created at run time).
 func ContainerTask(cfg *config.WorkerConfig, nodeCert bool) *container.Task {
-	if !cfg.ContainerEnabled || !strings.HasPrefix(cfg.CoordinatorURL, "https://") || !nodeCert {
+	if !cfg.ContainerEnabled || !pki.AllHTTPS(cfg.CoordinatorURL) || !nodeCert {
 		return nil
 	}
 	return &container.Task{Config: container.Config{

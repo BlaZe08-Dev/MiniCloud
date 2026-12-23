@@ -208,7 +208,7 @@ func logDecline(asg *coordinator.WorkAssignment, out checkOutcome) {
 // declineOnce sends one decline and returns the status and the envelope's error code.
 func (a *Agent) declineOnce(ctx context.Context, asg *coordinator.WorkAssignment, reason domain.DeclineReason) (int, string, error) {
 	body, _ := json.Marshal(map[string]string{"lease_token": asg.LeaseToken, "worker_id": a.cfg.WorkerID, "reason": string(reason)})
-	u := fmt.Sprintf("%s/v1/jobs/%s/attempts/%s/decline", a.cfg.CoordinatorURL, url.PathEscape(asg.JobID), url.PathEscape(asg.AttemptID))
+	u := fmt.Sprintf("%s/v1/jobs/%s/attempts/%s/decline", a.coordBase(), url.PathEscape(asg.JobID), url.PathEscape(asg.AttemptID))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
 	if err != nil {
 		return 0, "", err

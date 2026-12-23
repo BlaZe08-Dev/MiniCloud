@@ -167,6 +167,9 @@ func TestCheckLoopbackURL(t *testing.T) {
 			t.Errorf("accepted %q", u)
 		}
 	}
+	if err := CheckLoopbackURL("https://127.0.0.1:8443,https://127.0.0.1:9443"); err == nil || !strings.Contains(err.Error(), "one coordinator URL") {
+		t.Errorf("a URL list: err = %v, want the one-URL refusal", err)
+	}
 }
 
 func completeEnv() Environment {
