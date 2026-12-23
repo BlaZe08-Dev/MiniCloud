@@ -65,35 +65,50 @@ warn_stale() {
 }
 
 # Counts the restore drill compares against (Section 4.2 step 4); schema_version also names the file.
-COUNTS_SQL="SELECT 'schema_version|' || max(version) FROM schema_migrations
-UNION ALL SELECT 'jobs|' || count(*) FROM jobs
-UNION ALL SELECT 'attempts|' || count(*) FROM attempts
-UNION ALL SELECT 'results|' || count(*) FROM results
-UNION ALL SELECT 'job_events|' || count(*) FROM job_events
-UNION ALL SELECT 'api_clients|' || count(*) FROM api_clients
-UNION ALL SELECT 'api_tokens|' || count(*) FROM api_tokens
-UNION ALL SELECT 'nodes|' || count(*) FROM nodes
-UNION ALL SELECT 'node_credentials|' || count(*) FROM node_credentials
-UNION ALL SELECT 'audit_events|' || count(*) FROM audit_events
-UNION ALL (SELECT 'jobs_state_' || state || '|' || count(*) FROM jobs GROUP BY state ORDER BY state)"
+# One query file for both scripts, so the drill always compares the same counts.
+COUNTS_SQL=$(cat -- "$(dirname -- "$0")/backup-counts.sql") || die 2 "cannot read backup-counts.sql next to the script"
+COUNTS_END=--minicloud-counts-end--
+
+# One psql session inside the container: a repeatable-read transaction exports its snapshot, prints the
+# counts, then runs pg_dump on that same snapshot (\!), so a job finishing meanwhile is in neither or in
+# both. Output: the count lines, the COUNTS_END line, then the archive. A failed pg_dump fails psql.
+SNAPSHOT_SQL="BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT pg_export_snapshot() AS snap \\gset
+\\setenv SNAP :snap
+$COUNTS_SQL;
+\\echo $COUNTS_END
+\\! pg_dump -U \"\$POSTGRES_USER\" -Fc --snapshot=\"\$SNAP\"
+\\if :SHELL_ERROR
+SELECT 'pg_dump failed'::int;
+\\endif
+COMMIT;"
+
+# split_dump: count lines to fd 3 until COUNTS_END, the rest (the archive) to stdout. bash's read takes
+# one byte at a time from a pipe, so cat gets the archive whole.
+split_dump() {
+	local l
+	while IFS= read -r l; do
+		[ "$l" = "$COUNTS_END" ] && { cat; return; }
+		printf '%s\n' "$l" >&3
+	done
+	return 1
+}
 
 do_dump() {
-	local counts schema name
-	counts=$(docker exec "$CONTAINER" sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1" -At -c "$2"' sh "$DB" "$COUNTS_SQL") ||
-		die 1 "reading counts from $DB failed"
-	schema=$(printf '%s\n' "$counts" | sed -n 's/^schema_version|//p')
-	[[ $schema =~ ^[0-9]+$ ]] || die 1 "no schema version in $DB (schema_migrations empty?)"
-	name=minicloud-$(date -u +%Y%m%dT%H%M%SZ)-schema$schema.dump
-
+	local schema name
 	# Section 3.2: a temporary name in the target directory; renamed only after every check passed.
 	tmp=$(mktemp "$DIR/.tmp-dump.XXXXXX")
 	trap 'rm -f -- "$tmp" "$tmp.sha256" "$tmp.counts"' EXIT
-	docker exec "$CONTAINER" sh -c 'pg_dump -U "$POSTGRES_USER" -d "$1" -Fc' sh "$DB" >"$tmp" || die 1 "pg_dump failed; no dump written"
+	printf '%s\n' "$SNAPSHOT_SQL" |
+		docker exec -i -e PGDATABASE="$DB" "$CONTAINER" sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -At' |
+		split_dump 3>"$tmp.counts" >"$tmp" || die 1 "pg_dump failed; no dump written"
+	schema=$(sed -n 's/^schema_version|//p' -- "$tmp.counts")
+	[[ $schema =~ ^[0-9]+$ ]] || die 1 "no schema version in $DB (schema_migrations empty?)"
+	name=minicloud-$(date -u +%Y%m%dT%H%M%SZ)-schema$schema.dump
 	[ -s "$tmp" ] || die 1 "pg_dump wrote nothing; no dump written"
 	# Section 3.7: the archive's table of contents must be readable.
 	docker exec -i "$CONTAINER" pg_restore --list <"$tmp" >/dev/null || die 1 "pg_restore --list failed; no dump written"
 	printf '%s  %s\n' "$(sha_of "$tmp")" "$name" >"$tmp.sha256"
-	printf '%s\n' "$counts" >"$tmp.counts"
 	mv -- "$tmp.sha256" "$DIR/$name.sha256"
 	mv -- "$tmp.counts" "$DIR/$name.counts"
 	mv -- "$tmp" "$DIR/$name"

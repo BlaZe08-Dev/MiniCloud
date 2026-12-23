@@ -143,7 +143,7 @@ record_archive_index() {
 }
 
 quarantine_file() {
-	local src=$1 base dst ts suffix=1
+	local src=$1 base dst ts suffix=1 qtmp
 	if [ ! -e "$src" ] && [ ! -L "$src" ]; then
 		return 0
 	fi
@@ -157,17 +157,41 @@ quarantine_file() {
 			dst="$QUARANTINE/$base.$ts.$$.$suffix"
 		done
 	fi
-	mv -n -- "$src" "$dst" 2>/dev/null || true
+	if [ -f "$src" ] && [ ! -L "$src" ]; then
+		if qtmp=$(mktemp "$QUARANTINE/.tmp-quar.XXXXXX" 2>/dev/null); then
+			if cp --reflink=never -- "$src" "$qtmp" 2>/dev/null &&
+				chmod 0600 -- "$qtmp" 2>/dev/null &&
+				sync -- "$qtmp" 2>/dev/null; then
+				mv -n -- "$qtmp" "$dst" 2>/dev/null || true
+			fi
+			if [ -e "$qtmp" ] || [ ! -e "$dst" ]; then
+				rm -f -- "$qtmp"
+			else
+				rm -f -- "$src"
+				sync -- "$QUARANTINE" 2>/dev/null || true
+			fi
+		fi
+		# Fall back to mv -n if the source could not be copied (e.g. mode 000 unreadable file).
+		if [ -e "$src" ]; then
+			mv -n -- "$src" "$dst" 2>/dev/null || true
+		fi
+	else
+		mv -n -- "$src" "$dst" 2>/dev/null || true
+	fi
 	if [ -e "$src" ] || [ -L "$src" ]; then
 		log "alert: failed to move $src to quarantine"
 		rc=1
 		return 0
 	fi
-	if [ ! -L "$dst" ] && [ -e "$dst" ]; then
-		if [ -f "$dst" ]; then
-			chmod 0600 -- "$dst" 2>/dev/null || true
+	if [ ! -L "$dst" ] && [ -f "$dst" ]; then
+		if ! chmod 0600 -- "$dst"; then
+			log "alert: chmod 0600 failed on $dst"
+			rc=1
 		fi
-		touch -- "$dst" 2>/dev/null || true
+		if ! touch -- "$dst"; then
+			log "alert: touch failed on $dst"
+			rc=1
+		fi
 	fi
 }
 
@@ -214,11 +238,119 @@ validate_sha_file() {
 	return 0
 }
 
+# Stage a file into archive/ via a temporary name created by the mover's own account with 0600
+# (always a real copy, never mv/reflink/hardlink, even on the same filesystem). Checks checksum
+# before rename, syncs the temp file, and renames with mv -n (never overwriting).
+stage_into_archive() {
+	local src=$1 dst_name=$2 want_sha=${3:-} tmp got_sha src_sha
+	tmp=$(mktemp "$ARCHIVE/.tmp-move.XXXXXX") || return 1
+	if ! cp --reflink=never -- "$src" "$tmp" 2>/dev/null; then
+		rm -f -- "$tmp"
+		return 1
+	fi
+	if ! chmod 0600 -- "$tmp"; then
+		log "alert: chmod 0600 failed on $tmp"
+		rm -f -- "$tmp"
+		return 1
+	fi
+	if [ -n "$want_sha" ]; then
+		if ! got_sha=$(sha_of "$tmp" 2>/dev/null) || [ "$got_sha" != "$want_sha" ]; then
+			rm -f -- "$tmp"
+			return 1
+		fi
+	else
+		if ! src_sha=$(sha_of "$src" 2>/dev/null) || ! got_sha=$(sha_of "$tmp" 2>/dev/null) || [ "$got_sha" != "$src_sha" ]; then
+			rm -f -- "$tmp"
+			return 1
+		fi
+	fi
+	if ! sync -- "$tmp" 2>/dev/null; then
+		rm -f -- "$tmp"
+		return 1
+	fi
+	mv -n -- "$tmp" "$ARCHIVE/$dst_name" 2>/dev/null || true
+	if [ ! -f "$ARCHIVE/$dst_name" ] || [ -e "$tmp" ]; then
+		rm -f -- "$tmp"
+		return 1
+	fi
+	sync -- "$ARCHIVE" 2>/dev/null || true
+	return 0
+}
+
+set_archive_meta() {
+	local ts_epoch=$1 f
+	shift
+	for f in "$@"; do
+		if ! chmod 0600 -- "$f"; then
+			log "alert: chmod 0600 failed on $f"
+			rc=1
+			return 1
+		fi
+		if ! touch -d "@$ts_epoch" -- "$f"; then
+			log "alert: touch failed on $f"
+			rc=1
+			return 1
+		fi
+	done
+	return 0
+}
+
+# Log one alert naming any archived files still owned by another account (archived before V3-5b-fix2),
+# while keeping them readable and in retention.
+check_archive_ownership() {
+	local my_uid f u
+	local -a wrong_owner=()
+	my_uid=$(id -u)
+	for f in "$ARCHIVE"/minicloud-*.dump "$ARCHIVE"/minicloud-*.dump.sha256; do
+		[ -f "$f" ] && [ ! -L "$f" ] || continue
+		u=$(stat -c '%u' -- "$f" 2>/dev/null || echo "")
+		if [ "$u" != "$my_uid" ]; then
+			wrong_owner+=("${f##*/}")
+		fi
+	done
+	if [ "${#wrong_owner[@]}" -gt 0 ]; then
+		log "alert: archived files not owned by uid $my_uid (run one-time chown/chmod per docs/runbooks/backup.md): ${wrong_owner[*]}"
+		rc=1
+	fi
+}
+
+# If archive/<name> exists next to archive/<name>.sha256 and does NOT match its own .sha256
+# (e.g. half-written by a crash during a cross-filesystem mv), quarantine the broken archived
+# dump with an alert so the good copy from incoming/ can take its place. Returns 0 if
+# quarantined, 1 if valid or not repairable (never replaces a valid archived dump).
+repair_broken_archive_dump() {
+	local name=$1 arc_sha
+	if [ ! -f "$ARCHIVE/$name" ] || [ -L "$ARCHIVE/$name" ] ||
+		[ ! -f "$ARCHIVE/$name.sha256" ] || [ -L "$ARCHIVE/$name.sha256" ]; then
+		return 1
+	fi
+	if ! validate_sha_file "$ARCHIVE/$name.sha256" "$name"; then
+		return 1
+	fi
+	if ! arc_sha=$(sha_of "$ARCHIVE/$name" 2>/dev/null); then
+		return 1
+	fi
+	if [ "$arc_sha" = "$VALID_WANT_SHA" ]; then
+		return 1
+	fi
+	quarantine_file "$ARCHIVE/$name"
+	log "alert: archived $name does not match its .sha256 (quarantined)"
+	return 0
+}
+
 process_incoming() {
-	local entry sha_name sha_file name want_sha got_sha sz arc_sha
+	local entry sha_name sha_file name want_sha got_sha sz arc_sha tmpf
 	local now_epoch orphan_secs name_epoch mtime_epoch
 	now_epoch=$(date -u +%s)
 	orphan_secs=$((ORPHAN_HOURS * 3600))
+
+	# Remove stale temp files left by a crash during a previous copy into archive/ or quarantine/.
+	for tmpf in "$ARCHIVE"/.tmp-move.* "$QUARANTINE"/.tmp-quar.*; do
+		if [ -e "$tmpf" ] || [ -L "$tmpf" ]; then
+			rm -f -- "$tmpf"
+			log "removed stale temp file: ${tmpf##*/}"
+		fi
+	done
 
 	# 1. Process *.sha256 in arrival order (mtime ascending).
 	while IFS= read -r -d '' entry; do
@@ -256,14 +388,13 @@ process_incoming() {
 					continue
 				fi
 				if [ "$arc_sha" = "$VALID_WANT_SHA" ]; then
-					mv -n -- "$sha_file" "$ARCHIVE/$name.sha256" 2>/dev/null || true
-					if [ ! -f "$ARCHIVE/$name.sha256" ] || [ -e "$sha_file" ]; then
+					if ! stage_into_archive "$sha_file" "$name.sha256" ""; then
 						log "alert: failed to move $sha_name to archive during repair"
 						rc=1
 						continue
 					fi
-					chmod 0600 -- "$ARCHIVE/$name.sha256" 2>/dev/null || true
-					touch -d "@$now_epoch" -- "$ARCHIVE/$name.sha256" 2>/dev/null || true
+					rm -f -- "$sha_file"
+					set_archive_meta "$now_epoch" "$ARCHIVE/$name.sha256" || continue
 					record_archive_index "$name" "$(stat -c '%Y' -- "$ARCHIVE/$name" 2>/dev/null || echo "$now_epoch")"
 					log "repaired: moved $sha_name to archive"
 				else
@@ -338,21 +469,25 @@ process_incoming() {
 
 		# Same name already in archive?
 		if [ -e "$ARCHIVE/$name" ] || [ -L "$ARCHIVE/$name" ]; then
-			if ! arc_sha=$(sha_of "$ARCHIVE/$name" 2>/dev/null); then
-				log "alert: failed to hash archived $name"
-				quarantine_pair "$name" "cannot verify against archive"
-				rc=1
+			if repair_broken_archive_dump "$name"; then
+				: # Broken archived dump was quarantined; fall through to G1(c) below.
+			else
+				if ! arc_sha=$(sha_of "$ARCHIVE/$name" 2>/dev/null); then
+					log "alert: failed to hash archived $name"
+					quarantine_pair "$name" "cannot verify against archive"
+					rc=1
+					continue
+				fi
+				if [ "$arc_sha" = "$want_sha" ]; then
+					rm -f -- "$INCOMING/$name" "$INCOMING/$name.sha256"
+					log "already archived: $name"
+				else
+					quarantine_pair "$name" "duplicate name refused (checksum mismatch with archive)"
+					log "alert: duplicate name refused: $name"
+					rc=1
+				fi
 				continue
 			fi
-			if [ "$arc_sha" = "$want_sha" ]; then
-				rm -f -- "$INCOMING/$name" "$INCOMING/$name.sha256"
-				log "already archived: $name"
-			else
-				quarantine_pair "$name" "duplicate name refused (checksum mismatch with archive)"
-				log "alert: duplicate name refused: $name"
-				rc=1
-			fi
-			continue
 		fi
 
 		# F1: Flood guard: single file > whole daily limit goes to quarantine;
@@ -379,13 +514,12 @@ process_incoming() {
 		if [ -e "$ARCHIVE/$name.sha256" ] || [ -L "$ARCHIVE/$name.sha256" ]; then
 			if [ -f "$ARCHIVE/$name.sha256" ] && [ ! -L "$ARCHIVE/$name.sha256" ] &&
 				validate_sha_file "$ARCHIVE/$name.sha256" "$name" && [ "$VALID_WANT_SHA" = "$want_sha" ]; then
-				mv -n -- "$INCOMING/$name" "$ARCHIVE/$name" 2>/dev/null || true
-				if [ ! -f "$ARCHIVE/$name" ] || [ -e "$INCOMING/$name" ]; then
+				if ! stage_into_archive "$INCOMING/$name" "$name" "$want_sha"; then
 					log "alert: move to archive did not complete for $name (no overwrite)"
 					rc=1
 					continue
 				fi
-				rm -f -- "$INCOMING/$name.sha256"
+				rm -f -- "$INCOMING/$name" "$INCOMING/$name.sha256"
 			else
 				quarantine_pair "$name" "duplicate name refused (archive sha256 mismatch)"
 				log "alert: duplicate name refused (archive sha256 mismatch): $name"
@@ -393,14 +527,19 @@ process_incoming() {
 				continue
 			fi
 		else
-			# F3: Move .sha256 first, then .dump, both with no-overwrite.
-			mv -n -- "$INCOMING/$name.sha256" "$ARCHIVE/$name.sha256" 2>/dev/null || true
-			mv -n -- "$INCOMING/$name" "$ARCHIVE/$name" 2>/dev/null || true
-			if [ ! -f "$ARCHIVE/$name" ] || [ ! -f "$ARCHIVE/$name.sha256" ] || [ -e "$INCOMING/$name" ] || [ -e "$INCOMING/$name.sha256" ]; then
+			# F3: Stage .sha256 first, then .dump, both via temp files with checksum+sync+mv -n.
+			if ! stage_into_archive "$INCOMING/$name.sha256" "$name.sha256" ""; then
 				log "alert: move to archive did not complete for $name (no overwrite)"
 				rc=1
 				continue
 			fi
+			if ! stage_into_archive "$INCOMING/$name" "$name" "$want_sha"; then
+				rm -f -- "$ARCHIVE/$name.sha256"
+				log "alert: move to archive did not complete for $name (no overwrite)"
+				rc=1
+				continue
+			fi
+			rm -f -- "$INCOMING/$name.sha256" "$INCOMING/$name"
 		fi
 
 		# F5: Verify checksum after move; if wrong, quarantine archived copy so a later correct send is accepted.
@@ -411,8 +550,7 @@ process_incoming() {
 			rc=1
 			continue
 		fi
-		chmod 0600 -- "$ARCHIVE/$name" "$ARCHIVE/$name.sha256" 2>/dev/null || true
-		touch -d "@$now_epoch" -- "$ARCHIVE/$name" "$ARCHIVE/$name.sha256" 2>/dev/null || true
+		set_archive_meta "$now_epoch" "$ARCHIVE/$name" "$ARCHIVE/$name.sha256" || continue
 		record_archive_index "$name" "$now_epoch"
 
 		bytes_today=$((bytes_today + sz))
@@ -437,10 +575,11 @@ process_incoming() {
 			continue
 		fi
 
-		# Crash-repair case B: .sha256 is in archive/ without its .dump.
-		if [[ $dname =~ $DUMP_RE ]] && [ -f "$ARCHIVE/$dname.sha256" ] && [ ! -L "$ARCHIVE/$dname.sha256" ] &&
-			[ ! -e "$ARCHIVE/$dname" ] && [ ! -L "$ARCHIVE/$dname" ]; then
-			if validate_sha_file "$ARCHIVE/$dname.sha256" "$dname"; then
+		# Crash-repair case B: .sha256 is in archive/ without its .dump (or with a broken .dump).
+		if [[ $dname =~ $DUMP_RE ]] && [ -f "$ARCHIVE/$dname.sha256" ] && [ ! -L "$ARCHIVE/$dname.sha256" ]; then
+			repair_broken_archive_dump "$dname" || true
+			if [ ! -e "$ARCHIVE/$dname" ] && [ ! -L "$ARCHIVE/$dname" ] &&
+				validate_sha_file "$ARCHIVE/$dname.sha256" "$dname"; then
 				if ! got_sha=$(sha_of "$dump_file" 2>/dev/null); then
 					quarantine_file "$dump_file"
 					log "alert: unreadable orphan dump during repair: $dname"
@@ -448,14 +587,13 @@ process_incoming() {
 					continue
 				fi
 				if [ "$got_sha" = "$VALID_WANT_SHA" ]; then
-					mv -n -- "$dump_file" "$ARCHIVE/$dname" 2>/dev/null || true
-					if [ ! -f "$ARCHIVE/$dname" ] || [ -e "$dump_file" ]; then
+					if ! stage_into_archive "$dump_file" "$dname" "$VALID_WANT_SHA"; then
 						log "alert: repair move did not complete for $dname"
 						rc=1
 						continue
 					fi
-					chmod 0600 -- "$ARCHIVE/$dname" 2>/dev/null || true
-					touch -d "@$now_epoch" -- "$ARCHIVE/$dname" 2>/dev/null || true
+					rm -f -- "$dump_file"
+					set_archive_meta "$now_epoch" "$ARCHIVE/$dname" || continue
 					record_archive_index "$dname" "$now_epoch"
 					log "repaired: moved $dname to archive"
 					continue
@@ -596,6 +734,7 @@ do_quarantine_maintenance() {
 }
 
 process_incoming
+check_archive_ownership
 do_retention
 do_quarantine_maintenance
 exit "$rc"
