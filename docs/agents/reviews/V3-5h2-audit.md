@@ -10,8 +10,8 @@ Verdict: CHANGES REQUIRED
 | `make gate` (before audit tests) | `make gate` | `go test -v -race -count=1 ./...` -> `PASS 1180 SKIP 267 FAIL 0`; `scripts/check-db-coverage.sh` failed only on `origin/main`'s `TestRestoreDrill_Audit_CountsOrderUnderParallelPlan` | yes (V3-5h2 code passes all) |
 | `make test-db` (`minicloud_gemini_test`) | `flock ~/.minicloud-heavy.lock make test-db` | `EXIT=0`, `DB: PASS 420 SKIP 0 FAIL 0`, `ok github.com/BlaZe08-Dev/MiniCloud/tests/review 1.853s` | yes |
 | `make test-security` (with new 3-URL test) | `flock ~/.minicloud-heavy.lock make test-security` | `EXIT=0`, `SECURITY: PASS 93 SKIP 0 FAIL 0`, `ok tests/faultinject 314.340s`, `ok tests/abuse 61.692s` | yes |
-| Audit tests in `internal/pki` | `go test -race -v -run "TestFailover_Audit_" ./internal/pki/` | `ConnDiesDuringWrite`, `HTTP2GoAway`, `ExpiredServerCert`, `ConcurrentHangAndCancelNoLeaks`, `HTTPSChecks` PASS; `DefaultPortDuplicate` FAIL (finding below) | — |
-| Audit tests in `internal/worker` | `go test -race -v -run "TestFailover_Audit_" ./internal/worker/` | `DistrustDuringCertRenewal` (0.31s) PASS, `EnrollOneTimeToken` (0.03s) PASS | — |
+| Audit tests in `internal/pki` | `go test -race -v -run 'TestFailover_Audit_(ConnDies|HTTP2|Expired|Concurrent|HTTPS|DefaultPort)' ./internal/pki/` | `ConnDiesDuringWrite`, `HTTP2GoAway`, `ExpiredServerCert`, `ConcurrentHangAndCancelNoLeaks`, `HTTPSChecks` PASS; `DefaultPortDuplicate` FAIL (finding below) | — |
+| Audit tests in `internal/worker` | `go test -race -v -run 'TestFailover_Audit_(Distrust|Enroll)' ./internal/worker/` | `DistrustDuringCertRenewal` (0.31s) PASS, `EnrollOneTimeToken` (0.03s) PASS | — |
 | Audit test in `tests/faultinject` | `flock ~/.minicloud-heavy.lock ... go test -race -v -run TestFault_TLS_URLSwitchThreeURLsDefaultSettings ./tests/faultinject/` | `--- PASS: TestFault_TLS_URLSwitchThreeURLsDefaultSettings (12.23s)` | — |
 
 ## Findings
