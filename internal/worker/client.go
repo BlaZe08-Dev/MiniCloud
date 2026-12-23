@@ -23,6 +23,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/coordinator"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/platform"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/version"
 )
@@ -247,9 +248,12 @@ func NewAgent(cfg *config.WorkerConfig, registry *executor.Registry) *Agent {
 	return a
 }
 
+// coordBase is the base request URLs are built on; the transport picks the coordinator URL (RA-6).
+func (a *Agent) coordBase() string { return pki.FirstCoordinatorURL(a.cfg.CoordinatorURL) }
+
 func (a *Agent) usesStateDir() bool {
 	return a.cfg.NodeReportingEnabled ||
-		strings.HasPrefix(strings.ToLower(a.cfg.CoordinatorURL), "https://")
+		pki.AllHTTPS(strings.ToLower(a.cfg.CoordinatorURL))
 }
 
 // Run executes the worker lifecycle: register, start heartbeats, and poll for work.
@@ -643,7 +647,7 @@ func (a *Agent) postRegister(ctx context.Context, nodeID *string) (int, error) {
 		return 0, err
 	}
 
-	url := fmt.Sprintf("%s/v1/workers/register", a.cfg.CoordinatorURL)
+	url := fmt.Sprintf("%s/v1/workers/register", a.coordBase())
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return 0, err
@@ -663,7 +667,7 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 		"available_slots": a.availableSlots(),
 	})
 
-	url := fmt.Sprintf("%s/v1/workers/%s/heartbeat", a.cfg.CoordinatorURL, a.cfg.WorkerID)
+	url := fmt.Sprintf("%s/v1/workers/%s/heartbeat", a.coordBase(), a.cfg.WorkerID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return err
@@ -703,7 +707,7 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 }
 
 func (a *Agent) pollWork(ctx context.Context) (*coordinator.WorkAssignment, error) {
-	url := fmt.Sprintf("%s/v1/workers/%s/poll", a.cfg.CoordinatorURL, a.cfg.WorkerID)
+	url := fmt.Sprintf("%s/v1/workers/%s/poll", a.coordBase(), a.cfg.WorkerID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
 	if err != nil {
 		return nil, err
@@ -792,7 +796,7 @@ func (a *Agent) reportResult(ctx context.Context, jobID, attemptID, leaseToken s
 	}
 	reportReq, _ := json.Marshal(body)
 
-	url := fmt.Sprintf("%s/v1/jobs/%s/attempts/%s/result", a.cfg.CoordinatorURL, url.PathEscape(jobID), url.PathEscape(attemptID))
+	url := fmt.Sprintf("%s/v1/jobs/%s/attempts/%s/result", a.coordBase(), url.PathEscape(jobID), url.PathEscape(attemptID))
 	req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reportReq))
 	if reqErr != nil {
 		return 0, "", reqErr
@@ -847,7 +851,7 @@ var recognizedNotFound = map[string]bool{"JOB_NOT_FOUND": true, "ATTEMPT_NOT_FOU
 // Handling"). It never reads the lease token into a log line.
 func (a *Agent) renewOnce(ctx context.Context, asg *coordinator.WorkAssignment, timeout time.Duration) renewVerdict {
 	body, _ := json.Marshal(map[string]string{"worker_id": a.cfg.WorkerID, "lease_token": asg.LeaseToken})
-	url := fmt.Sprintf("%s/v1/jobs/%s/attempts/%s/renew", a.cfg.CoordinatorURL, url.PathEscape(asg.JobID), url.PathEscape(asg.AttemptID))
+	url := fmt.Sprintf("%s/v1/jobs/%s/attempts/%s/renew", a.coordBase(), url.PathEscape(asg.JobID), url.PathEscape(asg.AttemptID))
 	rctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(rctx, http.MethodPost, url, bytes.NewReader(body))

@@ -731,7 +731,7 @@ scrape_configs:
 | `/metrics` with `metrics:read` | generic product feature | no (V3-5c) |
 | Coordinator, backup and copy unit templates in `deployments/systemd/` | generic product feature | no (V3-5a, V3-5d) |
 | Backup script: ordered copy destinations plus marker file | generic product feature | no (V3-5a) |
-| Ordered list of coordinator URLs in the worker and `mc` (RA-6) | generic product feature | no (V3-5h) |
+| Ordered list of coordinator URLs in the worker and `mc` (RA-6) | generic product feature | yes (V3-5h2: `internal/pki/failover.go`, `docs/configuration.md` "Several coordinator URLs") |
 | Local worker on Zorin through `https://127.0.0.1:8443` (Section 19) | generic product feature (worker, unit template); its values owner setup | worker yes, unit no (V3-5d) |
 | Several listen addresses in `MINICLOUD_HTTP_ADDR` (RA-1) | generic product feature | no (V3-5h); not used by the owner's laptop |
 | Per-person clients, scopes, expiring and revocable tokens, node enrollment and revocation | generic product feature | yes (V3-2, Section 18.1) |
@@ -766,7 +766,7 @@ This stays inside `AGENTS.md` section 1: per-person clients of **one** cluster, 
 | Who did what | yes: `mc admin audit` | ADR-0025 Section 9 |
 | Abuse limits | per-client submit rate and open-job limit (429), global open-job limit (503), connection cap | ADR-0025 Section 8 |
 | A developer's own worker | yes: one-time enrollment token (`mc admin enroll-token create`, at most 24 h), owner approval with fingerprint, per-node certificate, `mc admin node revoke` | `cmd/mc/admin_node.go:55-60`; ADR-0025 Section 6 |
-| `mc` over any route | partly: `mc` and the worker take **one** URL (`MINICLOUD_COORDINATOR_URL`, `cmd/mc/main.go:25`, `internal/config/config.go:658`); a developer who switches routes edits it (RA-6) | ADR-0025 Section 5.5 |
+| `mc` over any route | yes since V3-5h2 (RA-6): `MINICLOUD_COORDINATOR_URL` in `mc` and the worker takes an ordered list of `https` URLs, and a request moves to the next one only before any byte of it was sent (`internal/pki/failover.go`). Before V3-5h2 both took one URL and a developer who switched routes edited it | ADR-0025 Section 5.5 |
 
 ### 18.2 What is missing
 

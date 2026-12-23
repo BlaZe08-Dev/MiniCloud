@@ -12,6 +12,7 @@ import (
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/domain"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/executor/container"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 )
 
@@ -195,7 +196,10 @@ const MaxWorkerSlots = 1024
 
 // WorkerConfig defines startup configuration for the worker agent.
 type WorkerConfig struct {
-	WorkerID          string
+	WorkerID string
+	// CoordinatorURL is one URL or an ordered, comma-separated list (ADR-0028 Section 18.2 RA-6,
+	// pki.ParseCoordinatorURLs); requests are built on pki.FirstCoordinatorURL and the transport
+	// sends each to the entry that last worked.
 	CoordinatorURL    string
 	TotalSlots        int
 	HeartbeatInterval time.Duration
@@ -709,6 +713,11 @@ func LoadWorkerConfig() (*WorkerConfig, error) {
 	if cfg.CoordinatorURL == "" {
 		return nil, fmt.Errorf("MINICLOUD_COORDINATOR_URL cannot be empty")
 	}
+	urls, err := pki.ParseCoordinatorURLs(cfg.CoordinatorURL)
+	if err != nil {
+		return nil, fmt.Errorf("MINICLOUD_COORDINATOR_URL: %w", err)
+	}
+	cfg.CoordinatorURL = strings.Join(urls, ",")
 	if cfg.TotalSlots <= 0 {
 		return nil, fmt.Errorf("MINICLOUD_WORKER_SLOTS must be positive, got %d", cfg.TotalSlots)
 	}

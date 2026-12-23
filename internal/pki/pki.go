@@ -196,9 +196,15 @@ func ServerTLSConfig(certFile, keyFile, caFile, caKeyFile string, now time.Time)
 // keeps today's client unchanged. caFile with a URL that is not https is refused, so a typo cannot
 // send credentials in clear. An https URL needs caFile: the transport trusts only that CA (never
 // the system roots), requires TLS 1.3, checks the server name against the URL host, and refuses
-// every redirect.
+// every redirect. coordinatorURL may be an ordered, comma-separated list (ADR-0028 Section 18.2
+// RA-6, ParseCoordinatorURLs): then each host is verified under its own name against the same CA,
+// and the transport fails over between them before any request byte is sent (failover).
 func ClientTransport(coordinatorURL, caFile string) (http.RoundTripper, error) {
-	u, err := url.Parse(coordinatorURL)
+	urls, err := ParseCoordinatorURLs(coordinatorURL)
+	if err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(urls[0])
 	https := err == nil && u.Scheme == "https"
 	switch {
 	case !https && caFile == "":
@@ -218,7 +224,23 @@ func ClientTransport(coordinatorURL, caFile string) (http.RoundTripper, error) {
 	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool}
-	return noRedirect{t}, nil
+	if len(urls) == 1 {
+		return noRedirect{t}, nil
+	}
+	f := &failover{base: noRedirect{t}}
+	for _, s := range urls {
+		u, _ := url.Parse(s) // ParseCoordinatorURLs checked every entry
+		f.urls = append(f.urls, u)
+	}
+	return f, nil
+}
+
+// httpTransport is the *http.Transport inside a ClientTransport result.
+func httpTransport(rt http.RoundTripper) *http.Transport {
+	if f, ok := rt.(*failover); ok {
+		rt = f.base
+	}
+	return rt.(noRedirect).base.(*http.Transport)
 }
 
 // noRedirect refuses any 3xx answer with a Location, whatever the client's CheckRedirect, so no
