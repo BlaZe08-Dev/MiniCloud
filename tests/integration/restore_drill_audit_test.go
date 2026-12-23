@@ -203,7 +203,7 @@ func TestRestoreDrill_Audit_SIGTERMAndCtrlCAtSteps(t *testing.T) {
 func TestRestoreDrill_Audit_CountsOrderUnderParallelPlan(t *testing.T) {
 	rawURL := os.Getenv("MINICLOUD_TEST_DATABASE_URL")
 	if rawURL == "" {
-		t.Skip("MINICLOUD_TEST_DATABASE_URL not set")
+		t.Skip("skipping database test: MINICLOUD_TEST_DATABASE_URL is unset")
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {

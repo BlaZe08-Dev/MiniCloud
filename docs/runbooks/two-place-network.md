@@ -37,6 +37,8 @@ sudo rm -rf /var/lib/minicloud-issue && \
 sudo systemctl restart minicloud-coordinator
 ```
 
+If a failed reissue left files in `/var/lib/minicloud-issue`, remove that directory (`sudo rm -rf /var/lib/minicloud-issue`) and start again.
+
 Workers trust `ca.crt`, so Mint needs no certificate change.
 
 ---

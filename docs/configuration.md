@@ -8,7 +8,7 @@ All configuration is loaded from environment variables:
 
 | Environment Variable | Default Value | Used By | Source File | Description |
 |---|---|---|---|---|
-| `MINICLOUD_HTTP_ADDR` | `127.0.0.1:8080` | Coordinator | `internal/config/config.go` | HTTP server listening address and port |
+| `MINICLOUD_HTTP_ADDR` | `127.0.0.1:8080` | Coordinator | `internal/config/config.go` | HTTP server listening address(es), comma-separated `host:port` list (spaces trimmed, empty entries and duplicates refused; all entries must bind at startup; `MINICLOUD_MAX_CONNS` is shared across all listeners; `off` mode requires every entry to be a literal loopback IP) |
 | `MINICLOUD_STORAGE_DRIVER` | `memory` | Coordinator | `internal/config/config.go` | Storage engine (`memory` or `postgres`) |
 | `MINICLOUD_DATABASE_URL` | `""` | Coordinator, Migrator | `internal/config/config.go`, `cmd/migrate/main.go` | PostgreSQL database connection URL |
 | `MINICLOUD_HEARTBEAT_INTERVAL` | `2s` | Worker (coordinator validates it against `MINICLOUD_WORKER_TIMEOUT`) | `internal/config/config.go` | Frequency of worker heartbeat transmissions |

@@ -145,23 +145,27 @@ func serverTLS(cfg *config.CoordinatorConfig) (*tls.Config, error) {
 	return pki.ServerTLSConfig(cfg.TLSCertFile, cfg.TLSKeyFile, cfg.TLSClientCAFile, cfg.CAKeyFile, time.Now())
 }
 
-// serveWithLimit runs the API server with an optional connection limit and TLS listener
-// (ADR-0025 Section 8.3).
-func serveWithLimit(server *api.Server, addr string, tlsCfg *tls.Config, maxConns int) error {
-	if tlsCfg == nil && maxConns <= 0 {
-		return server.Start()
+// listenAll binds every address in addrs before any listener serves, sharing one ConnLimiter
+// (maxConns) across all listeners (ADR-0028 Section 18.2 RA-1). If any bind fails, all previously
+// bound listeners are closed and the error names the failing address.
+func listenAll(addrs []string, tlsCfg *tls.Config, maxConns int) ([]net.Listener, error) {
+	limiter := api.NewConnLimiter(maxConns)
+	lns := make([]net.Listener, 0, len(addrs))
+	for _, addr := range addrs {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			for _, prev := range lns {
+				_ = prev.Close()
+			}
+			return nil, fmt.Errorf("listen %s: %w", addr, err)
+		}
+		ln = limiter.Wrap(ln)
+		if tlsCfg != nil {
+			ln = tls.NewListener(ln, tlsCfg)
+		}
+		lns = append(lns, ln)
 	}
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return err
-	}
-	if maxConns > 0 {
-		ln = api.LimitListener(ln, maxConns)
-	}
-	if tlsCfg != nil {
-		ln = tls.NewListener(ln, tlsCfg)
-	}
-	return server.Serve(ln)
+	return lns, nil
 }
 
 func main() {
@@ -290,33 +294,26 @@ func main() {
 	}
 	server := api.NewServer(cfg.HTTPAddr, svc, opts...)
 
+	// 4. Bind every configured address before serving any (ADR-0028 Section 18.2 RA-1).
+	lns, err := listenAll(cfg.HTTPAddrs, tlsCfg, cfg.MaxConns)
+	if err != nil {
+		slog.Error("failed to bind coordinator listener", "err", err)
+		if pool != nil {
+			pool.Close()
+		}
+		os.Exit(1)
+	}
+
 	// Start the worker reaper, the lease sweeper and, under round_robin, the assignment loop (once;
 	// stopped on shutdown below).
 	stopBackground := startBackground(context.Background(), svc, cfg)
 
-	// 4. Start HTTP Server in background goroutine
-	go func() {
-		slog.Info("coordinator listening for requests", "addr", cfg.HTTPAddr)
-		if err := serveWithLimit(server, cfg.HTTPAddr, tlsCfg, cfg.MaxConns); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			slog.Error("http server failed", "err", err)
-			os.Exit(1)
-		}
-	}()
+	slog.Info("coordinator listening for requests", "addr", cfg.HTTPAddr, "addrs", cfg.HTTPAddrs)
 
-	// 5. Wait for shutdown signal
+	// 5. Serve until a shutdown signal or an unexpected listener failure.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	sig := <-sigCh
-	slog.Info("received termination signal, initiating graceful shutdown", "signal", sig.String())
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		slog.Error("error during server shutdown", "err", err)
-		stopBackground()
-		os.Exit(1)
-	}
+	serveErr := serveUntilStopped(server, lns, sigCh, shutdownGrace)
 
 	// Stop the background loops and wait for them before the pool closes under them.
 	stopBackground()
@@ -324,6 +321,50 @@ func main() {
 	if pool != nil {
 		pool.Close()
 	}
+	if serveErr != nil {
+		os.Exit(1)
+	}
 
 	slog.Info("coordinator stopped cleanly")
+}
+
+// shutdownGrace bounds the graceful stop, after a signal and after a listener failure alike.
+const shutdownGrace = 10 * time.Second
+
+// stoppableServer is the part of api.Server that serveUntilStopped uses.
+type stoppableServer interface {
+	Serve(net.Listener) error
+	Shutdown(context.Context) error
+}
+
+// serveUntilStopped serves every listener until a signal arrives or one listener fails, then shuts
+// the server down. It returns the listener failure or the shutdown error (exit status 1).
+func serveUntilStopped(server stoppableServer, lns []net.Listener, sig <-chan os.Signal, grace time.Duration) error {
+	serveErr := make(chan error, len(lns))
+	var serveWG sync.WaitGroup
+	for _, ln := range lns {
+		serveWG.Go(func() { serveErr <- server.Serve(ln) })
+	}
+	var failed error
+	select {
+	case s := <-sig:
+		slog.Info("received termination signal, initiating graceful shutdown", "signal", s.String())
+	case err := <-serveErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("http server failed", "err", err)
+			failed = err
+		}
+	}
+	// The same limit on both paths (V3-5h1-audit F1): an open request must not keep a coordinator
+	// with a broken listener running, or systemd never restarts it.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), grace)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		slog.Error("error during server shutdown", "err", err)
+		if failed == nil {
+			failed = err
+		}
+	}
+	serveWG.Wait()
+	return failed
 }

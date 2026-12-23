@@ -10,6 +10,7 @@ Index of operational runbooks, ordered by **what do you want to do?**. Each runb
 |---|---|
 | Run the coordinator and local worker as systemd services on machine 1 (start, stop, upgrade, enroll `zorin-1`) | [Coordinator & Local Worker](coordinator.md) |
 | Set up a remote worker on machine 2 (manual start or `systemd` unit) | [Remote Worker](remote-worker.md) |
+| Onboard or offboard a remote developer (`mc` client, tokens, routes, worker limit) | [Remote Developer Access](remote-access.md) |
 | Run container tasks safely under rootless Docker (`mcworker`) | [Rootless Docker for mcworker](mcworker-rootless-docker.md) |
 | Use the coordinator in two places (home Wi-Fi and Tailscale) without editing files | [Two-Place Network](two-place-network.md) |
 | Back up PostgreSQL locally and copy dumps to machine 2 (drop box + mover) | [Database Backup & Mover](backup.md) |
