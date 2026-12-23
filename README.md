@@ -19,13 +19,15 @@
 MiniCloud is a learning-oriented distributed job-execution platform written in Go (standard library plus pgx v5), with PostgreSQL 16 as the durable source of truth. A central coordinator accepts computational jobs, independent worker processes pull and execute allowlisted tasks under a per-attempt lease (design: [ADR-0014](docs/adr/0014-lease-model-and-expiry.md) and [docs/protocol.md](docs/protocol.md)), lifecycle transitions are validated by a central domain state machine, and state changes are recorded in durable storage.
 
 > [!IMPORTANT]
-> **Security boundary:** the HTTP API and worker endpoints currently lack authentication, authorization, and TLS (accepted risk SEC-004). The coordinator defaults to 127.0.0.1:8080. Keep it on trusted local networks only; do not expose it to untrusted networks.
+> **Security boundary:** With `MINICLOUD_AUTH_MODE=on` (required for any non-loopback listener), MiniCloud enforces TLS 1.3, bearer-token authentication (`mct_...`) with scopes for clients, mTLS node certificates (`ca.crt`) with enrollment approval for workers, per-address connection/ban limits, and rootless Docker isolation (`mcworker`) for allowlisted `container` jobs. The legacy unauthenticated mode (`MINICLOUD_AUTH_MODE=off`, default for local quickstart) is restricted to literal loopback addresses (`127.0.0.1` / `::1`) only (accepted risk SEC-004).
+>
+> **Known limits:** MiniCloud runs a single coordinator (no failover; two coordinators on one database are not supported, SEC-028); backups on a second machine are not encrypted by MiniCloud, protected only by `0600` file permissions (use full-disk encryption yourself, OD-60); and `container` jobs run only approved digest-pinned images on Linux `mcworker`. See [docs/runbooks/README.md](docs/runbooks/README.md) for operations, remote workers, backups, restore, and metrics.
 
 ## How a job runs
 
 <p align="center"><img src="assets/readme/minicloud-lifecycle.svg" alt="Four jobs are submitted, queued, placed round-robin across three workers with four slots each, run under a renewed lease, and committed as SUCCEEDED in PostgreSQL." width="100%"/></p>
 
-The coordinator accepts submitted jobs, places them round-robin across worker slots under a renewed lease, and commits results to PostgreSQL.
+The coordinator accepts submitted jobs, places them round-robin across eligible worker slots that fit the job's requirements under a renewed lease, and commits results to PostgreSQL.
 
 ## Job states
 
@@ -55,7 +57,7 @@ MINICLOUD_WORKER_ID=worker-1 ./bin/worker &
   <sub>Generated from a fresh, successful multi-process <code>make demo</code> run. Job IDs, timestamps, worker states, attempt history and task results are captured from that run's actual CLI output—no fixture or mock job data.</sub>
 </p>
 
-See [docs/quickstart.md](docs/quickstart.md) for full in-memory and PostgreSQL setup steps.
+See [docs/quickstart.md](docs/quickstart.md) for full in-memory and PostgreSQL setup steps, and [docs/runbooks/README.md](docs/runbooks/README.md) for production TLS, remote workers, backups, restore, metrics, and incident runbooks.
 
 ## From a clean checkout
 
@@ -102,7 +104,8 @@ Every change passes formatting, vet, build, docs checks, race-detector and per-a
 ## Status
 
 - **Release:** v1.4.0 released (tag `v1.4.0`, 2026-12-08; commit `3a8b91b`): [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.4.0-notes.md](docs/release/v1.4.0-notes.md).
-- **Living status & roadmap:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/roadmap.md](docs/roadmap.md) (V1 and V2 released in `v1.4.0` except V2-4 [Redis, separate owner decision after the release]; post-release queue, then V3–V4 planned).
+- **Living status & roadmap:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/roadmap.md](docs/roadmap.md) (V1 and V2 released in `v1.4.0` except V2-4 [Redis, deferred]; V3 implemented and in gate verification; V4 design only).
+- **Operations:** [Runbook Index](docs/runbooks/README.md) · [Coordinator](docs/runbooks/coordinator.md) · [Remote Worker](docs/runbooks/remote-worker.md) · [Remote Access](docs/runbooks/remote-access.md) · [Backup](docs/runbooks/backup.md) · [Restore](docs/runbooks/restore.md) · [Metrics](docs/runbooks/metrics.md) · [Two-Place Network](docs/runbooks/two-place-network.md)
 
 ## Documentation
 

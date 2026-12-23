@@ -219,3 +219,13 @@ curl --cacert "$HOME/.config/minicloud-tls/ca.crt" https://127.0.0.1:8443/readyz
    sudo install -m 0755 -o root -g root bin/coordinator bin/worker /usr/local/lib/minicloud/
    sudo systemctl start minicloud-coordinator minicloud-worker-local
    ```
+
+---
+
+## 7. Known limit: single coordinator (no failover)
+
+MiniCloud runs **one coordinator** against the database. If the coordinator is stopped or machine 1 is off, no new jobs are accepted or scheduled until it starts again. Running **two coordinators against the same PostgreSQL database is not supported** (SEC-028): they run conflicting background sweeper/reaper loops, and the lease sweeper's startup grace and database outage grace state are kept in process-local memory.
+
+**What you can do:**
+- Use `systemd` restart (`Restart=on-failure`, already configured in `minicloud-coordinator.service`) so the coordinator recovers automatically after a crash or reboot.
+- For hardware failure on machine 1, keep off-machine backups ([Database Backup & Mover](backup.md)) and rebuild on a replacement machine ([Restore](restore.md)).

@@ -425,13 +425,13 @@ The six questions of ADR-0022 Section 16 item D-1, in their order, answered insi
 
 ```
 POST /v1/jobs/{id}/attempts/{attempt_id}/decline
-{ "lease_token": "...", "worker_id": "...", "reason": "memory" | "probe_unknown" }
+{ "lease_token": "...", "worker_id": "...", "reason": "memory" | "probe_unknown" | "container_unavailable" }
 ```
 
 - Authorisation exactly as `/result`: current attempt, `RUNNING`, owned by `worker_id` (else 403 `WORKER_MISMATCH`), matching lease token; allowed while `RUNNING` even past `lease_expires_at` (ADR-0014 accept-until-swept).
 - Rejections follow the existing 409 order of `docs/protocol.md` section 6.3, unchanged: `JOB_ALREADY_TERMINAL`, then `LEASE_EXPIRED`, then `STALE_ATTEMPT_REJECTED`. As on `/result`, a decline on an already terminal job closes a still-`RUNNING` current attempt (`CANCELLED` if the job is `CANCELLED`, else `LOST`) through the same code path as `/result` and writes `DIAGNOSTIC_LATE_RESULT`; any other rejection writes nothing.
 - A repeated decline after a lost response finds the attempt `DECLINED`: 409 `STALE_ATTEMPT_REJECTED` while the job is queued again, or 409 `JOB_ALREADY_TERMINAL` if the decline hit the cap or cancelled the job. The worker treats every 409 as final: it frees the slot and reports nothing, which matches the state after a decline.
-- A decline of a job without `memory_mb` is rejected with 409 `DECLINE_NOT_ALLOWED` and writes nothing, so a buggy or rogue worker cannot spend the cap of a zero-demand job; `chk_attempts_decline_reason` also requires `node_id` when `decline_reason = 'memory'`.
+- A decline of a job without `memory_mb` (or `container_unavailable` on a non-`container` attempt, ADR-0024 AM-1 / V3-2g) is rejected with 409 `DECLINE_NOT_ALLOWED` and writes nothing, so a buggy or rogue worker cannot spend the cap of a zero-demand or mismatched job; `chk_attempts_decline_reason` also requires `node_id` when `decline_reason = 'memory'`.
 - 200 returns the job view. A malformed body is 400 `MALFORMED_JSON`; an unknown `reason` is 400 `INVALID_REQUEST`; the body limit, strict JSON (OD-27) and identifier checks of the other attempt routes apply.
 
 ### 7.2 Q2: retry budget, backoff, cool-down and the refusal cap
@@ -439,7 +439,7 @@ POST /v1/jobs/{id}/attempts/{attempt_id}/decline
 - **No retry used** [Decided: A4; mechanism Proposed]. `attempt_no` still increases (invariant 1). **Used attempts** = `attempt_no` minus the number of `DECLINED` attempts of the job. Both the budget test and the backoff use the used count: `ResolveFailure` and `ComputeBackoff` keep their signatures, and their call sites (Section 1.2) pass the used count. Otherwise a job declined four times and then failed once would wait as if on its fifth try.
 - **Cool-down** [Decided: A4 "skipped for that job during a cool-down", scope amended by OV-8 (row A10), owner 2026-12-03; mechanism Proposed]. Let `D(j)` be the `DECLINED` attempts of job `j` with `finished_at > now - MINICLOUD_PLACEMENT_DECLINE_COOLDOWN`. Rule 6 refuses worker `w` on node `n` for `j` when `D(j)` contains:
   - an attempt with `decline_reason = 'memory'` and `node_id = n`: the **whole node** is skipped, every worker on it, because resources belong to the node (ADR-0022 Section 7.1);
-  - an attempt with `decline_reason = 'probe_unknown'` and `worker_id = w`: **only that worker** is skipped, because the failure is in that worker's probe, not in the machine.
+  - an attempt with `decline_reason = 'probe_unknown'` or `'container_unavailable'` (ADR-0024 AM-1) and `worker_id = w`: **only that worker** is skipped, because the failure is in that worker's probe or container runtime, not in the machine's memory capacity.
 
   A `memory` decline always has a node: only a worker with `checks_resources = true`, which requires a node (Section 7.5), receives demand jobs, and the claim snapshots `attempts.node_id`. Derived from attempt rows: no new table, no counter that can drift. Enforced by rule 6 in every path of Section 5.4. A worker that moved to another node since its decline is judged by the node it is on now.
 - **Settings** [Decided: OV-1, OV-2, owner 2026-12-03, as settings with these starting defaults, not measured values; ranges Decided at acceptance (merge `d6e7b7d`)]. `MINICLOUD_PLACEMENT_DECLINE_COOLDOWN`: duration, default **60 s**, valid 10 s to 1 h and at least 2 x `MINICLOUD_NODE_TELEMETRY_INTERVAL` (so the coordinator sees at least one new sample before the node is offered the job again). `MINICLOUD_PLACEMENT_MAX_DECLINES`: integer, default **5**, valid 1 to 20. An invalid value is a startup error naming the key.

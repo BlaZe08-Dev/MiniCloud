@@ -239,6 +239,12 @@ All seven tests live in `tests/faultinject/tls_realproc_test.go`, run real `coor
 - **Evidence Collected**: Attempt states, `LEASE_EXPIRED` count, 1 result row, and `sectest.CheckInvariants`.
 - **Recovery Mode**: Autonomous (self-healing).
 
+### F7: Machine 1 Sleeps / Suspend Over mTLS (T6b, ADR-0027 AM-2)
+- **Executed Run Record**: Two-machine run T6b (`docs/runs/2026-12-18-two-machine.md`, lines 328–354, executed on real hardware; no automated test).
+- **Target Fault Scenario**: Coordinator machine (Zorin) is suspended while a job (`job_6_59f418892505`) is already running on Mint's worker (`mint-test`). The step requires 20 to 49 s of sleep (longer than the 15 s lease, shorter than the 60 s outage grace). Try 1 slept 18 s (too short, failed and repeated); try 2 slept **35 s** and passed.
+- **Expected Outcome**: On wake, the lease sweeper sees the time gap and opens the 60 s outage grace window, so no lease is expired by the sleep; `mint-test` reconnects (~41 s after the cut) and **attempt 1** commits `COMPLETED` (`SUCCEEDED`, `results=1`) after the wake-up. (No job is submitted after the wake-up in this run; `TestWorker_CertRenew_ClockJump` in `internal/worker/` is a separate automated test for certificate renewal across a clock jump, not part of T6b.)
+- **Recovery Mode**: Autonomous (self-healing on wake).
+
 ## 6. Operating Rules for Running These Suites
 
 - **One test process per database.** The assignment pass lock is one advisory key per database, not per schema (ADR-0017 implementation note 15). Two test processes that share a database also share the key, and a pass in one skips while the other holds it. Run one database-backed `make` target at a time per test database. `make test`, `make test-race` and `make test-security` pass `-p 1` (see the `Makefile`); do not start a second target against the same database while one runs.

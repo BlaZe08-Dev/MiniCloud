@@ -93,9 +93,10 @@ Workflow detail: `docs/security/security-testing.md` and ADR-0012.
   suite pass.
 - Never claim a test passes or that coverage exists without running it, plus a mutation
   proof for new guards (SEC-005).
-- Accepted V1 gap: HTTP API and worker endpoints are unauthenticated (SEC-004),
-  mitigated by the `127.0.0.1` bind default. Do not report it again as new; do not
-  widen the bind.
+- Accepted V1 gap (ADR-0025 AM-2): HTTP API and worker endpoints are unauthenticated
+  only when `MINICLOUD_AUTH_MODE=off` (SEC-004), which is restricted to literal
+  loopback addresses (`internal/config/config.go`). Do not report `off` on loopback as
+  new; do not widen `off` beyond loopback.
 
 Evidence labels, used in every report and in `docs/security/findings.md`:
 - **executed**: you ran it and pasted the real output.

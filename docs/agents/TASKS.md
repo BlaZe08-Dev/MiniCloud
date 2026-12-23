@@ -95,6 +95,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-5b-audit | Audit V3-5b restore drill, backup snapshot, restore runbook, and README index | Claude Code (claude) | Gemini | agent/gemini/V3-5b-audit | fix round 2 done (V3-5b-fix2: H1, H2, H3) |
 | V3-5k | Per-address limits (RA-3, ADR-0028 Section 18.4): connection limit, ban after failed authentications, allowlist, IPv6 prefix, bounded table, two metrics, AM-16, runbook "choosing the limits"; V3-5h1-audit F6 (fixed ports) | Claude Code (claude) | Gemini | agent/claude/V3-5k | done, fix round 1 done (V3-5k-fix1), awaiting audit |
 | V3-GATE-PLAN | What the V3 gate must prove and what is open: `docs/security/v3-gate.md` (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-gate-plan | done, awaiting review |
+| V3-GATE-DOCS | Apply V3 gate doc amendments, known limits, README, OPEN_DECISIONS, V1 test-plan audit (docs only) | Gemini (gemini) | orchestrator review | agent/gemini/V3-gate-docs | done, awaiting review |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -543,6 +544,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Goal: one table row per V3 gate condition with its evidence and status, the amendments of ADR-0024 to ADR-0028 that are not applied, unmeasured numbers, known limits, the proposed gate run, the release preparation list, and the questions for the owner. The gate itself was not run.
 - Owned files: `docs/security/v3-gate.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-gate-plan.md`.
 - For the next V3-5k fix round (accepted, not done here): narrow the `docs/runbooks/remote-access.md` sentence about `ca init --force`, and add a [Proposed] TASKS item for a cap on exempt connections.
+
+### V3-GATE-DOCS — Documents tell the truth for V3 (docs only, B5, G-35)
+- Builder: Gemini (`gemini`). Reviewer: orchestrator. Branch: `agent/gemini/V3-gate-docs`, from `agent/gemini/V3-5k-audit` (`0fa2730`). Status: done, awaiting review.
+- Goal: apply `docs/security/v3-gate.md` Section 3 amendments (except AM-15, AM-8, AM-16) and Section 4 fixes (ADR-0025 5.3 & 8, `remote-worker.md` Step 17+), add missing known limits to `coordinator.md` and `backup.md`, update `README.md` (except "From a clean checkout" and release badge), update `OPEN_DECISIONS.md` (OD-06, OD-13, cross-ref), audit V1 test-plan rows and outdated claims across `docs/`, and update `v3-gate.md` statuses.
+- Owned files: `AGENTS.md` (section 2 SEC-004 line only), `README.md`, `docs/architecture.md`, `docs/protocol.md`, `docs/schema.md`, `docs/roadmap.md`, `docs/fault-injection-plan.md`, `docs/adr/0015-retry-policy-and-failure-classification.md`, `docs/adr/0022-node-capability-model.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0027-multi-machine.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/post-v1/ROADMAP.md`, `docs/runbooks/backup.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/remote-worker.md`, `docs/security/field-limits.md`, `docs/security/test-plan.md`, `docs/security/threat-model.md`, `docs/security/v3-gate.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-gate-docs.md`.
 
 ## Done
 

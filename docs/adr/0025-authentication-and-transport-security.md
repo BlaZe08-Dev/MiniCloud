@@ -256,7 +256,9 @@ No CRL or OCSP: the coordinator is the only relying party and holds the revocati
 
 The 401 body is the existing error envelope with one fixed message for every cause, so the response does not tell a caller whether a token exists, expired or was revoked. The cause goes to the log (Section 9.3). The route handler then checks that the principal kind fits the route (a node on a client route or a client on a worker route: 403 `FORBIDDEN`) and the scope (Section 7).
 
-Caches: the token and credential tables are loaded at startup and refreshed on a short interval [Proposed; placeholder: 5 s]; a revoke through the API updates the cache of the coordinator that handled it immediately. With one coordinator (V3-2 scope) revocation is therefore immediate; with several (V3-4, SEC-028) it is bounded by the refresh interval. A cache miss falls through to one indexed database read, so a token created a moment ago works. `authMiddleware` sits outside `requestDeadlineMiddleware` (`internal/api/server.go` func `Handler` wraps deadline inside recovery), so that read gets its own deadline: a `context.WithTimeout` of `RequestTimeout` around the query; a timeout answers 503 `SERVICE_UNAVAILABLE`, never lets the request through. [Proposed; V3-2b]
+*(Updated for built code, Section 18: no in-process token or credential cache was built. In `internal/api/auth.go`, `authenticate` and `authenticateNode` query PostgreSQL directly on every request with a `RequestTimeout` deadline, so token/node revocation and client disable take effect immediately across any coordinator; the measured overhead is +0.25 to +0.46 ms.)*
+
+Caches (original design, not built): the token and credential tables are loaded at startup and refreshed on a short interval [Proposed; placeholder: 5 s]; a revoke through the API updates the cache of the coordinator that handled it immediately. With one coordinator (V3-2 scope) revocation is therefore immediate; with several (V3-4, SEC-028) it is bounded by the refresh interval. A cache miss falls through to one indexed database read, so a token created a moment ago works. `authMiddleware` sits outside `requestDeadlineMiddleware` (`internal/api/server.go` func `Handler` wraps deadline inside recovery), so that read gets its own deadline: a `context.WithTimeout` of `RequestTimeout` around the query; a timeout answers 503 `SERVICE_UNAVAILABLE`, never lets the request through. [Proposed; V3-2b]
 
 ### 5.4 Admin routes
 
@@ -394,7 +396,7 @@ The default for `mc admin client create` without `--scopes` is `jobs:submit jobs
 
 ## 8. Limits and abuse (SEC-047, SEC-063)
 
-[Proposed; every number is a placeholder to be set from a measured run in slice V3-2e]
+[Measured in V3-2e, Section 18; `internal/config/config.go` and `internal/api/limits.go`: `DefaultRateLimitRPS = 200`, `DefaultRateLimitBurst = 400`, `DefaultClientMaxOpenJobs = 1000`, `DefaultGlobalMaxOpenJobs = 10000`, `DefaultMaxConns = 256` (`20/40` below were pre-measurement placeholders).]
 
 ### 8.1 Per client (429)
 

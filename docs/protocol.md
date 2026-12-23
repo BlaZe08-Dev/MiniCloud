@@ -167,7 +167,7 @@ Returns the complete attempt history for a job.
 
 Every attempt object has exactly these fields: `id`, `job_id`, `attempt_no`, `worker_id`, `state`, `started_at`, `exit_code`, `output`, plus `lease_expires_at`, `finished_at`, `error` and `error_class` when set (`omitempty`). Lease material is never returned: neither `lease_token_hash` nor `lease_token` appears in any attempt response (OD-28, ADR-0014 amendment). The raw lease token goes only to the claiming worker in the poll reply.
 
-On failed, lost, or timed-out attempts, the attempt object also exposes `error_class` (`"PERMANENT"`, `"TRANSIENT"`, `"UNKNOWN"`, or `"LEASE_EXPIRED"`). For successful attempts (`exit_code == 0`), `error_class` is omitted (`omitempty`). A declined attempt has `"state":"DECLINED","exit_code":0,"output":"","error":"declined: memory"` (or `"declined: probe_unknown"`) and no `error_class` (`[Decided]`).
+On failed, lost, or timed-out attempts, the attempt object also exposes `error_class` (`"PERMANENT"`, `"TRANSIENT"`, `"UNKNOWN"`, or `"LEASE_EXPIRED"`). For successful attempts (`exit_code == 0`), `error_class` is omitted (`omitempty`). A declined attempt has `"state":"DECLINED","exit_code":0,"output":"","error":"declined: memory"` (or `"declined: probe_unknown"`, `"declined: container_unavailable"`) and no `error_class` (`[Decided]`).
 
 ---
 
@@ -586,7 +586,7 @@ When processing attempt results (`POST /result`) and lease renewals (`POST /rene
 | 4 | Reporting worker ID does not match assigned worker | 403 Forbidden | `WORKER_MISMATCH` | No | Final: Worker halts execution, does not report result |
 | 5 | Reporting worker does not exist | 404 Not Found | `WORKER_NOT_FOUND` | No | Final: Worker halts execution, does not report result |
 | 6 | Target job does not exist | 404 Not Found | `JOB_NOT_FOUND` | No | Final: Worker halts execution, does not report result |
-| — | Decline not allowed (`POST /decline` on a job without `memory_mb` demand, or `memory` decline by an attempt with no `node_id`) | 409 Conflict | `DECLINE_NOT_ALLOWED` | No | Final: Worker does not decline zero-demand jobs |
+| — | Decline not allowed (`POST /decline` on a job without `memory_mb` demand, `memory` decline by an attempt with no `node_id`, or `container_unavailable` on a non-`container` attempt) | 409 Conflict | `DECLINE_NOT_ALLOWED` | No | Final: Worker does not decline zero-demand or non-matching jobs |
 
 *Note on V3-2d Priority 0 (`ADR-0025` Section 6.6, AM-1)*: Since V3-2d (in both `off` and `on` modes), `CommitAttempt`, `RenewLease`, and `DeclineAttempt` verify the job exists, the attempt belongs to that job, the lease token matches (constant-time), and `worker_id` matches **before** locking the `jobs` row or evaluating Priorities 1–3. Consequently, a wrong token on a terminal job or `LOST` attempt, or an unknown/foreign attempt ID on a terminal job, now returns `409 STALE_ATTEMPT_REJECTED` with nothing written and no `DIAGNOSTIC_LATE_RESULT` (the sweeper closes any still-`RUNNING` attempt at lease expiry); a right token with a wrong `worker_id` on a terminal, `LOST`, superseded, or closed attempt returns `403 WORKER_MISMATCH` with nothing written. Valid requests and unknown job IDs preserve their exact prior answers.
 
@@ -701,7 +701,7 @@ Out-of-range or unparsable values are startup errors naming the key. The contrac
 
 ### 8.1 `POST /v1/jobs/{job_id}/attempts/{attempt_id}/decline` — Decline Attempt `[Decided]`
 
-Always served (not local-only gated). Used by a worker whose final pre-execution check refuses a demand job (`memory` or `probe_unknown`). See Section 8.2 for the worker's final check and decline delivery behaviour.
+Always served (not local-only gated). Used by a worker whose final pre-execution check or container setup refuses a job (`memory`, `probe_unknown`, or `container_unavailable`). See Section 8.2 for the worker's final check and decline delivery behaviour.
 
 **Request:**
 ```json
@@ -711,7 +711,7 @@ Always served (not local-only gated). Used by a worker whose final pre-execution
   "reason": "memory"
 }
 ```
-Allowed `reason` values: `"memory"` or `"probe_unknown"`.
+Allowed `reason` values: `"memory"`, `"probe_unknown"`, or `"container_unavailable"` (container attempts only; worker-scoped cool-down, ADR-0024 AM-1).
 
 **Response (200 OK):** returns the job view of Section 3.2 (`QUEUED`, `FAILED` on `declined_cap`, or `CANCELLED` if `CANCEL_REQUESTED`).
 
@@ -719,7 +719,7 @@ Allowed `reason` values: `"memory"` or `"probe_unknown"`.
 - `400 Bad Request`: `INVALID_REQUEST` (invalid `job_id`/`attempt_id`/`worker_id`, empty or unknown `reason`, NUL) or `MALFORMED_JSON`.
 - `403 Forbidden`: `WORKER_MISMATCH` (`worker_id` does not match the assigned worker).
 - `404 Not Found`: `JOB_NOT_FOUND`.
-- `409 Conflict`: `JOB_ALREADY_TERMINAL`, `LEASE_EXPIRED`, `STALE_ATTEMPT_REJECTED` (including an unknown `attempt_id` of an existing job, as `/result`), `DECLINE_NOT_ALLOWED` (job has no `memory_mb` demand, or `memory` decline by an attempt with no `node_id`).
+- `409 Conflict`: `JOB_ALREADY_TERMINAL`, `LEASE_EXPIRED`, `STALE_ATTEMPT_REJECTED` (including an unknown `attempt_id` of an existing job, as `/result`), `DECLINE_NOT_ALLOWED` (job has no `memory_mb` demand, `memory` decline by an attempt with no `node_id`, or `container_unavailable` on a non-`container` attempt).
 
 ### 8.2 Worker behaviour (V2-3d2b) `[Decided]`
 
