@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -107,6 +108,16 @@ type CoordinatorConfig struct {
 	ClientMaxOpenJobs int
 	GlobalMaxOpenJobs int
 	MaxConns          int
+	// Per-address limits at accept (ADR-0028 Section 18.4, V3-5k). MaxConnsPerAddress and
+	// AuthFailuresBeforeBan: 0 turns the limit off. LimitExemptAddresses are never limited, by these or by
+	// MaxConns; loopback is always exempt. LimitTableMax must be larger than MaxConns.
+	MaxConnsPerAddress    int
+	AuthFailuresBeforeBan int
+	AuthFailureWindow     time.Duration
+	AuthBanDuration       time.Duration
+	LimitExemptAddresses  []netip.Prefix
+	LimitIPv6Prefix       int
+	LimitTableMax         int
 
 	// ContainerJobsEnabled is MINICLOUD_CONTAINER_JOBS_ENABLED (ADR-0025 Section 7.4, default false):
 	// the coordinator registers task_type container only with it true and AuthModeOn; true with
@@ -138,8 +149,19 @@ const (
 	DefaultMaxConns          = 256
 )
 
+// Per-address limit defaults (ADR-0028 Section 18.4) [Proposed; placeholders, not measured].
+const (
+	DefaultMaxConnsPerAddress    = 64
+	DefaultAuthFailuresBeforeBan = 20
+	DefaultAuthFailureWindow     = time.Minute
+	DefaultAuthBanDuration       = 5 * time.Minute
+	DefaultLimitIPv6Prefix       = 64
+	DefaultLimitTableMax         = 100000
+)
+
 // ParseHTTPAddrs splits a comma-separated MINICLOUD_HTTP_ADDR value, trims surrounding spaces,
-// and rejects empty entries or duplicates (ADR-0028 Section 18.2 RA-1).
+// and rejects empty entries or duplicates (ADR-0028 Section 18.2 RA-1). It also rejects an empty port
+// anywhere and port 0 in a list; port 0 alone stays valid for tests (V3-5h1-audit F6).
 func ParseHTTPAddrs(raw string) ([]string, error) {
 	if raw == "" {
 		return nil, fmt.Errorf("MINICLOUD_HTTP_ADDR cannot be empty")
@@ -155,10 +177,23 @@ func ParseHTTPAddrs(raw string) ([]string, error) {
 		if seen[a] {
 			return nil, fmt.Errorf("MINICLOUD_HTTP_ADDR contains duplicate address %q", a)
 		}
+		if IsRandomPort(a) && (len(parts) > 1 || strings.HasSuffix(a, ":")) {
+			return nil, fmt.Errorf("MINICLOUD_HTTP_ADDR address %q needs a fixed port: an empty or zero port listens on a random one", a)
+		}
 		seen[a] = true
 		addrs = append(addrs, a)
 	}
 	return addrs, nil
+}
+
+// IsRandomPort reports whether listening on addr picks a random port (an empty or zero port).
+func IsRandomPort(addr string) bool {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	n, err := net.LookupPort("tcp", port)
+	return err == nil && n == 0
 }
 
 // IsLocalOnlyAddrs reports whether every address in addrs satisfies IsLocalOnlyAddr.
@@ -408,6 +443,13 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 		ClientMaxOpenJobs: posInt("MINICLOUD_CLIENT_MAX_OPEN_JOBS", DefaultClientMaxOpenJobs),
 		GlobalMaxOpenJobs: posInt("MINICLOUD_GLOBAL_MAX_OPEN_JOBS", DefaultGlobalMaxOpenJobs),
 		MaxConns:          posInt("MINICLOUD_MAX_CONNS", DefaultMaxConns),
+
+		MaxConnsPerAddress:    plainInt("MINICLOUD_MAX_CONNS_PER_ADDRESS", DefaultMaxConnsPerAddress),
+		AuthFailuresBeforeBan: plainInt("MINICLOUD_AUTH_FAILURES_BEFORE_BAN", DefaultAuthFailuresBeforeBan),
+		AuthFailureWindow:     plainDuration("MINICLOUD_AUTH_FAILURE_WINDOW", DefaultAuthFailureWindow),
+		AuthBanDuration:       plainDuration("MINICLOUD_AUTH_BAN_DURATION", DefaultAuthBanDuration),
+		LimitIPv6Prefix:       plainInt("MINICLOUD_LIMIT_IPV6_PREFIX", DefaultLimitIPv6Prefix),
+		LimitTableMax:         plainInt("MINICLOUD_LIMIT_TABLE_MAX", DefaultLimitTableMax),
 	}
 	if cfg.AuthMode == "" {
 		cfg.AuthMode = AuthModeOff
@@ -424,6 +466,9 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 	mem, memErr := loadResourceMemory()
 	keep(memErr)
 	cfg.ResourceMemory = mem
+	exempt, exemptErr := parseExemptAddresses(os.Getenv("MINICLOUD_LIMIT_EXEMPT_ADDRESSES"))
+	keep(exemptErr)
+	cfg.LimitExemptAddresses = exempt
 	addrs, addrErr := ParseHTTPAddrs(cfg.HTTPAddr)
 	if addrErr == nil {
 		cfg.HTTPAddrs = addrs
@@ -450,6 +495,9 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 			return nil, err
 		}
 		cfg.ContainerImages = imgs
+	}
+	if err := validateAddressLimits(cfg); err != nil {
+		return nil, err
 	}
 	if r := cfg.AuditRetention; r != 0 && r < MinAuditRetention {
 		return nil, fmt.Errorf("MINICLOUD_AUDIT_RETENTION must be 0 (keep forever) or at least %v (got %q)", MinAuditRetention, os.Getenv("MINICLOUD_AUDIT_RETENTION"))
@@ -533,6 +581,56 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 	}
 
 	return cfg, nil
+}
+
+// parseExemptAddresses reads MINICLOUD_LIMIT_EXEMPT_ADDRESSES: comma-separated IP addresses and CIDR
+// ranges. A range that could exempt something else than written is refused: host bits set, or an
+// IPv4-mapped IPv6 range (connections are compared as IPv4).
+func parseExemptAddresses(raw string) ([]netip.Prefix, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var out []netip.Prefix
+	for _, part := range strings.Split(raw, ",") {
+		s := strings.TrimSpace(part)
+		if a, err := netip.ParseAddr(s); err == nil && a.Zone() == "" {
+			a = a.Unmap()
+			out = append(out, netip.PrefixFrom(a, a.BitLen()))
+			continue
+		}
+		p, err := netip.ParsePrefix(s)
+		if err != nil || p.Addr().Is4In6() {
+			return nil, fmt.Errorf("MINICLOUD_LIMIT_EXEMPT_ADDRESSES entry %q is not an IP address or CIDR range", s)
+		}
+		if p != p.Masked() {
+			return nil, fmt.Errorf("MINICLOUD_LIMIT_EXEMPT_ADDRESSES entry %q has bits set after the prefix; use %s for the range or %s for one address", s, p.Masked(), p.Addr())
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// validateAddressLimits applies the ranges of ADR-0028 Section 18.4.
+func validateAddressLimits(cfg *CoordinatorConfig) error {
+	if n := cfg.MaxConnsPerAddress; n < 0 {
+		return fmt.Errorf("MINICLOUD_MAX_CONNS_PER_ADDRESS must be 0 (off) or more (got %d)", n)
+	}
+	if n := cfg.AuthFailuresBeforeBan; n < 0 {
+		return fmt.Errorf("MINICLOUD_AUTH_FAILURES_BEFORE_BAN must be 0 (off) or more (got %d)", n)
+	}
+	if d := cfg.AuthFailureWindow; d < time.Second {
+		return fmt.Errorf("MINICLOUD_AUTH_FAILURE_WINDOW must be at least 1s (got %v)", d)
+	}
+	if d := cfg.AuthBanDuration; d < time.Second {
+		return fmt.Errorf("MINICLOUD_AUTH_BAN_DURATION must be at least 1s (got %v)", d)
+	}
+	if n := cfg.LimitIPv6Prefix; n < 32 || n > 128 {
+		return fmt.Errorf("MINICLOUD_LIMIT_IPV6_PREFIX must be 32..128 (got %d)", n)
+	}
+	if cfg.LimitTableMax <= cfg.MaxConns {
+		return fmt.Errorf("MINICLOUD_LIMIT_TABLE_MAX (%d) must be larger than MINICLOUD_MAX_CONNS (%d)", cfg.LimitTableMax, cfg.MaxConns)
+	}
+	return nil
 }
 
 // validateAuthMode applies ADR-0025 Section 3.3. off: the address must be a literal loopback IP

@@ -23,7 +23,7 @@ func serveBoth(t *testing.T, addrs []string, maxConns int) {
 	t.Helper()
 	svc := coordinator.NewService(storage.NewInMemoryRepository(), scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
 	server := api.NewServer(addrs[0], svc, api.WithLocalOnly(true))
-	lns, err := listenAll(addrs, nil, maxConns)
+	lns, err := listenAll(addrs, nil, remoteLimit(api.ConnLimits{MaxConns: maxConns}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestAuditMultiAddr_IdleAddressCannotLockOutAnother(t *testing.T) {
 	serveBoth(t, []string{a, b}, 1)
 	for i := range 12 {
 		addr := []string{a, b}[i%2]
-		if err := auditGet(addr, 2*time.Second); err != nil {
+		if err := getWithin(addr, 2*time.Second); err != nil {
 			t.Fatalf("request %d to %s (one at a time, MaxConns 1): %v", i+1, addr, err)
 		}
 	}
@@ -164,7 +164,7 @@ func TestAuditServeUntilStopped_ListenerFailureStopsWithinGrace(t *testing.T) {
 // the last two (they are different strings); startup still fails, so nothing is silently skipped.
 func TestAuditListenAll_BindCases(t *testing.T) {
 	port := func() string { _, p, _ := net.SplitHostPort(freeAddr(t)); return p }
-	if lns, err := listenAll([]string{"127.0.0.1:" + port(), "[::1]:" + port()}, nil, 2); err != nil {
+	if lns, err := listenAll([]string{"127.0.0.1:" + port(), "[::1]:" + port()}, nil, noLimits); err != nil {
 		t.Logf("IPv6 loopback not available here: %v", err)
 	} else {
 		for _, l := range lns {
@@ -179,7 +179,7 @@ func TestAuditListenAll_BindCases(t *testing.T) {
 	} {
 		p := port()
 		a1, a2 := tc.first+":"+p, tc.second+":"+p
-		lns, err := listenAll([]string{a1, a2}, nil, 2)
+		lns, err := listenAll([]string{a1, a2}, nil, noLimits)
 		if err == nil {
 			for _, l := range lns {
 				l.Close()

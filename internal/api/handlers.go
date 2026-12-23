@@ -244,6 +244,8 @@ type Handler struct {
 	bindMu sync.Mutex
 	// authFails samples the authentication-failure log (ADR-0025 Section 9.1).
 	authFails failureLog
+	// connLimiter bans addresses after failed authentications (WithConnLimiter); nil: none.
+	connLimiter *ConnLimiter
 	// metrics are the API series of ADR-0028 Section 5.2 (metrics.go); no-ops without WithMetrics.
 	metrics apiMetrics
 }
@@ -816,13 +818,13 @@ func (h *Handler) HandleDecline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) HandleHealthz(w http.ResponseWriter, r *http.Request) {
-	// Close unauthenticated probe connections so keep-alive probes cannot hold LimitListener slots.
+	// Close unauthenticated probe connections so keep-alive probes cannot hold connection slots.
 	w.Header().Set("Connection", "close")
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (h *Handler) HandleReadyz(w http.ResponseWriter, r *http.Request) {
-	// Close unauthenticated probe connections so keep-alive probes cannot hold LimitListener slots.
+	// Close unauthenticated probe connections so keep-alive probes cannot hold connection slots.
 	w.Header().Set("Connection", "close")
 	if err := h.coord.Ping(r.Context()); err != nil {
 		slog.Error("readiness probe failed", logsafe.Err(err))

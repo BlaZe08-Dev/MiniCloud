@@ -3,12 +3,13 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
-	"sync"
 	"testing"
 	"time"
 
@@ -301,7 +302,7 @@ func TestLimits_LimitListener_CapsConcurrentConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ln := api.LimitListener(base, 2)
+	ln := api.NewConnLimiter(api.ConnLimits{MaxConns: 2}).Wrap(newRemote(base, "10.0.0.1"))
 	defer ln.Close()
 
 	accepted := make(chan net.Conn, 4)
@@ -333,36 +334,49 @@ func TestLimits_LimitListener_CapsConcurrentConnections(t *testing.T) {
 	defer s1.Close()
 	defer s2.Close()
 
-	// 3rd connection waits in the kernel backlog while 2 are open.
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		c3, err := d.Dial("tcp", ln.Addr().String())
-		if err != nil {
-			t.Errorf("dial c3: %v", err)
-			return
-		}
-		c3.Close()
-	}()
-
+	// The 3rd connection is closed at once while 2 are open (ADR-0025 AM-16), not left waiting.
+	c3, err := d.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c3.Close()
+	_ = c3.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := c3.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("read on the 3rd connection: %v, want closed by the server", err)
+	}
 	select {
 	case s3 := <-accepted:
 		s3.Close()
 		t.Fatal("3rd connection accepted while 2 connections were still open")
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
 
-	// Closing one server-side connection frees a slot so the 3rd is accepted.
+	// Closing one server-side connection frees a slot, so the next one is accepted.
 	_ = s1.Close()
-	_ = c1.Close()
-	select {
-	case s3 := <-accepted:
-		_ = s3.Close()
-	case <-time.After(2 * time.Second):
-		t.Fatal("3rd connection was not accepted after closing 1st")
+	c4, err := d.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
 	}
-	wg.Wait()
+	defer c4.Close()
+	select {
+	case s4 := <-accepted:
+		_ = s4.Close()
+	case <-time.After(5 * time.Second):
+		t.Fatal("connection was not accepted after closing the 1st")
+	}
+}
+
+// getUntilServed repeats a GET for up to 5 s: a connection over the cap is closed at once, and the
+// server frees a slot only when it sees that the previous connection closed.
+func getUntilServed(c *http.Client, url string) (*http.Response, error) {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := c.Get(url)
+		if err == nil || time.Now().After(deadline) {
+			return resp, err
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func TestLimits_WriteError_RetryAfter(t *testing.T) {
@@ -411,7 +425,7 @@ func TestLimits_Unauthenticated_ConnectionClose_NoLockout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ln := api.LimitListener(rawLn, 2)
+	ln := api.NewConnLimiter(api.ConnLimits{MaxConns: 2}).Wrap(newRemote(rawLn, "10.0.0.1"))
 	httpSrv := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: api.DefaultReadHeaderTimeout,
@@ -430,10 +444,10 @@ func TestLimits_Unauthenticated_ConnectionClose_NoLockout(t *testing.T) {
 	c3 := &http.Client{Timeout: 2 * time.Second}
 
 	// Both c1 and c2 make requests without credentials (/healthz, /readyz, and 401);
-	// Connection: close must ensure neither holds a LimitListener slot between requests.
+	// Connection: close must ensure neither holds a connection slot between requests.
 	for _, path := range []string{"/healthz", "/readyz", "/v1/jobs/missing"} {
 		for idx, c := range []*http.Client{c1, c2} {
-			resp, err := c.Get(baseURL + path)
+			resp, err := getUntilServed(c, baseURL+path)
 			if err != nil {
 				t.Fatalf("client %d GET %s: %v", idx+1, path, err)
 			}
@@ -446,7 +460,7 @@ func TestLimits_Unauthenticated_ConnectionClose_NoLockout(t *testing.T) {
 	}
 
 	// While c1 and c2 remain alive, c3 must not be locked out at cap=2.
-	resp, err := c3.Get(baseURL + "/healthz")
+	resp, err := getUntilServed(c3, baseURL+"/healthz")
 	if err != nil {
 		t.Fatalf("c3 GET /healthz locked out: %v", err)
 	}

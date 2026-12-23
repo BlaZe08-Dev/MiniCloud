@@ -85,11 +85,14 @@ type authFailure string
 
 func (a authFailure) Error() string { return string(a) }
 
+// causeMissing is the cause of a request with neither a bearer token nor a client certificate.
+const causeMissing = "missing"
+
 // authenticate returns the principal, an authFailure naming the cause, or a storage error. The Authorization header is never logged or echoed.
 func (s *Server) authenticate(r *http.Request) (*storage.Principal, error) {
 	vals := r.Header.Values("Authorization")
 	if len(vals) == 0 {
-		return nil, authFailure("missing")
+		return nil, authFailure(causeMissing)
 	}
 	raw, ok := strings.CutPrefix(vals[0], "Bearer ")
 	if len(vals) != 1 || !ok || !storage.WellFormedAPIToken(raw) {

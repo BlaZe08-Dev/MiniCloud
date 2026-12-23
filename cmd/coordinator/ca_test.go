@@ -153,6 +153,30 @@ func TestCA_InitRefusesOverwrite(t *testing.T) {
 	}
 }
 
+// TestCA_InitForceNeedsFixedPorts (V3-5h1-audit F6): with an empty or zero port the --force guard
+// would test a random free port and always pass, so it refuses and keeps the CA.
+func TestCA_InitForceNeedsFixedPorts(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:", "127.0.0.1:0", "127.0.0.1:00", "127.0.0.1:0,127.0.0.2:0"} {
+		t.Run(addr, func(t *testing.T) {
+			caEnv(t)
+			if code, out := ca(t, "init"); code != 0 {
+				t.Fatal(out)
+			}
+			before, err := os.ReadFile(os.Getenv("MINICLOUD_TLS_CLIENT_CA_FILE"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("MINICLOUD_HTTP_ADDR", addr)
+			if code, out := ca(t, "init", "--force"); code == 0 || !strings.Contains(out, "fixed port") {
+				t.Fatalf("code %d, output %q; want a refusal naming the fixed port", code, out)
+			}
+			if after, _ := os.ReadFile(os.Getenv("MINICLOUD_TLS_CLIENT_CA_FILE")); string(after) != string(before) {
+				t.Fatal("the CA was replaced")
+			}
+		})
+	}
+}
+
 // TestCA_InitForceRefusesSecondAddressInUse: when MINICLOUD_HTTP_ADDR lists two addresses and only
 // the second is in use, ca init --force refuses and names the second address.
 func TestCA_InitForceRefusesSecondAddressInUse(t *testing.T) {
@@ -256,7 +280,7 @@ func TestServe_TLSListener(t *testing.T) {
 	svc := coordinator.NewService(storage.NewInMemoryRepository(), scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
 	addr := os.Getenv("MINICLOUD_HTTP_ADDR")
 	server := api.NewServer(addr, svc, api.WithLocalOnly(true))
-	lns, err := listenAll([]string{addr}, tlsCfg, 0)
+	lns, err := listenAll([]string{addr}, tlsCfg, noLimits)
 	if err != nil {
 		t.Fatal(err)
 	}
