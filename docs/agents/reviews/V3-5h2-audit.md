@@ -32,7 +32,7 @@ Verdict: CHANGES REQUIRED
 1. **Never twice**: `TestFailover_Audit_ConnDiesDuringWrite` (aborted mid-body on both stacks, HTTP/1.1 + HTTP/2 -> no move, URL 2 hits = 0) and `TestFailover_Audit_HTTP2GoAway` (graceful GOAWAY after 2nd request -> list matches single URL: POST count 3 vs 3, URL 2 hits = 0) PASS.
 2. **Never to a wrong server**: `TestFailover_Audit_ExpiredServerCert` (expired server cert from right CA for `127.0.0.1`, both stacks, HTTP/1.1 + HTTP/2 -> moves to URL 2, URL 1 receives 0 requests, 0 tokens, 0 client certificates) PASS.
 3. **One slow URL must not hurt others**: `TestFailover_Audit_ConcurrentHangAndCancelNoLeaks` (20 concurrent requests while URL 1 hangs -> all 20 succeed via URL 2; caller-cancelled request returns `context.DeadlineExceeded` with 0 hits on URL 2; `runtime.NumGoroutine()` shows no leak after `CloseIdleConnections` and subtest cleanup) PASS.
-4. **Leases**: `TestFault_TLS_URLSwitchThreeURLsDefaultSettings` (real coordinator, real worker, PostgreSQL, default 30 s lease, default 3 s `ConnectAttemptLimit`, 3 URLs: proxy -> hanging blackhole -> coordinator; proxy dies mid-job, worker skips hanging URL 2, completes job through URL 3 with 1 `COMPLETED` attempt, 1 result row, 0 `LEASE_EXPIRED` events, invariants checked) PASS.
+4. **Leases**: `TestFault_TLS_URLSwitchThreeURLsDefaultSettings` (real coordinator, real worker, PostgreSQL, default 30 s lease, default 3 s `ConnectAttemptLimit`, 3 URLs: URL 1 = fault proxy, URL 2 = hanging blackhole dead at the start, URL 3 = coordinator; URL 1 dies mid-job via `px.Close()`, worker skips the already-dead URL 2 within 3 s, completes job through URL 3 with 1 `COMPLETED` attempt, 1 result row, 0 `LEASE_EXPIRED` events, invariants checked) PASS.
 5. **Kill switch**: `TestFailover_Audit_DistrustDuringCertRenewal` (distrust marker written while URL 1 hangs during `RenewNodeCert` -> returns `"distrusted"` error, URL 2 hits = 0) PASS.
 6. **`https` checks**: `TestFailover_Audit_HTTPSChecks` (upper case `HTTPS://`, spaces, IPv6 `[::1]` including real `tcp6` loopback TLS listener) PASS; `TestFailover_Audit_DefaultPortDuplicate` (`https://a,https://a:443` and `https://[::1],https://[::1]:443`) FAIL -> **F-V3-5h2-audit-1**.
 7. **`enroll` with a list**: `TestFailover_Audit_EnrollOneTimeToken` (`worker.Enroll` with URL 1 wrong CA, URL 2 enforcing one-time token -> URL 1 hits = 0, token uses = 1, enrollment succeeds) PASS.
@@ -50,3 +50,16 @@ Verdict: CHANGES REQUIRED
 - `internal/pki/failover_audit_test.go`: `TestFailover_Audit_ConnDiesDuringWrite`, `TestFailover_Audit_HTTP2GoAway`, `TestFailover_Audit_ExpiredServerCert`, `TestFailover_Audit_ConcurrentHangAndCancelNoLeaks`, `TestFailover_Audit_HTTPSChecks`, `TestFailover_Audit_DefaultPortDuplicate` (fails on F-V3-5h2-audit-1)
 - `internal/worker/failover_audit_test.go`: `TestFailover_Audit_DistrustDuringCertRenewal`, `TestFailover_Audit_EnrollOneTimeToken`
 - `tests/faultinject/url_failover_audit_test.go` + `tests/security-tests.list`: `TestFault_TLS_URLSwitchThreeURLsDefaultSettings`
+
+## Fix round 1 (V3-5h2-fix2)
+
+- **Updated Verdict: APPROVE**
+- Merged `origin/main` (`2b70d66`) into `agent/gemini/V3-5h2-audit`.
+- Fixed `F-V3-5h2-audit-1` in `internal/pki/failover.go` (`ParseCoordinatorURLs`): normalizes the deduplication key using `net.JoinHostPort(strings.ToLower(u.Hostname()), port)` with default `port = "443"` when `u.Port() == ""`, and refuses empty ports (`strings.HasSuffix(u.Host, ":")`). Returned URLs stay as written.
+- Updated `TestFailover_Audit_DefaultPortDuplicate` in `internal/pki/failover_audit_test.go` to cover both orders (`https://a,https://a:443`, `https://a:443,https://a`, IPv6 `[::1]` equivalents), empty ports (`https://a:,https://b`, `https://[::1]:,https://b`), and opposite non-443 cases (`https://a,https://a:8443`, `https://[::1],https://[::1]:8443`).
+- Mutation proof (throwaway worktree `~/mc-mut-gemini/v35h2-fix2`, removed afterwards): reverting the `:443` dedup normalization and empty-port guard -> **KILLED** by `TestFailover_Audit_DefaultPortDuplicate`.
+- Re-verified after fix:
+  - `make gate`: `GATE PASSED (268 skipped; a skip is not a pass, AGENTS.md section 5)` (`PASS 1198 SKIP 268 FAIL 0`).
+  - `flock ~/.minicloud-heavy.lock make test-db`: `DB: PASS 421 SKIP 0 FAIL 0`.
+  - `flock ~/.minicloud-heavy.lock make test-security`: `SECURITY: PASS 93 SKIP 0 FAIL 0` (`TestFault_TLS_URLSwitchThreeURLsDefaultSettings` PASS 10.93s).
+  - `make test-docs`: passed.
