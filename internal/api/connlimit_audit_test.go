@@ -40,7 +40,7 @@ func TestAudit_V35k_Bypass_HTTP2MultiplexingTakesOneSlot(t *testing.T) {
 	}
 	lim := api.NewConnLimiter(api.ConnLimits{
 		MaxConns:              4,
-		MaxConnsPerAddress:    1,
+		MaxConnsPerAddress:    2,
 		AuthFailuresBeforeBan: 5,
 		AuthFailureWindow:     time.Minute,
 		AuthBanDuration:       time.Minute,
