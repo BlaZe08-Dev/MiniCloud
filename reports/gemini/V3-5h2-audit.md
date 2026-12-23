@@ -24,3 +24,16 @@ Gates and mutation proofs:
 - `flock ~/.minicloud-heavy.lock make test-security`: PASS 93, SKIP 0, FAIL 0.
 - 4 compiling mutation proofs (`A1_conn_dies_during_write_moves_on`, `A2_expired_cert_insecure_skip_verify`, `A3_distrust_outside_failover_renewal`, `A4_enroll_no_failover`) all KILLED in throwaway worktree `~/mc-mut-gemini/v35h2-audit`.
 - `make test-docs`: passed.
+
+## Fix round 1 (V3-5h2-fix2)
+
+- **Verdict: APPROVE**
+- Merged `origin/main` (`2b70d66`) into `agent/gemini/V3-5h2-audit`.
+- Fixed `F-V3-5h2-audit-1` in `internal/pki/failover.go` (`ParseCoordinatorURLs`): normalizes the deduplication key using `net.JoinHostPort(strings.ToLower(u.Hostname()), port)` with default `port = "443"`, and refuses empty ports (`strings.HasSuffix(u.Host, ":")`); returned URLs stay as written.
+- Updated `TestFailover_Audit_DefaultPortDuplicate` (`internal/pki/failover_audit_test.go`) with reverse order, empty ports, and non-443 opposite cases (`https://a,https://a:8443`, `https://[::1],https://[::1]:8443`); killed mutation proof in throwaway worktree `~/mc-mut-gemini/v35h2-fix2`.
+- Clarified in `docs/agents/reviews/V3-5h2-audit.md` that in `TestFault_TLS_URLSwitchThreeURLsDefaultSettings`, URL 2 (hanging blackhole) is dead at the start and URL 1 (fault proxy) dies mid-job via `px.Close()`.
+- Gates after fix:
+  - `make gate`: `GATE PASSED` (`PASS 1198 SKIP 268 FAIL 0`).
+  - `flock ~/.minicloud-heavy.lock make test-db`: `DB: PASS 421 SKIP 0 FAIL 0`.
+  - `flock ~/.minicloud-heavy.lock make test-security`: `SECURITY: PASS 93 SKIP 0 FAIL 0`.
+  - `make test-docs`: passed.
