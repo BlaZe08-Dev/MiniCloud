@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -39,14 +40,19 @@ func ParseCoordinatorURLs(s string) ([]string, error) {
 		}
 		u, err := url.Parse(p)
 		if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" || u.User != nil ||
-			(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+			(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" ||
+			strings.HasSuffix(u.Host, ":") {
 			shown := "unparsable" // never echo a user:password typed into the URL
 			if err == nil {
 				shown = u.Redacted()
 			}
 			return nil, fmt.Errorf("coordinator URL list: entry %d (%s) must be https://host[:port] when several URLs are given", i+1, shown)
 		}
-		key := strings.ToLower(u.Host)
+		port := u.Port()
+		if port == "" {
+			port = "443"
+		}
+		key := net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 		if seen[key] {
 			return nil, fmt.Errorf("coordinator URL list: entry %d (%q) repeats an earlier entry", i+1, p)
 		}

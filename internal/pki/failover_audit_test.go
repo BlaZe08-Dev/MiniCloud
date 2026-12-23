@@ -318,13 +318,40 @@ func TestFailover_Audit_HTTPSChecks(t *testing.T) {
 	}
 }
 
-// TestFailover_Audit_DefaultPortDuplicate (audit item 6 finding): https://a and https://a:443
-// are the same address and must be refused as a duplicate entry.
+// TestFailover_Audit_DefaultPortDuplicate (audit item 6 finding, fixed in V3-5h2-fix2):
+// https://a and https://a:443 are the same address and must be refused as a duplicate entry;
+// different ports (https://a and https://a:8443) are accepted as written; empty ports are refused.
 func TestFailover_Audit_DefaultPortDuplicate(t *testing.T) {
-	if _, err := pki.ParseCoordinatorURLs("https://a,https://a:443"); err == nil {
-		t.Errorf("ParseCoordinatorURLs(\"https://a,https://a:443\") succeeded, want duplicate refusal")
+	for _, dup := range []string{
+		"https://a,https://a:443",
+		"https://a:443,https://a",
+		"https://[::1],https://[::1]:443",
+		"https://[::1]:443,https://[::1]",
+	} {
+		if _, err := pki.ParseCoordinatorURLs(dup); err == nil {
+			t.Errorf("ParseCoordinatorURLs(%q) succeeded, want duplicate refusal", dup)
+		}
 	}
-	if _, err := pki.ParseCoordinatorURLs("https://[::1],https://[::1]:443"); err == nil {
-		t.Errorf("ParseCoordinatorURLs(\"https://[::1],https://[::1]:443\") succeeded, want duplicate refusal")
+	for _, emptyPort := range []string{
+		"https://a:,https://b",
+		"https://[::1]:,https://b",
+	} {
+		if _, err := pki.ParseCoordinatorURLs(emptyPort); err == nil {
+			t.Errorf("ParseCoordinatorURLs(%q) succeeded, want empty port refusal", emptyPort)
+		}
+	}
+	got, err := pki.ParseCoordinatorURLs("https://a,https://a:8443")
+	if err != nil {
+		t.Fatalf("ParseCoordinatorURLs(\"https://a,https://a:8443\"): %v", err)
+	}
+	if len(got) != 2 || got[0] != "https://a" || got[1] != "https://a:8443" {
+		t.Fatalf("got %v, want [https://a https://a:8443]", got)
+	}
+	got6, err := pki.ParseCoordinatorURLs("https://[::1],https://[::1]:8443")
+	if err != nil {
+		t.Fatalf("ParseCoordinatorURLs(\"https://[::1],https://[::1]:8443\"): %v", err)
+	}
+	if len(got6) != 2 || got6[0] != "https://[::1]" || got6[1] != "https://[::1]:8443" {
+		t.Fatalf("got %v, want [https://[::1] https://[::1]:8443]", got6)
 	}
 }
