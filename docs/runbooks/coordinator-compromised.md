@@ -39,6 +39,7 @@ Use this when machine 1 (Zorin) may be under someone else's control. Design: [AD
    ```
 
    The first command makes the worker forget the coordinator, the second stops Zorin from writing backups, the third stops the audit copy. Every other worker machine needs its own `worker distrust`: [Worker Distrust](worker-distrust.md).
+   Also check Mint's `~/.ssh/authorized_keys` and remove any SSH key that was on Zorin (or confirm none is listed there): a copied key would still let an attacker log in to Mint from another device.
 4. **Leave Zorin powered on** if you want a disk image for later analysis; otherwise turn it off. Write down which you chose.
 
 **It worked when**, on Mint:
@@ -46,6 +47,7 @@ Use this when machine 1 (Zorin) may be under someone else's control. Design: [AD
 ```bash
 systemctl status minicloud-worker --no-pager      # failed, status=78, not restarting
 sudo pdbedit -L -v mcbackup | grep 'Account Flags' # the flags contain a D (disabled)
+cat ~/.ssh/authorized_keys                         # no key from Zorin remains
 ```
 
 If `worker distrust` reports an error, run `sudo systemctl stop minicloud-worker` first, then follow [Worker Distrust](worker-distrust.md#2-run-it-on-the-worker-machine).
@@ -78,7 +80,11 @@ If `worker distrust` reports an error, run `sudo systemctl stop minicloud-worker
 1. Reinstall the system from an official image that you downloaded and checked on **another** machine. Turn on disk encryption in the installer.
 2. **Copy nothing from the old disk.** No home directory, no programs, no `.env`, no TLS files, no SSH keys.
 3. Set a new login password. Install Docker (`docker-ce`, ADR-0024 Section 1.2), Go 1.27.4 and `git`.
-4. Clone from GitHub, check out the release, and build:
+4. **Before cloning**, from a **clean device** (phone or another clean machine, not the old Zorin):
+   - Change your GitHub password, end all active sessions, and revoke every personal access token and SSH key that was on Zorin.
+   - Compare recent commits on `main`, recent pull requests, and the `<release tag>` target on GitHub with what you know you merged.
+   - **Tags in this repository are not signed.** Check that `<release tag>` points to the commit you expect using a source outside Zorin — for example a clean clone on Mint (`git rev-parse <release tag>^{commit}`), or the `SHA256SUMS.txt` of the release if you saved it off Zorin beforehand.
+5. Clone from GitHub, check out the release, and build:
 
    ```bash
    git clone https://github.com/BlaZe08-Dev/MiniCloud.git ~/MiniCloud
@@ -209,8 +215,8 @@ For the **local worker on Zorin** (`zorin-1`): [Coordinator & Local Worker](coor
 
 - [ ] **Backup share.** On Mint: `sudo smbpasswd mcbackup` (new password), then `sudo smbpasswd -e mcbackup`. On Zorin: [Backup](backup.md#part-3-smb-credentials-and-mounts-owner-setup-sudo-once) Parts 1, 3 and 4.
 - [ ] **Tailscale.** The new login was made in Step 5. Check on the admin page that the old Zorin is gone. Update your ACLs and the firewall if the address changed ([Two-Place Network](two-place-network.md)).
-- [ ] **SSH.** The new system has new host keys, so remove the old ones on Mint: `ssh-keygen -R <Zorin address>`. Make a new personal SSH key; remove the old one from Mint's `~/.ssh/authorized_keys` and from GitHub.
-- [ ] **GitHub.** Revoke tokens and sessions that were used on Zorin. Check the last commits and tags for changes that are not yours.
+- [ ] **SSH.** The new system has new host keys, so remove the old ones on Mint: `ssh-keygen -R <Zorin address>`. Make a new personal SSH key (removing Zorin's old key from Mint's `~/.ssh/authorized_keys` was done in Step 1, and from GitHub in Step 3).
+- [ ] **GitHub.** Done in Step 3 (password changed, sessions ended, tokens and SSH keys revoked, recent commits and tag checked before cloning).
 - [ ] **Your own passwords** that were saved on Zorin: Samba, browser, keyring, email.
 
 **It worked when** every box is ticked.
