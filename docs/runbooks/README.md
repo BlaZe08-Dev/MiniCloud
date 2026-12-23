@@ -31,4 +31,4 @@ Index of operational runbooks, ordered by **what do you want to do?**. Each runb
 | **Backup copy or mover failing** (`offsite copy failed`, `quarantined`, `held.list`, `sent.list` lost) | [Database Backup & Mover](backup.md#part-6-checking-owner) (Part 6 checking, Part 7 `sent.list` lost, Part 8 mover alerts). |
 | **Audit puller stopped with `audit sequence changed`** | [Off-Machine Audit Log Pull](audit-pull.md) (inspect the gap before running `--reset-cursor`). |
 | **Remote worker offline, revoked, or Wi-Fi/Tailscale switched** | [Remote Worker](remote-worker.md) and [Two-Place Network](two-place-network.md#6-what-works-where). |
-| **Coordinator machine compromised** (stop workers from trusting it) | [Worker Distrust](worker-distrust.md) (`worker distrust` CLI and exit `78`). |
+| **Coordinator machine hacked, or maybe hacked** | [The Coordinator Machine Was Hacked](coordinator-compromised.md): start with Step 1. It uses [Worker Distrust](worker-distrust.md) to stop the workers. |

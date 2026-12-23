@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # make test-compat COMPAT_TAG=<tag>: rollback compatibility of the current schema with a released
 # coordinator (ADR-0023 Sections 9.2 and 15.1; V2-3b decision D1: the target is the latest release,
-# default v1.3.0). Not part of make test-db. Steps:
+# default v1.4.0). Not part of make test-db. Steps:
 #   1. build cmd/coordinator and cmd/migrate at <tag> in a throwaway worktree under ~/mc-mut-claude,
 #      and cmd/migrate of this tree;
 #   2. in a new schema of this worktree's own test database: the old migrate brings it to the tag's
