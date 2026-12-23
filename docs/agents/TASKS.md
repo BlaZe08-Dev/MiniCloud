@@ -533,6 +533,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Owned files: `internal/pki/failover_audit_test.go`, `internal/worker/failover_audit_test.go`, `tests/faultinject/url_failover_audit_test.go`, `tests/security-tests.list` (one line), `docs/agents/reviews/V3-5h2-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5h2-audit.md`, plus `internal/pki/failover.go` (V3-5h2-fix2).
 - Fix round 1 (`V3-5h2-fix2`): merged `origin/main` (`2b70d66`), fixed `F-V3-5h2-audit-1` in `ParseCoordinatorURLs` (default `:443` dedup normalization including IPv6, empty-port refusal, returned URLs unchanged), added opposite/empty-port cases to `TestFailover_Audit_DefaultPortDuplicate` with mutation proof, re-ran `make gate` (`GATE PASSED`), `make test-db`, `make test-security`, and `make test-docs`.
 
+### V3-5k-audit — Audit V3-5k per-address limits at accept (RA-3)
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5k-audit`, from `origin/agent/claude/V3-5k` (`6d02e0f`) + `origin/main` (`45d64bf`). Status: APPROVE.
+- Owned files: `internal/api/connlimit_internal_audit_test.go`, `internal/api/connlimit_audit_test.go`, `internal/config/address_limits_audit_test.go`, `tests/integration/addr_limits_audit_test.go`, `docs/agents/reviews/V3-5k-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5k-audit.md`.
+
 ## Done
 
 | ID | Title | Merged in |
