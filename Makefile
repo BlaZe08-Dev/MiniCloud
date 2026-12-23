@@ -1,7 +1,7 @@
 .PHONY: all build build-worker-static test test-race test-docs go-version gate fmt vet run-coordinator run-worker demo clean db-up db-down db-psql db-reset-test test-db test-outage test-security test-stress test-compat test-mixed-fleet test-docker bench bench-db release verify-release
 
 BIN_DIR := bin
-MINICLOUD_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo v1.4.0)
+MINICLOUD_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo v1.5.0)
 BUILD_LDFLAGS := -X github.com/BlaZe08-Dev/MiniCloud/internal/version.Version=$(MINICLOUD_VERSION)
 
 all: fmt vet build test-race
