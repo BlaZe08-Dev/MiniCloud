@@ -16,11 +16,11 @@ The V3 gate cannot pass today. Six things block it:
 
 | # | Open item | Row |
 |---|---|---|
-| B1 | V3-5k (per-address limits) is built but its audit is not finished and it is not merged | G-32 |
+| B1 | V3-5k (per-address limits): audit approved (`agent/gemini/V3-5k-audit`), met once this branch is merged | G-32 |
 | B2 | The README setup from a clean checkout has never been run in full: both recorded runs skipped or replaced `make db-up` | G-28 |
 | B3 | No recorded rollback run of the latest release (`v1.4.0`) against today's database schema | G-34 |
 | B4 | The "coordinator compromised" runbook and its tested SQL (ADR-0028 Section 20.4) were never written | G-31 |
-| B5 | README, `AGENTS.md`, the threat model and the test plan still describe a MiniCloud without authentication, containers or a second machine | G-35, Section 3 |
+| B5 | README, `AGENTS.md`, the threat model and the test plan still describe a MiniCloud without authentication, containers or a second machine | G-35, Section 3 (V3-GATE-DOCS updated all except `threat-model.md` compromised-coordinator row and README clean-checkout section, which are Claude's) |
 | B6 | All suites must run on one release commit, including `make test-docker`, which has no recorded run after V3-3c2 | Section 6 |
 
 B4 and B5 are not named in the roadmap's gate row. They are commitments of accepted ADRs, so the owner may move B4 (Section 8, question 4).
@@ -88,7 +88,7 @@ Sources: `docs/roadmap.md` V3-5 and gate rows; the gate sentence in ADR-0028 Sec
 | G-29 | Reproducible release | `make release` and `make verify-release` passed on a throwaway tag (`reports/gemini/V3-5e.md`). They need the real tag | run again |
 | G-30 | Kolkata part of the two-place run recorded | `docs/runs/2026-12-23-two-places.md`: every Kolkata row PASS. Durgapur is not a gate condition by ADR-0028 Section 8, but that sentence is still marked [Proposed] | met, question 6 |
 | G-31 | V3-5d content complete, including the "coordinator compromised" runbook with SQL tested on an agent database | The runbook index points only to `docs/runbooks/worker-distrust.md`. The steps exist only as a design in ADR-0028 Section 20.4, and the SQL that revokes every credential was not found anywhere | **open** |
-| G-32 | V3-5h, V3-5i, V3-5j and V3-5k merged | V3-5h1 (PR #186), V3-5h2 (PR #187), V3-5i (PR #180), V3-5j (PR #183) are merged. **V3-5k is not**: audit running, and two accepted changes wait for its next fix round | **open** |
+| G-32 | V3-5h, V3-5i, V3-5j and V3-5k merged | V3-5h1 (PR #186), V3-5h2 (PR #187), V3-5i (PR #180), V3-5j (PR #183) are merged. V3-5k + V3-5k-audit: met once this branch (`agent/gemini/V3-5k-audit`) is merged | **met once merged** |
 | | Tests of the merged slices | `TestMultiAddr_BothAnswerAndStopClosesBoth`, `TestFailover_NoMoveAfterRequestSent`, `TestAuditRead_OnlyTheAuditRoute`, `TestAuditPull_PagingRestoreAndReset`, `TestDistrust_RunningAgentSendsNothingMore` (`make gate`); `TestFault_TLS_URLSwitchDuringJob` (`make test-security`); `TestAuditAfterID_LateCommitNotSkipped` (`make test-db`) | run again |
 | | Owner check of `worker distrust` on Mint (slice row V3-5j) | Not in either run record | question 7 |
 
@@ -98,11 +98,11 @@ Sources: `docs/roadmap.md` V3-5 and gate rows; the gate sentence in ADR-0028 Sec
 |---|---|---|---|
 | G-33 | No unfixed High or Critical finding | `docs/security/findings.md`: every entry that is not fixed is Low or Informational. SEC-004 (Medium) stays an accepted risk for `off` on loopback only | met; check again after the V3-5k audit |
 | G-34 | The latest release still runs on the new schema (rollback) | `make test-compat COMPAT_TAG=v1.4.0`: no recorded run found. The schema goes from 11 to 17. The `Makefile` and the checklist still name `v1.3.0` | **open** |
-| G-35 | Documents state the truth | `README.md` says "currently lack authentication, authorization, and TLS"; more in Section 3 | **open** |
+| G-35 | Documents state the truth | Updated in V3-GATE-DOCS (2026-12-23); `threat-model.md` compromised-coordinator row and README clean-checkout remain with Claude | **partial (V3-GATE-DOCS done)** |
 | G-36 | No invented numbers | Unmeasured numbers are labelled in the ADRs; Section 4 lists them | met once Section 4 is disclosed |
 | G-37 | Every slice report has a security review | Checked by search: `reports/claude/V3-1d2.md` is the only V3 code-slice builder report without one. It added tests only, and it has an audit | met, disclose |
 | G-38 | Database outage and stress suites | `make test-outage` (3 tests) and `make test-stress` (`TestStress_Burst`, `TestStress_WorkerSaturation`). No run found for V3 code | run again |
-| G-39 | Open decisions for V3 are recorded as answered | OD-26 and OD-57 to OD-66 are. OD-06 (node authentication) and OD-13 (sandbox) have no answer mark although V3-2 and V3-1 are built on one. OD-25 (first non-Linux target) and OD-29 (target scale) are "Not answered". OD-30 to OD-46 and OD-52 to OD-56 are answered in ADR-0024, ADR-0025 and ADR-0027 but have no row in `docs/post-v1/OPEN_DECISIONS.md` | **open**, question 8 |
+| G-39 | Open decisions for V3 are recorded as answered | OD-26, OD-57 to OD-66, OD-06 (V3-2) and OD-13 (V3-1 container jobs) are marked answered in `docs/post-v1/OPEN_DECISIONS.md` (2026-12-23); OD-25 and OD-29 stay open; cross-reference added for OD-30..46 and OD-52..56 | **met** |
 
 ## 3. Amendments that are not applied
 
@@ -110,23 +110,23 @@ Each AM-n was compared with its target file [confirmed by reading]. Not listed m
 
 | Amendment | What is missing | Proposal |
 |---|---|---|
-| ADR-0024 AM-1 | `docs/protocol.md` and ADR-0023 do not have the decline reason `container_unavailable`. The protocol says only `memory` and `probe_unknown` are allowed, which is wrong for users of the API | fix before the release |
-| ADR-0024 AM-2 | ADR-0015 lacks the rules for out-of-memory kills and exits 126 and 127 | fix before the release |
-| ADR-0024 AM-3 | `AGENTS.md` section 5 says nothing about `make test-docker`. The ADR says "applied in V3-1e"; it is not there. Wrapping this target in `flock` hangs forever | fix before the gate run |
-| ADR-0024 AM-4 | `docs/security/field-limits.md` lacks the container limits | fix before the release |
-| ADR-0025 AM-2 | `AGENTS.md` section 2 still says all endpoints are unauthenticated | fix before the release |
-| ADR-0025 AM-3 | ADR-0022 Section 4.4 still says node routes are local-only, without the `on` rule | fix before the release |
-| ADR-0025 AM-6 (part) | `docs/schema.md` stops at migration `000011`: clients, tokens, enrollment, credentials and audit tables are missing. `docs/protocol.md` is done | fix before the release |
-| ADR-0025 AM-9 | `docs/security/threat-model.md` has no trust boundaries for `on`, calls Docker isolation "not yet introduced", and says rate limiting is not implemented | fix before the release |
-| ADR-0027 AM-1 | The "Network Partition / Split-Brain" row of the test plan is still "designed, not executed", with the wrong "drop execution context" text | fix before the release |
-| ADR-0027 AM-2 (part) | `docs/fault-injection-plan.md` has F1 to F6 but not F7 (machine 1 sleeps), which T6b ran | fix before the release |
-| ADR-0028 AM-1 | `docs/post-v1/ROADMAP.md` (and `docs/roadmap.md`) still say "blocked until OD-26 is answered" | fix before the release |
-| ADR-0028 AM-4 (part) | The threat model and test plan have the `/metrics` rows but none for backup copies and restored copies | fix before the release |
+| ADR-0024 AM-1 | `docs/protocol.md` and ADR-0023 updated with `container_unavailable` | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0024 AM-2 | ADR-0015 updated with OOM and exit 126/127 rules | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0024 AM-3 | `AGENTS.md` section 5 already documents `make test-docker` and `flock` | applied |
+| ADR-0024 AM-4 | `docs/security/field-limits.md` updated with container payload & limits table | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0025 AM-2 | `AGENTS.md` section 2 updated (`off` on loopback only) | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0025 AM-3 | ADR-0022 Section 4.4 updated with `on` mode rule | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0025 AM-6 (part) | `docs/schema.md` updated with migrations `000012`–`000017` and lock order | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0025 AM-9 | `docs/security/threat-model.md` updated for `on` boundaries, Docker isolation, and rate limiting | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0027 AM-1 | `docs/security/test-plan.md` "Network Partition / Split-Brain" updated with `TestFault_TLS_PartitionShort_AttemptSurvives`, `TestFault_TLS_PartitionLong_RetryAndLate409` (and 5 sibling `tests/faultinject/tls_realproc_test.go` tests) and 409-on-heal text | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0027 AM-2 (part) | `docs/fault-injection-plan.md` updated with F7 (T6b machine 1 sleeps) | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0028 AM-1 | `docs/post-v1/ROADMAP.md` and `docs/roadmap.md` updated (`RPO 6 h per OD-26, RTO per OD-57`) | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0028 AM-4 (part) | `docs/security/threat-model.md` and `docs/security/test-plan.md` updated with backup & restore rows | applied (2026-12-23, V3-GATE-DOCS) |
 | ADR-0028 AM-8 (part) | `docs/PROJECT_STATE.md` still names V3-5 as next | release task |
-| ADR-0028 AM-9, AM-10 | ADR-0027 still says "not `0.0.0.0`" and that Tailscale is not used, with no note about the change | fix before the release |
-| ADR-0028 AM-11 | `docs/runbooks/remote-worker.md` still has one bind address, `ufw` rules without an interface, and one hosts line. This contradicts `docs/runbooks/coordinator.md` | fix before the release |
+| ADR-0028 AM-9, AM-10 | ADR-0027 Sections 1 and 3.2 updated for `0.0.0.0:8443` + `ufw` and Tailscale/loopback | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0028 AM-11 | `docs/runbooks/remote-worker.md` updated with notes for `0.0.0.0:8443`, per-interface `ufw`, and `mc-coord` two-place `/etc/hosts` | applied (2026-12-23, V3-GATE-DOCS) |
 | ADR-0028 AM-15 | The threat model has no "coordinator machine compromised" row | fix before the release, with G-31 |
-| ADR-0028 AM-16 | Exists only on the V3-5k branch | comes with V3-5k |
+| ADR-0028 AM-16 | Applied on the V3-5k branch (`agent/gemini/V3-5k-audit`) | applied (with V3-5k) |
 
 ADR-0026: AM-1 to AM-7 are all applied.
 
@@ -141,8 +141,8 @@ Rows of the test plan that belong to no amendment but still say "designed, not e
 | V3-5k settings (ADR-0028 Section 18.4) | 64 connections per address, 20 failures, 1 minute window, 5 minute ban, 100000 table entries | disclose: a busy office behind one address needs higher values |
 | ADR-0024 Sections 4.2, 6.1, 7.4, 7.6 | Payload limits, 8 MB `/tmp`, 1024 open files, 5 s stop grace, 20 s stop budget, 60 s reaper. The limits are enforced and tested; the values are choices | disclose |
 | ADR-0025 Sections 3.6, 4.3, 6 and 9 | Certificate lifetimes 5 years, 1 year, 90 days; 5 minute clock margin; enrollment token 1 hour; 24 hour minimum audit retention; 10 s log interval | disclose the lifetimes, because users must renew |
-| ADR-0025 Section 5.3 | "Refresh the cache every 5 s": no cache was built (Section 18) | fix the text before the release |
-| ADR-0025 Section 8 | Says every limit is a placeholder; V3-2e measured them (Section 18) | fix the label before the release |
+| ADR-0025 Section 5.3 | Updated with code reality (no cache built; direct DB reads, Section 18) | fixed (2026-12-23, V3-GATE-DOCS) |
+| ADR-0025 Section 8 | Updated with V3-2e measured defaults (`DefaultRateLimitRPS=200`, etc., Section 18) | fixed (2026-12-23, V3-GATE-DOCS) |
 | ADR-0026 Section 8a | Recheck every 5 minutes (30 s to 1 hour), withdraw after 2 failures | disclose |
 | ADR-0027 Section 5.3 | 60 s clock difference, used only by the two-machine test script | nothing to do |
 | ADR-0028 Sections 3.4, 4.5, 5.2, 20.1, 20.2, 21 | How many backups to keep, drill every 3 months, 15 s metrics refresh, histogram ranges, mover every 10 minutes, audit pull every 5 minutes, distrust check every second | disclose |
@@ -150,7 +150,7 @@ Rows of the test plan that belong to no amendment but still say "designed, not e
 | `docs/configuration.md` | `MINICLOUD_NODE_MAX_COUNT` 10000 | disclose |
 | `docs/runbooks/restore.md` Parts B, C, D | Real restore, lost admin token and new machine: never run by the owner | disclose; question 9 |
 | `docs/runbooks/worker-distrust.md` | The owner steps on Mint | question 7 |
-| `docs/runbooks/remote-worker.md` Steps 17 and later | Marked not run. Drain, upgrade and restart did run on 2026-12-18 and 2026-12-23; the removal steps did not | fix the labels before the release |
+| `docs/runbooks/remote-worker.md` Steps 17 and later | Labels updated: Step 17, Part 3 upgrade, and two-machine test marked run (2026-12-18 / 2026-12-23); removal steps keep `[Not run]` | fixed (2026-12-23, V3-GATE-DOCS) |
 | `docs/runbooks/two-place-network.md`, `docs/runbooks/metrics.md` | Durgapur, and a job over Tailscale | disclose |
 | V3-5h2 | IPv6 coordinator addresses in a URL list are not tested | disclose |
 
@@ -158,9 +158,9 @@ Rows of the test plan that belong to no amendment but still say "designed, not e
 
 | Limit | Where a user finds it today | To do |
 |---|---|---|
-| No failover coordinator: if it is off, nothing is scheduled. Two coordinators on one database are not supported (SEC-028) | Only in the release notes of `v1.1.0` to `v1.3.0` and in internal documents. No runbook and not the README | **missing**: `docs/runbooks/coordinator.md` and the release notes |
+| No failover coordinator: if it is off, nothing is scheduled. Two coordinators on one database are not supported (SEC-028) | `docs/runbooks/coordinator.md` Section 7 (added 2026-12-23, V3-GATE-DOCS) and release notes of `v1.1.0`–`v1.3.0` | written in `coordinator.md`; repeat in release notes |
 | A lost CA key means a new CA and enrolling every worker again | `docs/runbooks/restore.md` step D7 | written; repeat in the release notes |
-| A stolen second machine holds readable backups (jobs, output, token digests). They are not encrypted, by the owner's choice (OD-60). A stolen Zorin also holds `ca.key` and the live database | Only in ADR-0028 Sections 3.6 and 20.6. `docs/runbooks/backup.md` does not say it | **missing**: `docs/runbooks/backup.md` and the release notes |
+| A stolen second machine holds readable backups (jobs, output, token digests). They are not encrypted, by the owner's choice (OD-60). A stolen Zorin also holds `ca.key` and the live database | `docs/runbooks/backup.md` ("Known limit: unencrypted backups on a stolen machine", added 2026-12-23, V3-GATE-DOCS) and ADR-0028 Sections 3.6, 20.6 | written in `backup.md`; repeat in release notes |
 | A public address and a botnet: per-address limits do not stop many addresses, or an attacker behind a developer's address | On `main`, `docs/runbooks/remote-access.md` says a public address is not ready. The full text is on the V3-5k branch | written when V3-5k merges |
 | T6a: Mint restarts instead of waking from sleep | `docs/runbooks/remote-worker.md` (section on the two-machine test) and the run record | written; one line in the release notes |
 | Durgapur not run | `docs/runbooks/two-place-network.md`, `docs/runbooks/metrics.md`, the run record | written; one line in the release notes |

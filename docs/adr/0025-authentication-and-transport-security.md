@@ -140,7 +140,7 @@ It also must not learn anything from the attempt routes (SEC-025): the certifica
 ### 3.5 Out of scope
 
 - **V3-3 Node Agent** (OD-07, OD-20, OD-25): process model, several workers per agent, old and new workers coexisting. V3-2 issues per-node certificates so V3-3 can choose freely (OD-45).
-- **V3-4 multi-machine**: networking, partitions, mixed clocks (SEC-065), several coordinators (SEC-028). V3-2 makes a non-loopback coordinator *possible* with `on`; it does not claim multi-machine operation. Remote execution stays disabled until V3-1 and V3-2 pass [Decided: `docs/roadmap.md` section 6 item 4]. *(Amended, ADR-0028 AM-13, V3-5h1: remote developer access over a VPN or a public address is supported through RA-1 — comma-separated `MINICLOUD_HTTP_ADDR` — and `docs/runbooks/remote-access.md`; a public address is not ready until per-address limits land in V3-5k.)*
+- **V3-4 multi-machine**: networking, partitions, mixed clocks (SEC-065), several coordinators (SEC-028). V3-2 makes a non-loopback coordinator *possible* with `on`; it does not claim multi-machine operation. Remote execution stays disabled until V3-1 and V3-2 pass [Decided: `docs/roadmap.md` section 6 item 4]. *(Amended, ADR-0028 AM-13, V3-5h1: remote developer access over a VPN or a public address is supported through RA-1 — comma-separated `MINICLOUD_HTTP_ADDR` — and `docs/runbooks/remote-access.md`; a public address has the per-address limits of ADR-0028 Section 18.4 since V3-5k. Not covered: many attacking addresses at once (a botnet), and an attacker behind the same address as a developer.)*
 - **Multi-tenancy** stays prohibited [Decided: `AGENTS.md` section 1]. Job ownership (Section 7.2) is per client of one owner's cluster, so that a leaked or narrow token cannot read everything; it is not tenant isolation of quotas, data or schedules.
 - **Database transport** (coordinator to PostgreSQL) and secrets in the database URL.
 - **OCSP, CRL distribution, ACME, HSMs.**
@@ -256,7 +256,9 @@ No CRL or OCSP: the coordinator is the only relying party and holds the revocati
 
 The 401 body is the existing error envelope with one fixed message for every cause, so the response does not tell a caller whether a token exists, expired or was revoked. The cause goes to the log (Section 9.3). The route handler then checks that the principal kind fits the route (a node on a client route or a client on a worker route: 403 `FORBIDDEN`) and the scope (Section 7).
 
-Caches: the token and credential tables are loaded at startup and refreshed on a short interval [Proposed; placeholder: 5 s]; a revoke through the API updates the cache of the coordinator that handled it immediately. With one coordinator (V3-2 scope) revocation is therefore immediate; with several (V3-4, SEC-028) it is bounded by the refresh interval. A cache miss falls through to one indexed database read, so a token created a moment ago works. `authMiddleware` sits outside `requestDeadlineMiddleware` (`internal/api/server.go` func `Handler` wraps deadline inside recovery), so that read gets its own deadline: a `context.WithTimeout` of `RequestTimeout` around the query; a timeout answers 503 `SERVICE_UNAVAILABLE`, never lets the request through. [Proposed; V3-2b]
+*(Updated for built code, Section 18: no in-process token or credential cache was built. In `internal/api/auth.go`, `authenticate` and `authenticateNode` query PostgreSQL directly on every request with a `RequestTimeout` deadline, so token/node revocation and client disable take effect immediately across any coordinator; the measured overhead is +0.25 to +0.46 ms.)*
+
+Caches (original design, not built): the token and credential tables are loaded at startup and refreshed on a short interval [Proposed; placeholder: 5 s]; a revoke through the API updates the cache of the coordinator that handled it immediately. With one coordinator (V3-2 scope) revocation is therefore immediate; with several (V3-4, SEC-028) it is bounded by the refresh interval. A cache miss falls through to one indexed database read, so a token created a moment ago works. `authMiddleware` sits outside `requestDeadlineMiddleware` (`internal/api/server.go` func `Handler` wraps deadline inside recovery), so that read gets its own deadline: a `context.WithTimeout` of `RequestTimeout` around the query; a timeout answers 503 `SERVICE_UNAVAILABLE`, never lets the request through. [Proposed; V3-2b]
 
 ### 5.4 Admin routes
 
@@ -394,7 +396,7 @@ The default for `mc admin client create` without `--scopes` is `jobs:submit jobs
 
 ## 8. Limits and abuse (SEC-047, SEC-063)
 
-[Proposed; every number is a placeholder to be set from a measured run in slice V3-2e]
+[Measured in V3-2e, Section 18; `internal/config/config.go` and `internal/api/limits.go`: `DefaultRateLimitRPS = 200`, `DefaultRateLimitBurst = 400`, `DefaultClientMaxOpenJobs = 1000`, `DefaultGlobalMaxOpenJobs = 10000`, `DefaultMaxConns = 256` (`20/40` below were pre-measurement placeholders).]
 
 ### 8.1 Per client (429)
 
@@ -411,6 +413,8 @@ The default for `mc admin client create` without `--scopes` is `jobs:submit jobs
 
 - A listener wrapper capping concurrent connections (a few lines over `net.Listener` with a semaphore; `golang.org/x/net/netutil` would be a new dependency). Placeholder: 256. Over: the connection waits in the kernel backlog, as `netutil.LimitListener` does.
 - Unauthenticated requests cost a TLS handshake and a cache lookup; there is no per-IP failure limit in V3-2, because 256-bit tokens cannot be guessed and a per-IP table is itself a memory target. Failures are logged with sampling (Section 9.3).
+
+*(Amended, ADR-0028 AM-16, V3-5k: the first bullet's "waits in the kernel backlog" and the second's "no per-IP failure limit" no longer hold. The coordinator accepts first and looks at the source address. Loopback and `MINICLOUD_LIMIT_EXEMPT_ADDRESSES` are not limited and take no slot. Any other connection is closed at once when the cap is full, when its address has `MINICLOUD_MAX_CONNS_PER_ADDRESS` connections open, or while its address is banned after `MINICLOUD_AUTH_FAILURES_BEFORE_BAN` failed authentications. The table is bounded by `MINICLOUD_LIMIT_TABLE_MAX`. Design: ADR-0028 Section 18.4.)*
 
 ## 9. Audit events
 

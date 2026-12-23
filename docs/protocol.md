@@ -167,7 +167,7 @@ Returns the complete attempt history for a job.
 
 Every attempt object has exactly these fields: `id`, `job_id`, `attempt_no`, `worker_id`, `state`, `started_at`, `exit_code`, `output`, plus `lease_expires_at`, `finished_at`, `error` and `error_class` when set (`omitempty`). Lease material is never returned: neither `lease_token_hash` nor `lease_token` appears in any attempt response (OD-28, ADR-0014 amendment). The raw lease token goes only to the claiming worker in the poll reply.
 
-On failed, lost, or timed-out attempts, the attempt object also exposes `error_class` (`"PERMANENT"`, `"TRANSIENT"`, `"UNKNOWN"`, or `"LEASE_EXPIRED"`). For successful attempts (`exit_code == 0`), `error_class` is omitted (`omitempty`). A declined attempt has `"state":"DECLINED","exit_code":0,"output":"","error":"declined: memory"` (or `"declined: probe_unknown"`) and no `error_class` (`[Decided]`).
+On failed, lost, or timed-out attempts, the attempt object also exposes `error_class` (`"PERMANENT"`, `"TRANSIENT"`, `"UNKNOWN"`, or `"LEASE_EXPIRED"`). For successful attempts (`exit_code == 0`), `error_class` is omitted (`omitempty`). A declined attempt has `"state":"DECLINED","exit_code":0,"output":"","error":"declined: memory"` (or `"declined: probe_unknown"`, `"declined: container_unavailable"`) and no `error_class` (`[Decided]`).
 
 ---
 
@@ -246,7 +246,7 @@ Returns all registered workers with health status and available capacity.
 ### 3.7 `GET /metrics` — Prometheus Metrics (V3-5c, [ADR-0028](adr/0028-operations-backup-metrics.md) Section 5)
 - Prometheus text exposition format `0.0.4` (`Content-Type: text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`), on the coordinator's existing listener; no new port.
 - **Access:** `MINICLOUD_AUTH_MODE=off`: open, like every route (the coordinator is loopback-only, OD-40 A). `on`: a bearer token with `metrics:read` or `admin`; no credential `401 UNAUTHENTICATED`, any other scope or a node certificate `403 FORBIDDEN`. `metrics:read` reaches no other route.
-- **Series** (ADR-0028 Section 5.2): `minicloud_build_info`, `minicloud_http_requests_total{route,code}`, `minicloud_http_request_duration_seconds{route}`, `minicloud_auth_failures_total{kind,reason}`, `minicloud_rate_limited_total{limit}` (`submit_rate`, `client_open_jobs`, `global_open_jobs`), `minicloud_address_limited_total{reason}` and `minicloud_limit_table_evictions_total{kind}` (always 0 until V3-5k), `minicloud_jobs{state}`, `minicloud_workers{status}`, `minicloud_job_submissions_total{task_type}`, `minicloud_attempts_finished_total{outcome}` (attempts of cancelled jobs are not counted; see `minicloud_jobs{state="CANCELLED"}`), `minicloud_leases_expired_total`, `minicloud_assignment_pass_duration_seconds`, `minicloud_db_pool_conns{state}`, `minicloud_db_pool_acquires_total{result}`, `minicloud_db_pool_acquire_seconds_total`, `minicloud_db_pool_empty_acquire_wait_seconds_total`, `minicloud_db_query_duration_seconds{op}`, `minicloud_db_ping_duration_seconds`, `go_goroutines`, `go_memstats_heap_alloc_bytes`, `process_start_time_seconds`. The `minicloud_db_*` pool and query series exist only with the PostgreSQL driver.
+- **Series** (ADR-0028 Section 5.2): `minicloud_build_info`, `minicloud_http_requests_total{route,code}`, `minicloud_http_request_duration_seconds{route}`, `minicloud_auth_failures_total{kind,reason}`, `minicloud_rate_limited_total{limit}` (`submit_rate`, `client_open_jobs`, `global_open_jobs`), `minicloud_address_limited_total{reason}` and `minicloud_limit_table_evictions_total{kind}` (`conns`, `banned`, `cap` (`MINICLOUD_MAX_CONNS` is full); `idle`, `expired_ban`, `active_ban`; ADR-0028 Section 18.4), `minicloud_jobs{state}`, `minicloud_workers{status}`, `minicloud_job_submissions_total{task_type}`, `minicloud_attempts_finished_total{outcome}` (attempts of cancelled jobs are not counted; see `minicloud_jobs{state="CANCELLED"}`), `minicloud_leases_expired_total`, `minicloud_assignment_pass_duration_seconds`, `minicloud_db_pool_conns{state}`, `minicloud_db_pool_acquires_total{result}`, `minicloud_db_pool_acquire_seconds_total`, `minicloud_db_pool_empty_acquire_wait_seconds_total`, `minicloud_db_query_duration_seconds{op}`, `minicloud_db_ping_duration_seconds`, `go_goroutines`, `go_memstats_heap_alloc_bytes`, `process_start_time_seconds`. The `minicloud_db_*` pool and query series exist only with the PostgreSQL driver.
 - **Labels are closed sets:** `route` is the registered pattern (for example `GET /v1/jobs/{id}`), never the raw path; anything unknown is `other`. No label carries a job, attempt, worker, node, client or token ID, an address, a payload, an output or an error message.
 - `minicloud_jobs`, `minicloud_workers` and `minicloud_db_ping_duration_seconds` are read from the database at most every 15 s and served from memory in between; a scrape never waits for another scrape's refresh.
 
@@ -586,7 +586,7 @@ When processing attempt results (`POST /result`) and lease renewals (`POST /rene
 | 4 | Reporting worker ID does not match assigned worker | 403 Forbidden | `WORKER_MISMATCH` | No | Final: Worker halts execution, does not report result |
 | 5 | Reporting worker does not exist | 404 Not Found | `WORKER_NOT_FOUND` | No | Final: Worker halts execution, does not report result |
 | 6 | Target job does not exist | 404 Not Found | `JOB_NOT_FOUND` | No | Final: Worker halts execution, does not report result |
-| — | Decline not allowed (`POST /decline` on a job without `memory_mb` demand, or `memory` decline by an attempt with no `node_id`) | 409 Conflict | `DECLINE_NOT_ALLOWED` | No | Final: Worker does not decline zero-demand jobs |
+| — | Decline not allowed (`POST /decline` on a job without `memory_mb` demand, `memory` decline by an attempt with no `node_id`, or `container_unavailable` on a non-`container` attempt) | 409 Conflict | `DECLINE_NOT_ALLOWED` | No | Final: Worker does not decline zero-demand or non-matching jobs |
 
 *Note on V3-2d Priority 0 (`ADR-0025` Section 6.6, AM-1)*: Since V3-2d (in both `off` and `on` modes), `CommitAttempt`, `RenewLease`, and `DeclineAttempt` verify the job exists, the attempt belongs to that job, the lease token matches (constant-time), and `worker_id` matches **before** locking the `jobs` row or evaluating Priorities 1–3. Consequently, a wrong token on a terminal job or `LOST` attempt, or an unknown/foreign attempt ID on a terminal job, now returns `409 STALE_ATTEMPT_REJECTED` with nothing written and no `DIAGNOSTIC_LATE_RESULT` (the sweeper closes any still-`RUNNING` attempt at lease expiry); a right token with a wrong `worker_id` on a terminal, `LOST`, superseded, or closed attempt returns `403 WORKER_MISMATCH` with nothing written. Valid requests and unknown job IDs preserve their exact prior answers.
 
@@ -701,7 +701,7 @@ Out-of-range or unparsable values are startup errors naming the key. The contrac
 
 ### 8.1 `POST /v1/jobs/{job_id}/attempts/{attempt_id}/decline` — Decline Attempt `[Decided]`
 
-Always served (not local-only gated). Used by a worker whose final pre-execution check refuses a demand job (`memory` or `probe_unknown`). See Section 8.2 for the worker's final check and decline delivery behaviour.
+Always served (not local-only gated). Used by a worker whose final pre-execution check or container setup refuses a job (`memory`, `probe_unknown`, or `container_unavailable`). See Section 8.2 for the worker's final check and decline delivery behaviour.
 
 **Request:**
 ```json
@@ -711,7 +711,7 @@ Always served (not local-only gated). Used by a worker whose final pre-execution
   "reason": "memory"
 }
 ```
-Allowed `reason` values: `"memory"` or `"probe_unknown"`.
+Allowed `reason` values: `"memory"`, `"probe_unknown"`, or `"container_unavailable"` (container attempts only; worker-scoped cool-down, ADR-0024 AM-1).
 
 **Response (200 OK):** returns the job view of Section 3.2 (`QUEUED`, `FAILED` on `declined_cap`, or `CANCELLED` if `CANCEL_REQUESTED`).
 
@@ -719,7 +719,7 @@ Allowed `reason` values: `"memory"` or `"probe_unknown"`.
 - `400 Bad Request`: `INVALID_REQUEST` (invalid `job_id`/`attempt_id`/`worker_id`, empty or unknown `reason`, NUL) or `MALFORMED_JSON`.
 - `403 Forbidden`: `WORKER_MISMATCH` (`worker_id` does not match the assigned worker).
 - `404 Not Found`: `JOB_NOT_FOUND`.
-- `409 Conflict`: `JOB_ALREADY_TERMINAL`, `LEASE_EXPIRED`, `STALE_ATTEMPT_REJECTED` (including an unknown `attempt_id` of an existing job, as `/result`), `DECLINE_NOT_ALLOWED` (job has no `memory_mb` demand, or `memory` decline by an attempt with no `node_id`).
+- `409 Conflict`: `JOB_ALREADY_TERMINAL`, `LEASE_EXPIRED`, `STALE_ATTEMPT_REJECTED` (including an unknown `attempt_id` of an existing job, as `/result`), `DECLINE_NOT_ALLOWED` (job has no `memory_mb` demand, `memory` decline by an attempt with no `node_id`, or `container_unavailable` on a non-`container` attempt).
 
 ### 8.2 Worker behaviour (V2-3d2b) `[Decided]`
 
@@ -773,4 +773,5 @@ When `MINICLOUD_AUTH_MODE=off` (default), plain HTTP is served on loopback addre
 
 - **`Retry-After` Rules:** `writeError` sets `Retry-After: 1` (when not already set) on `503 SERVICE_UNAVAILABLE`, `503 QUEUE_FULL`, `429 RATE_LIMITED` (the refill time of one token at integer `rps >= 1`), and `429 QUEUE_LIMIT`. `429 NODE_LIMIT_REACHED` has no `Retry-After`; `429 RATE_LIMITED` on `POST /v1/nodes/register` uses the computed `Retry-After` from `writeNodeError`.
 - **Old-worker diagnostic (V3-3b, ADR-0026 Section 9, OD-48 B):** a `401` on a worker route (`/v1/workers/...`) for a request that presented no client certificate also logs one `warn` line `worker request without a node certificate (pre-V3-2 worker?)` with the route pattern, the remote address and a count, sampled like every authentication-failure line (at most one per 10 s). The response is the unchanged `401`. A pre-V3-2 worker cannot work with `on`; it is refused and changes nothing.
-- **`Connection: close`:** Set on `GET /healthz`, `GET /readyz`, and `401 UNAUTHENTICATED` responses so unauthenticated callers and probes cannot hold `LimitListener` connection slots via HTTP keep-alive.
+- **`Connection: close`:** Set on `GET /healthz`, `GET /readyz`, and `401 UNAUTHENTICATED` responses so unauthenticated callers and probes cannot hold connection slots via HTTP keep-alive.
+- **Closed without an answer:** the coordinator closes a new connection at accept, before TLS and any HTTP answer, when `MINICLOUD_MAX_CONNS` is full, or when its source address has too many open connections or is banned after failed authentications (ADR-0028 Section 18.4). A client sees a connection error; the worker retries with backoff.

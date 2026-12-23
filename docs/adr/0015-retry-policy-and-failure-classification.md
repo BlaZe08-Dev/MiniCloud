@@ -60,13 +60,14 @@ The allowed `error_class` values in MiniCloud are strictly: `PERMANENT`, `TRANSI
 1. **`ClassPermanent` (`"PERMANENT"`)**:
    - The failure is deterministic; repeating execution with the same payload and environment will reproduce the exact same failure.
    - **Validation-Style Failures**: All allowlisted in-process tasks (`echo`, `sleep`, `sha256_loop`) classify input validation failures (e.g., negative duration for `sleep`, malformed or missing JSON payload, unparseable round count for `sha256_loop`) as `ClassPermanent`. (Accepted by owner).
+   - **Container OOM and Exec Failures (ADR-0024 AM-2, OD-34 A, OD-35 A)**: In `container` tasks (`internal/executor/container/runner.go`), an out-of-memory kill (`State.OOMKilled == true`, reported as exit code 137 regardless of `State.ExitCode`) is `ClassPermanent`. Exit code `126` or `127` is `ClassPermanent` only when the stderr tail contains the docker-init line `[FATAL tini (<pid>)] exec <command[0]> failed:` for the payload's first command element.
    - Action: Job transitions immediately to `FAILED` without retrying, conserving cluster capacity.
 2. **`ClassTransient` (`"TRANSIENT"`)**:
    - The failure is transient, environmental, or node-specific; repeating execution on the same or another worker has a high probability of success.
    - Examples: Transient network timeout, database lock contention, temporary downstream service unavailability, and task deadlines (execution timeouts via `context.DeadlineExceeded` or `domain.ErrTaskTimeout`, classified by `internal/executor/classify.go` func `Classify`, verified by `TestExecutor_Classify`).
    - Action: If `attempt_no < max_attempts`, job transitions to `RETRYING`; if `attempt_no >= max_attempts`, job transitions to `FAILED`.
 3. **`ClassUnknown` (`"UNKNOWN"`)**:
-   - The failure cause cannot be definitively determined from the process exit code or error string.
+   - The failure cause cannot be definitively determined from the process exit code or error string. In `container` tasks (ADR-0024 AM-2, OD-35 A), every other non-zero exit—including exit `126` or `127` without the docker-init `exec <command[0]> failed:` line—is `ClassUnknown`.
    - Action: Default policy treats `ClassUnknown` as retryable (`TRANSIENT` behavior) until `max_attempts` is exhausted. (Accepted by owner).
 4. **`ClassLeaseExpired` (`"LEASE_EXPIRED"`)**:
    - Stamped exclusively by the lease sweeper when an attempt expires without timely renewal and is marked `LOST`.

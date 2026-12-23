@@ -30,7 +30,7 @@ const (
 )
 
 var authReasons = []string{
-	"missing", "malformed",
+	causeMissing, "malformed",
 	storage.ErrTokenUnknown.Error(), storage.ErrTokenExpired.Error(), storage.ErrTokenRevoked.Error(), storage.ErrTokenClientDisabled.Error(),
 	causeCertNoNode, storage.ErrCredentialUnknown.Error(), storage.ErrCredentialRevoked.Error(), causeCertNodeMismatch,
 	causeEnrollMalformed, storage.ErrEnrollTokenInvalid.Error(), storage.ErrCredentialNotApproved.Error(),
@@ -50,8 +50,8 @@ type apiMetrics struct {
 	duration       *metrics.Histogram
 	authFailures   *metrics.Vec
 	rateLimited    *metrics.Vec
-	addressLimited *metrics.Vec // counted by V3-5k (ADR-0028 Section 18.4)
-	evictions      *metrics.Vec // counted by V3-5k (ADR-0028 Section 18.4)
+	addressLimited *metrics.Vec // counted by connLimiter (ADR-0028 Section 18.4)
+	evictions      *metrics.Vec // counted by connLimiter (ADR-0028 Section 18.4)
 }
 
 // WithMetrics registers the API series on reg and serves reg on GET /metrics.
@@ -79,10 +79,13 @@ func (s *Server) registerMetrics() {
 		metrics.Label{Name: "reason", Values: authReasons})
 	m.rateLimited = reg.NewCounter("minicloud_rate_limited_total", "Requests refused by a client or global limit.",
 		metrics.Label{Name: "limit", Values: []string{limitSubmitRate, limitClientOpenJobs, limitGlobalOpenJobs}})
-	m.addressLimited = reg.NewCounter("minicloud_address_limited_total", "Connections closed by the per-address limits.",
-		metrics.Label{Name: "reason", Values: []string{"conns", "banned"}})
+	m.addressLimited = reg.NewCounter("minicloud_address_limited_total", "Connections closed at accept by a connection limit or a ban.",
+		metrics.Label{Name: "reason", Values: []string{limitedConns, limitedBanned, limitedCap}})
 	m.evictions = reg.NewCounter("minicloud_limit_table_evictions_total", "Entries evicted from the full per-address limit table.",
-		metrics.Label{Name: "kind", Values: []string{"idle", "expired_ban", "active_ban"}})
+		metrics.Label{Name: "kind", Values: []string{evictedIdle, evictedExpiredBan, evictedActiveBan}})
+	if c := s.handler.connLimiter; c != nil {
+		c.limited, c.evictions = m.addressLimited, m.evictions
+	}
 }
 
 // metricsMiddleware counts every request by its registered route pattern (never the raw path, so

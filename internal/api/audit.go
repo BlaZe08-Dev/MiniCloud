@@ -79,10 +79,13 @@ func (h *Handler) noNodeCert(r *http.Request, route string) {
 
 // unauthenticated writes the one fixed 401 of Section 5.3 and logs the cause class, sampled. The line
 // carries the cause, the route pattern and the remote address, never a credential or the raw path.
-// It closes the connection so unauthenticated callers cannot hold LimitListener slots (V3-2e).
+// It closes the connection so unauthenticated callers cannot hold connection slots (V3-2e).
 // kind and cause are counted in minicloud_auth_failures_total (ADR-0028 Section 5.2).
 func (h *Handler) unauthenticated(w http.ResponseWriter, r *http.Request, kind, cause, route string) {
 	h.metrics.authFailures.Inc(kind, cause)
+	if cause != causeMissing { // no credential presented is not a failed one (ADR-0028 Section 18.4)
+		h.connLimiter.authFailed(r.RemoteAddr)
+	}
 	if n, due := h.authFails.record(cause); due {
 		slog.Warn("authentication failed", "cause", cause, "count", n, "route", route, "remote", r.RemoteAddr)
 	}

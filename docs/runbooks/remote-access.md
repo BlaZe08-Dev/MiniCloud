@@ -1,10 +1,10 @@
 # Runbook: Remote Developer Access and Offboarding
 
-Design: [ADR 0028](../adr/0028-operations-backup-metrics.md) Sections 18.1–18.3 (RA-1, RA-2, RA-4, RA-5) and [ADR 0025](../adr/0025-authentication-and-transport-security.md). Slice `V3-5h1`.
+Design: [ADR 0028](../adr/0028-operations-backup-metrics.md) Sections 18.1–18.4 (RA-1 to RA-5) and [ADR 0025](../adr/0025-authentication-and-transport-security.md). Slices `V3-5h1` and `V3-5k`.
 
 This runbook covers giving a developer remote access to a MiniCloud coordinator (`MINICLOUD_AUTH_MODE=on`), adding new listen addresses or certificate names, checking token expiry, and revoking access when someone leaves or loses a laptop. Steps are marked **Generic** (applies to any deployment) or **Owner setup** (the owner's two-machine setup from [Two-Place Network](two-place-network.md)).
 
-- **A public address is not ready until slice `V3-5k` ships.** Today MiniCloud has only a global connection cap (`MINICLOUD_MAX_CONNS`, default `256`) and no per-address connection limit or authentication-failure ban (`RA-3`). Until `V3-5k` lands, one host on the open internet can hold every connection slot and lock out all developers. Use a private VPN or LAN route until `V3-5k` is merged.
+- **A public address needs the limits of Section 7** (`RA-3`, slice `V3-5k`): they stop one internet host from taking every connection. They do **not** stop many attacking addresses at once (a botnet), or an attacker behind the same address as your developers. If you can, use a VPN: it keeps strangers from connecting at all.
 - **Keep secrets in `0600` files**, never on a command line or in shell history.
 - **Load the settings file before running `mc`:** every `mc` command below assumes you first sourced your admin `mc.env` (for example `. "$HOME/.config/minicloud-tls/mc.env"`, with `set -a; . ...; set +a` if the file omits `export`).
 
@@ -12,12 +12,12 @@ This runbook covers giving a developer remote access to a MiniCloud coordinator 
 
 ## 1. Routes the coordinator can listen on (**Generic**)
 
-With `MINICLOUD_AUTH_MODE=on`, `MINICLOUD_HTTP_ADDR` accepts a comma-separated list of `host:port` addresses (`RA-1`). Spaces around entries are trimmed; empty entries and duplicates are refused; every listed address must bind at startup or the coordinator exits `1` naming the failing address. `MINICLOUD_MAX_CONNS` is one total cap shared across all listeners. (In `MINICLOUD_AUTH_MODE=off`, every listed address must be a literal loopback IP.)
+With `MINICLOUD_AUTH_MODE=on`, `MINICLOUD_HTTP_ADDR` accepts a comma-separated list of `host:port` addresses (`RA-1`). Spaces around entries are trimmed; empty entries and duplicates are refused; every listed address must bind at startup or the coordinator exits `1` naming the failing address. Every entry needs a fixed port. `MINICLOUD_MAX_CONNS` is one total cap shared across all listeners, and so are the per-address limits (Section 7). (In `MINICLOUD_AUTH_MODE=off`, every listed address must be a literal loopback IP.)
 
 | Route | Coordinator listens on (`MINICLOUD_HTTP_ADDR`) | Server certificate SANs (`--host`) | Firewall | Developer's `mc.env` (`MINICLOUD_COORDINATOR_URL`) |
 |---|---|---|---|---|
 | **VPN** (any VPN) | `<lan-ip>:8443,<vpn-ip>:8443` | office DNS/IP and VPN DNS/IP | allow `8443/tcp` from the VPN range on the VPN interface | `https://<vpn-name>:8443` |
-| **Public address** *(not ready until `V3-5k`)* | `<public-or-forwarded-ip>:8443` | public DNS name | allow `8443/tcp` (per-address limits from `V3-5k` apply) | `https://<public-name>:8443` |
+| **Public address** (set the limits of Section 7 first) | `<public-or-forwarded-ip>:8443` | public DNS name | allow `8443/tcp` from anywhere | `https://<public-name>:8443` |
 | **Owner's laptop example** ([Two-Place Network](two-place-network.md)) | `0.0.0.0:8443` | `mc-coord`, `192.168.1.25`, `100.80.20.31`, `127.0.0.1` | per-interface `ufw` rules (`wlo1`, `tailscale0`) | `https://127.0.0.1:8443` on Zorin; `https://mc-coord:8443` on Mint |
 
 The private MiniCloud CA (`ca.crt`) remains the trust root in every route; publicly trusted ACME certificates are out of scope.
@@ -131,3 +131,41 @@ Revocation is immediate on the next request (tokens and node certificates are ch
    ```bash
    ./bin/mc admin audit --since 24h --limit 100
    ```
+
+---
+
+## 7. Choosing the limits (`RA-3`) (**Generic**)
+
+The coordinator checks every new connection by its source address, before TLS. The counts are shared by all listen addresses. All settings, their defaults and their valid values are in [Configuration](../configuration.md); the defaults are placeholders for one small office or home, not measured. Set them in `/etc/minicloud/coordinator.service.env` and restart the coordinator. A restart also clears every ban.
+
+| Setting | How to choose it |
+|---|---|
+| `MINICLOUD_MAX_CONNS_PER_ADDRESS` (`64`) | (people and workers behind your largest shared address) × 4, plus a margin. A worker holds about 2 connections, `mc` about 1 |
+| `MINICLOUD_AUTH_FAILURES_BEFORE_BAN` (`20`) within `MINICLOUD_AUTH_FAILURE_WINDOW` (`1m`) | high enough that one person with a wrong token file does not reach it. A worker whose MiniCloud certificate has expired does not count: it is refused and keeps retrying, but it does not get its address banned. Enroll it again or stop it. A certificate from another CA does count when the worker trusts the coordinator's server certificate (for example when its `ca.crt` was replaced after `ca init --force`) but still holds a node certificate of the old CA (it was not enrolled again): enroll those workers again, or stop them, before they get their address banned. (A worker that still has the old `ca.crt` normally rejects the coordinator's new server certificate first, so it never shows its own certificate and nothing is counted [confirmed by reading, not tested]. A worker with a revoked certificate stops by itself.) |
+| `MINICLOUD_AUTH_BAN_DURATION` (`5m`) | longer slows an attacker more, and also locks out everyone else behind that address for longer |
+| `MINICLOUD_LIMIT_IPV6_PREFIX` (`64`) | one host usually owns a whole `/64`. Use a shorter prefix such as `56` or `48` if attackers rotate through several |
+| `MINICLOUD_MAX_CONNS` (`256`) | the total for all addresses that are not exempt; larger than `MINICLOUD_MAX_CONNS_PER_ADDRESS`, or one address can still fill it |
+| `MINICLOUD_LIMIT_TABLE_MAX` (`100000`) | must be larger than `MINICLOUD_MAX_CONNS`. Measured memory: about 240 bytes per banned address (24 MB for a full default table); an address one failure short of the default ban holds about 1.1 KB (at most about 115 MB), and more with a higher ban number |
+
+`0` turns off `MINICLOUD_MAX_CONNS_PER_ADDRESS` or `MINICLOUD_AUTH_FAILURES_BEFORE_BAN`.
+
+**A shared address is one address.** The coordinator sees only the address a connection comes from:
+
+- **Office NAT:** 30 developers and 10 workers reach the coordinator from the office's one public address. They need about (30 + 10) × 4 = 160 connections, so the default `64` is too low. One laptop with a revoked token that keeps retrying can ban the whole office. The address is known and has no strangers behind it: put it in `MINICLOUD_LIMIT_EXEMPT_ADDRESSES`.
+- **Carrier NAT:** a developer on a mobile network shares an address with strangers, and it changes, so it cannot be exempted. Keep the limits high enough for several users. If a stranger behind the same address gets it banned, the developer waits for the ban to end or uses the VPN.
+- **VPN gateway or proxy:** if the gateway or a reverse proxy rewrites the source address, all its users arrive as the gateway's address. Exempt that address and set limits on the gateway or proxy itself. MiniCloud does not read `X-Forwarded-For`, because a client can forge it.
+
+**The allowlist.** An exempt address is never limited or banned and does not count for `MINICLOUD_MAX_CONNS`, so nothing but the operating system limits it. List only machines and networks you control, never a range with strangers in it.
+
+**You cannot lock yourself out on the coordinator machine.** Loopback is always exempt, so `mc` and a local worker that use `https://127.0.0.1:8443` work during a flood, with every slot taken, and after any number of failed logins. This holds only for a loopback URL: `mc` on the same machine that uses the LAN address is treated like any other address. For the same reason, a reverse proxy or port forwarder **on the coordinator machine** makes remote clients look like loopback and switches the limits off for them, so set limits there.
+
+**What a refused client sees:** the connection closes without an HTTP answer. Workers retry with backoff; `mc` reports a connection error. A worker behind a banned address keeps its certificate and approval and works again when the ban ends.
+
+**What to look at:** the log lines `connection closed by the per-address limits` (`address`, `reason` `conns` or `banned`; at most one a minute per address), `connection closed: MINICLOUD_MAX_CONNS connections are open`, and `limit table full of bans`; and the metrics `minicloud_address_limited_total{reason}` (`conns`, `banned`, or `cap` when `MINICLOUD_MAX_CONNS` is full) and `minicloud_limit_table_evictions_total{kind}`. Metrics never hold an address.
+
+**Still not covered:**
+
+- A botnet: each address stays under its own limit, and together they can fill `MINICLOUD_MAX_CONNS`. Exempt addresses still connect; everyone else is shut out while it lasts. With more attacking addresses than `MINICLOUD_LIMIT_TABLE_MAX`, some bans also end early.
+- An attacker behind the same address as a developer: they share one count and one ban.
+- Somebody with an old, expired MiniCloud certificate (the public part is enough): their failed handshakes never start a ban. They get no access, and the connection limits still apply.
+- Traffic that fills the network link or the kernel before the coordinator accepts it. That is for the firewall or provider.

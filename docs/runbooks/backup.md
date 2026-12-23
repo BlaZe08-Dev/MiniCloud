@@ -223,3 +223,13 @@ sudo find /srv/minicloud/archive /srv/minicloud/quarantine -maxdepth 1 -type f -
 | **User disk quota** on `mcbackup` (`quota` / `xfs_quota` with `usrquota`) | Caps total blocks/inodes owned by `mcbackup` on the shared filesystem | No repartitioning needed, but `mcbackup` still shares the underlying pool's free space and requires enabling filesystem quotas. |
 
 **Recommendation:** put `/srv/minicloud/incoming` on a **separate small filesystem** (for example, a 2–4 GiB LVM logical volume or partition, sized to hold a few days of dumps) so a full drop box can never affect `archive/` or `/`. Use a `mcbackup` user quota only if the host layout cannot accommodate a separate mount.
+
+---
+
+### Known limit: unencrypted backups on a stolen machine
+
+By owner decision (OD-60, [ADR-0028](../adr/0028-operations-backup-metrics.md) Section 3.6), backup `.dump` files are **not encrypted**; they are protected by `0600`/`0700` file and directory permissions only. A stolen second machine (Mint) therefore holds readable backups containing job payloads, task outputs, and API/node token digests. (A stolen Zorin also holds `ca.key` and the live PostgreSQL database.)
+
+**What you can do:**
+- Use full-disk encryption (LUKS) on both machines so a powered-off stolen laptop cannot be read.
+- If a second machine is lost or stolen while unlocked or unencrypted, treat all API tokens, node credentials, and job data in the backups as compromised: revoke the node (`mc admin node revoke`), rotate API tokens, and re-initialize the CA if Zorin was compromised.

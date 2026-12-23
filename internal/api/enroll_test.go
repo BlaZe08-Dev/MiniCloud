@@ -41,6 +41,17 @@ type mtlsEnv struct {
 
 func newMTLSEnv(t *testing.T, opts ...api.Option) *mtlsEnv {
 	t.Helper()
+	return newMTLSEnvServedBy(t, func(s *api.Server, tlsCfg *tls.Config) *httptest.Server {
+		srv := httptest.NewUnstartedServer(s.Handler())
+		srv.TLS = tlsCfg
+		srv.StartTLS()
+		return srv
+	}, opts...)
+}
+
+// newMTLSEnvServedBy is newMTLSEnv with the server started by serve.
+func newMTLSEnvServedBy(t *testing.T, serve func(*api.Server, *tls.Config) *httptest.Server, opts ...api.Option) *mtlsEnv {
+	t.Helper()
 	now := time.Now()
 	dir := t.TempDir()
 	ca := pkitest.NewCA(t, now)
@@ -57,9 +68,7 @@ func newMTLSEnv(t *testing.T, opts ...api.Option) *mtlsEnv {
 	}
 	repo := storage.NewInMemoryRepository()
 	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
-	srv := httptest.NewUnstartedServer(api.NewServer("0.0.0.0:8080", svc, append([]api.Option{api.WithAuth(repo), api.WithNodeIssuer(iss)}, opts...)...).Handler())
-	srv.TLS = tlsCfg
-	srv.StartTLS()
+	srv := serve(api.NewServer("0.0.0.0:8080", svc, append([]api.Option{api.WithAuth(repo), api.WithNodeIssuer(iss)}, opts...)...), tlsCfg)
 	t.Cleanup(srv.Close)
 	e := &mtlsEnv{t: t, repo: repo, ca: ca, caFile: caF.Cert, srv: srv}
 	raw, hash, _ := storage.NewAPIToken()

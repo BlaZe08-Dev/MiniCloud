@@ -103,6 +103,9 @@ func coordinatorStopped() error {
 		return fmt.Errorf("cannot check that the coordinator is stopped: %w", err)
 	}
 	for _, addr := range addrs {
+		if config.IsRandomPort(addr) {
+			return fmt.Errorf("cannot check that the coordinator is stopped: MINICLOUD_HTTP_ADDR address %q has no fixed port", addr)
+		}
 		ln, err := net.Listen("tcp", addr)
 		if errors.Is(err, syscall.EADDRINUSE) {
 			return fmt.Errorf("MINICLOUD_HTTP_ADDR %s is in use; stop the coordinator before replacing the CA", addr)
