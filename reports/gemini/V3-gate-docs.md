@@ -45,3 +45,25 @@ Docs-only task (no product code changed; branched from `agent/gemini/V3-5k-audit
 
 - `make gate` on `b39854f`: `GATE PASSED (269 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)` (`PASS 1232 SKIP 269 FAIL 0`, `DB COVERAGE OK: 835 database skips, each in exactly one target`).
 - `make test-docs` (run last after this report): passed.
+
+## Fix round 1
+
+Merged `origin/main` (containing V3-5k, PR #190) and fixed all 8 items from review on commit `ca8b6d9`:
+
+| # | Item | File Updated | Code / Record Line Compared With |
+|---|---|---|---|
+| 1 | `limits.pids` default `256` (not `64`); re-checked all other Section 5 container limits | `docs/security/field-limits.md` | `internal/executor/container/container.go:31-93` (`DefaultPIDs = 256` at line 72; `MaxImageBytes`, `MinCommandArgs`..`MaxTmpfsMB`, `MinMemoryMB`, `TmpfsReserveMB`) |
+| 2 | F7 rewrite: try 1 slept 18 s (too short), try 2 slept 35 s (20–49 s required); sweeper opened outage grace, no lease expired, attempt 1 (`job_6_59f418892505`) committed after wake-up; `TestWorker_CertRenew_ClockJump` noted as separate automated test | `docs/fault-injection-plan.md` | `docs/runs/2026-12-18-two-machine.md:328-354`; `internal/worker/` (`TestWorker_CertRenew_ClockJump`) |
+| 3 | Step 12 `mc-coord`: two lines kept (Wi-Fi first, Tailscale second), nothing edited on travel except case F3; `grep -q` command adds only the first line, point to `two-place-network.md` Section 3 for the second | `docs/runbooks/remote-worker.md` | `docs/runbooks/two-place-network.md` Section 3 & F3; `docs/post-v1/OPEN_DECISIONS.md` (OD-63 A) |
+| 4 | Section 7 SEC-028: conflicting background sweeper/reaper loops and process-local lease sweeper startup grace / database outage grace state | `docs/runbooks/coordinator.md` | `docs/security/findings.md:523-532` (SEC-028) |
+| 5 | Known limits: backups on a second machine are not encrypted by MiniCloud, protected only by `0600` file permissions (use full-disk encryption yourself) | `README.md` | `scripts/backup-db.sh`, `docs/post-v1/OPEN_DECISIONS.md` (OD-60) |
+| 6 | SEC-004 rows (lines 39, 42, 51, 139): fixed for `MINICLOUD_AUTH_MODE=on`, accepted risk for `off` on loopback only ("Coordinator machine compromised" row left untouched) | `docs/security/threat-model.md` | `docs/security/findings.md:16` (SEC-004), `internal/config/config.go` |
+| 7 | Lock order updated to include `nodes`: `jobs -> nodes -> workers -> attempts -> results -> job_events -> audit_events` (`nodes` `FOR NO KEY UPDATE` only for jobs with memory demand) | `docs/schema.md` | `internal/storage/postgres/admission.go:23-24`, ADR-0022 Section 7.4 |
+| 8 | Round-robin summary: places jobs across eligible worker slots that fit the job's requirements | `README.md` | `internal/storage/postgres/admission.go` (V2-3c) |
+
+`docs/security/v3-gate.md` was checked against all 8 items and had no conflicting statements.
+
+### Gates (Fix round 1)
+
+- `make gate` on `ca8b6d9`: `GATE PASSED (269 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)` (`PASS 1232 SKIP 269 FAIL 0`, `DB COVERAGE OK: 835 database skips, each in exactly one target`).
+- `make test-docs` (run last after this report): passed.
