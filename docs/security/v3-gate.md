@@ -1,6 +1,6 @@
 # V3 gate: what it must prove, and what is open
 
-Written by task V3-GATE-PLAN (2026-12-23) against `main` at `15621e4`. **The gate has not been run.** This is the plan for it: no line here is a gate result.
+Written by task V3-GATE-PLAN (2026-12-23) against `main` at `15621e4`. This is the plan for the gate. **The gate is not complete:** steps 1 to 9 passed on 2026-12-24, steps 10 to 12 are open (row B6).
 
 **Status words**
 
@@ -21,7 +21,7 @@ The V3 gate cannot pass today. Status after V3-GATE-DOCS and V3-GATE-G1 (2026-12
 | B3 | Closed: the `v1.4.0` rollback run passed on schema 17. A rollback loses authentication and TLS; see the row | G-34 |
 | B4 | Closed: `docs/runbooks/coordinator-compromised.md` and its tested SQL exist and were rehearsed on one machine | G-31 |
 | B5 | Closed: README, `AGENTS.md`, the threat model and the test plan are updated (V3-GATE-DOCS, V3-GATE-G1) | G-35, Section 3 |
-| B6 | All suites must run on one release commit, including `make test-docker`, which has no recorded run after V3-3c2 | Section 6 |
+| B6 | Open. Steps 1 to 9 of Section 6 passed on `0165f8a`, `make test-docker` included (42 passed, 0 skipped): `docs/runs/2026-12-24-v3-gate-run.md`. Still open, for the owner: `make test-outage` (step 10), both laptops (step 11), the release build after the tag (step 12) | Section 6 |
 
 B4 and B5 are not named in the roadmap's gate row. They are commitments of accepted ADRs; the owner kept B4 before the release (Section 8, answer 4).
 
