@@ -93,6 +93,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-5h1 | RA-1 several listen addresses (`internal/config`, `internal/api`, `cmd/coordinator`), `docs/runbooks/remote-access.md` (RA-2, RA-4, RA-5), doc fixes (`coordinator.md`, `two-place-network.md`, `configuration.md`, ADR-0028 8/14.3, ADR-0025 AM-13) | Gemini (gemini) | Claude Code | agent/gemini/V3-5h1 | done, awaiting audit |
 | V3-5h1-audit | Audit V3-5h1 several listen addresses (RA-1), shared cap, remote-access runbook | Claude Code (claude) | Gemini | agent/claude/V3-5h1-audit | done; F1 to F3 fixed on the audit branch, F4 accepted, F6 in V3-5k; ready to merge |
 | V3-5b-audit | Audit V3-5b restore drill, backup snapshot, restore runbook, and README index | Claude Code (claude) | Gemini | agent/gemini/V3-5b-audit | fix round 2 done (V3-5b-fix2: H1, H2, H3) |
+| V3-5k | Per-address limits (RA-3, ADR-0028 Section 18.4): connection limit, ban after failed authentications, allowlist, IPv6 prefix, bounded table, two metrics, AM-16, runbook "choosing the limits"; V3-5h1-audit F6 (fixed ports) | Claude Code (claude) | Gemini | agent/claude/V3-5k | done, awaiting audit |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -514,6 +515,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5b-audit`, from `origin/agent/claude/V3-5b` (`0d6eb6f`) + `origin/main` (`b73ae20`). Status: fix round 2 done (V3-5b-fix2).
 - Owned files: `tests/integration/restore_drill_audit_test.go`, `docs/runbooks/restore.md`, `docs/runbooks/README.md`, `docs/agents/reviews/V3-5b-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5b-audit.md`.
 - Fix round 2 (`V3-5b-fix2`): H1 (`scripts/backup-counts.sql` `ORDER BY line COLLATE "C"`, `LC_ALL=C sort` in `scripts/restore-drill.sh` and `docs/runbooks/restore.md` Part B3), H2 (`scripts/backup-mover.sh` cross-FS atomic staging via `.tmp-move.*` + checksum + `sync` + `mv -n`, stale temp cleanup, and `repair_broken_archive_dump` without replacing valid archived dumps), H3 (`cp --reflink=never` real copy on same FS too for `archive/` and `quarantine/`, `set_archive_meta` failing on `chmod`/`touch` errors, `check_archive_ownership` alert, and one-time `chown`/`chmod` in `docs/runbooks/backup.md`), plus tests in `tests/integration/restore_drill_audit_test.go` with 5 mutation proofs.
+
+### V3-5k — Per-address limits at accept (RA-3)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5k`, from `agent/claude/V3-5h1-audit` (`bf780e4`). Status: done, awaiting audit.
+- Goal: ADR-0028 slice V3-5k (Section 18.4, the two metrics of Section 5.2, AM-16): seven settings with validation and no hard-coded limits (`0` turns the connection limit or the ban off), the limits checked at accept and shared by all listen addresses, exempt addresses and loopback outside the table and the global cap, a full cap closes a connection at once; F6 of V3-5h1-audit.
+- Owned files: `internal/api/connlimit.go`, `internal/api/limits.go`, `internal/api/server.go`, `internal/api/metrics.go`, `internal/api/audit.go`, `internal/api/auth.go`, `internal/api/handlers.go` (one field, two comments), `internal/config/config.go`, `cmd/coordinator/main.go`, `cmd/coordinator/ca.go`, their tests, `tests/integration/addr_limits_e2e_pg_test.go`, `tests/db-integration-tests.list`, `docs/configuration.md`, `docs/protocol.md`, `docs/runbooks/remote-access.md`, `docs/runbooks/coordinator.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5k.md`.
 
 ## Done
 

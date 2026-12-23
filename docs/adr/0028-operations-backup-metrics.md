@@ -846,6 +846,14 @@ The private CA stays the trust root in every route; developers get `ca.crt` alon
   - no token or path appears in the log line.
 - **Audit:** Gemini audits V3-5k (`AGENTS.md` section 7).
 
+**Implementation notes (V3-5k, `internal/api/connlimit.go`):**
+- **What counts as a failed authentication:** every 401 for a presented credential (API token, enrollment token, node certificate), and a client certificate refused in the TLS handshake (another CA, expired, or without its private key). A request with **no** credential does not count: it is not a bad token, and an old worker without a certificate would otherwise ban its whole office. A 403 does not count.
+- **The window slides:** a ban starts when the configured number of failures lies within any window of that length. Failures while banned do not extend the ban.
+- **Connections already open** when a ban starts stay open; the ban applies at accept. A failed authentication closes its own connection.
+- **An entry is dropped** as soon as it has no connection, no recent failure and no ban, so the table holds only addresses that matter.
+- **A full global cap** has no metric (Section 5.2 defines none). It is logged at most once a minute. The per-address log interval is also one minute [Proposed; placeholder].
+- **A silent peer** counts for its address and is closed after `ReadHeaderTimeout` (2 s), which also bounds the TLS handshake.
+
 ## 19. Zorin works alone
 
 **Requirement** [Decided: owner, 2026-12-18]: Zorin runs a local worker, started automatically with the coordinator under systemd, so jobs run with no network at all. Mint is an optional extra worker. Backups stay local first and are copied to Mint when it is reachable (Section 3.5 already works that way).
