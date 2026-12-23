@@ -509,6 +509,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Owned files: `tests/integration/restore_drill_audit_test.go`, `docs/runbooks/restore.md`, `docs/runbooks/README.md`, `docs/agents/reviews/V3-5b-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5b-audit.md`.
 - Fix round 2 (`V3-5b-fix2`): H1 (`scripts/backup-counts.sql` `ORDER BY line COLLATE "C"`, `LC_ALL=C sort` in `scripts/restore-drill.sh` and `docs/runbooks/restore.md` Part B3), H2 (`scripts/backup-mover.sh` cross-FS atomic staging via `.tmp-move.*` + checksum + `sync` + `mv -n`, stale temp cleanup, and `repair_broken_archive_dump` without replacing valid archived dumps), H3 (`cp --reflink=never` real copy on same FS too for `archive/` and `quarantine/`, `set_archive_meta` failing on `chmod`/`touch` errors, `check_archive_ownership` alert, and one-time `chown`/`chmod` in `docs/runbooks/backup.md`), plus tests in `tests/integration/restore_drill_audit_test.go` with 5 mutation proofs.
 
+### V3-5h2-audit — Audit V3-5h2 ordered coordinator URLs in the worker and `mc` (RA-6)
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5h2-audit`, from `origin/agent/claude/V3-5h2` (`e738088`) + `origin/main` (`b73ae20`..HEAD). Status: CHANGES REQUIRED (1 minor finding: `F-V3-5h2-audit-1` default port `:443` duplicate check in `ParseCoordinatorURLs`).
+- Owned files: `internal/pki/failover_audit_test.go`, `internal/worker/failover_audit_test.go`, `tests/faultinject/url_failover_audit_test.go`, `tests/security-tests.list` (one line), `docs/agents/reviews/V3-5h2-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5h2-audit.md`.
+
 ## Done
 
 | ID | Title | Merged in |
