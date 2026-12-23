@@ -24,3 +24,10 @@ Gates after final test commit (`cef21d4`):
 - `flock ~/.minicloud-heavy.lock make test-db`: `PASS 422 SKIP 0 FAIL 0`.
 - `flock ~/.minicloud-heavy.lock make test-security`: `PASS 93 SKIP 0 FAIL 0`.
 - `make test-docs`: passed after `d98a9b1`.
+
+## Close round (`V3-5k-close`)
+
+- Merged `origin/main` (`8970e7e`, V3-GATE-PLAN), keeping both sides of `docs/agents/TASKS.md`.
+- Applied the two post-review updates: narrowed the `ca init --force` sentence in `docs/runbooks/remote-access.md` (`MINICLOUD_AUTH_FAILURES_BEFORE_BAN` row, labeled `confirmed by reading, not tested`), and added the `[Proposed]` cap for exempt connections in `docs/agents/TASKS.md`.
+- Updated `docs/security/v3-gate.md` so B1 and G-32 are marked met once `agent/gemini/V3-5k-audit` is merged, and ADR-0028 AM-16 is marked applied (with V3-5k).
+- Gate on merged tip (`6bed8ee`): `GATE PASSED (269 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)` (`PASS 1232 SKIP 269 FAIL 0`), `make test-docs` passed.
