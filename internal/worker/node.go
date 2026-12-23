@@ -118,7 +118,7 @@ func newSessionID() (string, error) {
 
 // postNode sends one node request and reads at most 64 KiB of the answer (D12).
 func (a *Agent) postNode(ctx context.Context, path string, body []byte) (int, http.Header, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.CoordinatorURL+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.coordBase()+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, nil, err
 	}

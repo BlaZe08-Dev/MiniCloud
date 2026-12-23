@@ -183,7 +183,7 @@ func NodeClientTransport(coordinatorURL, caFile string, cert *tls.Certificate) (
 		return rt, err
 	}
 	if cert != nil {
-		rt.(noRedirect).base.(*http.Transport).TLSClientConfig.Certificates = []tls.Certificate{*cert}
+		httpTransport(rt).TLSClientConfig.Certificates = []tls.Certificate{*cert}
 	}
 	return rt, nil
 }
@@ -195,7 +195,7 @@ func NodeClientTransportFunc(coordinatorURL, caFile string, cert func() *tls.Cer
 	if err != nil || rt == nil {
 		return rt, err
 	}
-	rt.(noRedirect).base.(*http.Transport).TLSClientConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+	httpTransport(rt).TLSClientConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 		return cert(), nil
 	}
 	return rt, nil

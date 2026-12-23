@@ -60,6 +60,9 @@ func CheckDatabaseURL(raw, allowedName string) error {
 
 // CheckLoopbackURL refuses a coordinator URL whose host is not a loopback address.
 func CheckLoopbackURL(raw string) error {
+	if strings.Contains(raw, ",") {
+		return fmt.Errorf("mcbench takes one coordinator URL; the ordered list (ADR-0028 RA-6) is for the worker and mc only")
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("coordinator URL does not parse")

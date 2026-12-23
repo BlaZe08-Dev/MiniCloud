@@ -42,15 +42,16 @@ func getHTTPTimeout() (time.Duration, error) {
 	return d, nil
 }
 
-// client returns the HTTP client for url (ADR-0025 Section 4.4): today's default client for an http
-// URL without MINICLOUD_CA_FILE; for https, TLS 1.3 trusting only that CA, redirects refused, and the
-// API token (pki.APIToken, Section 5.5) sent as a bearer token.
-func client(url string) (*http.Client, error) {
+// client returns the HTTP client for coordURL (ADR-0025 Section 4.4): today's default client for an
+// http URL without MINICLOUD_CA_FILE; for https, TLS 1.3 trusting only that CA, redirects refused, and
+// the API token (pki.APIToken, Section 5.5) sent as a bearer token. coordURL may be an ordered list
+// (ADR-0028 RA-6): requests are built on its first entry and sent to the entry that last worked.
+func client(coordURL string) (*http.Client, error) {
 	timeout, err := getHTTPTimeout()
 	if err != nil {
 		return nil, err
 	}
-	rt, err := pki.ClientTransport(url, os.Getenv("MINICLOUD_CA_FILE"))
+	rt, err := pki.ClientTransport(coordURL, os.Getenv("MINICLOUD_CA_FILE"))
 	if err != nil {
 		return nil, err
 	}
@@ -64,20 +65,20 @@ func client(url string) (*http.Client, error) {
 	return &http.Client{Transport: pki.WithBearer(rt, tok), Timeout: timeout}, nil
 }
 
-func get(url string) (*http.Response, error) {
-	c, err := client(url)
+func get(coordURL, path string) (*http.Response, error) {
+	c, err := client(coordURL)
 	if err != nil {
 		return nil, err
 	}
-	return c.Get(url)
+	return c.Get(pki.FirstCoordinatorURL(coordURL) + path)
 }
 
-func post(url, contentType string, body io.Reader) (*http.Response, error) {
-	c, err := client(url)
+func post(coordURL, path, contentType string, body io.Reader) (*http.Response, error) {
+	c, err := client(coordURL)
 	if err != nil {
 		return nil, err
 	}
-	return c.Post(url, contentType, body)
+	return c.Post(pki.FirstCoordinatorURL(coordURL)+path, contentType, body)
 }
 
 func main() {
@@ -125,7 +126,8 @@ Usage:
   mc admin worker drain <worker_id> [--wait [--timeout 10m]] | mc admin worker undrain <worker_id>
 
 Environment Variables:
-  MINICLOUD_COORDINATOR_URL   Coordinator HTTP API base URL (default: http://127.0.0.1:8080)
+  MINICLOUD_COORDINATOR_URL   Coordinator HTTP API base URL (default: http://127.0.0.1:8080), or an
+                              ordered comma-separated list of https URLs tried in turn
   MINICLOUD_CA_FILE           CA certificate for an https coordinator URL (required with https)
   MINICLOUD_TOKEN_FILE        file holding the API token (mode 0600, preferred); https only
   MINICLOUD_TOKEN             the API token itself, when no token file is set; https only
@@ -139,7 +141,7 @@ func handleSubmit(args []string) {
 	payload := fs.String("payload", "{}", "JSON payload string")
 	timeoutSec := fs.Int("timeout", 60, "Task execution timeout in seconds")
 	maxAttempts := fs.Int("max-attempts", 0, "Maximum execution attempts (0 = the coordinator's default, MINICLOUD_DEFAULT_MAX_ATTEMPTS)")
-	coordURL := fs.String("coordinator-url", getCoordinatorURL(), "Coordinator URL")
+	coordURL := fs.String("coordinator-url", getCoordinatorURL(), "Coordinator URL, or an ordered comma-separated list of https URLs")
 
 	if err := fs.Parse(args); err != nil {
 		exitFunc(1)
@@ -169,7 +171,7 @@ func handleSubmit(args []string) {
 	}
 	reqBody, _ := json.Marshal(req)
 
-	resp, err := post(*coordURL+"/v1/jobs", "application/json", bytes.NewReader(reqBody))
+	resp, err := post(*coordURL, "/v1/jobs", "application/json", bytes.NewReader(reqBody))
 	if err != nil {
 		fmt.Fprintf(stderr, "Error submitting job: %v\n", err)
 		exitFunc(1)
@@ -206,7 +208,7 @@ func handleGet(args []string) {
 	jobID := args[0]
 	coordURL := getCoordinatorURL()
 
-	resp, err := get(fmt.Sprintf("%s/v1/jobs/%s", coordURL, jobID))
+	resp, err := get(coordURL, "/v1/jobs/"+jobID)
 	if err != nil {
 		fmt.Fprintf(stderr, "Error querying job: %v\n", err)
 		exitFunc(1)
@@ -259,7 +261,7 @@ func handleGet(args []string) {
 
 // fetchAttempts reads GET /v1/jobs/{id}/attempts.
 func fetchAttempts(coordURL, jobID string) ([]*domain.Attempt, error) {
-	resp, err := get(fmt.Sprintf("%s/v1/jobs/%s/attempts", coordURL, jobID))
+	resp, err := get(coordURL, "/v1/jobs/"+jobID+"/attempts")
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +288,7 @@ func handleAttempts(args []string) {
 	jobID := args[0]
 	coordURL := getCoordinatorURL()
 
-	resp, err := get(fmt.Sprintf("%s/v1/jobs/%s/attempts", coordURL, jobID))
+	resp, err := get(coordURL, "/v1/jobs/"+jobID+"/attempts")
 	if err != nil {
 		fmt.Fprintf(stderr, "Error querying attempts: %v\n", err)
 		exitFunc(1)
@@ -329,7 +331,7 @@ func handleAttempts(args []string) {
 
 func handleWorkers(args []string) {
 	coordURL := getCoordinatorURL()
-	resp, err := get(coordURL + "/v1/workers")
+	resp, err := get(coordURL, "/v1/workers")
 	if err != nil {
 		fmt.Fprintf(stderr, "Error querying workers: %v\n", err)
 		exitFunc(1)

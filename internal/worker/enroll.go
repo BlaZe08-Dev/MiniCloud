@@ -101,7 +101,10 @@ func (a *Agent) setupTLS() error {
 	if rt, err = pki.NodeClientTransportFunc(a.cfg.CoordinatorURL, a.cfg.CAFile, a.nodeCert.Load); err != nil {
 		return err
 	}
-	a.httpClient.Transport = distrustGate{rejectWatch{rt, a}, a}
+	// RA-6: every URL tried goes through the gate, so nothing reaches any URL after a distrust.
+	a.httpClient.Transport = pki.WrapAttempts(rt, func(b http.RoundTripper) http.RoundTripper {
+		return distrustGate{rejectWatch{b, a}, a}
+	})
 	return nil
 }
 
@@ -123,7 +126,7 @@ func (w rejectWatch) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // enrollStatus calls GET /v1/enroll/status and returns the HTTP status and the state.
 func (a *Agent) enrollStatus(ctx context.Context) (int, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.cfg.CoordinatorURL+"/v1/enroll/status", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.coordBase()+"/v1/enroll/status", nil)
 	if err != nil {
 		return 0, "", err
 	}
@@ -268,7 +271,7 @@ func (a *Agent) requestRenewal(ctx context.Context) (*signedPair, error) {
 		return nil, err
 	}
 	body, _ := json.Marshal(map[string]string{"csr": string(csrPEM)})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.CoordinatorURL+"/v1/enroll/renew", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.coordBase()+"/v1/enroll/renew", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -425,7 +428,7 @@ func Enroll(ctx context.Context, cfg *config.WorkerConfig, token, displayName st
 		return "", "", err
 	}
 	body, _ := json.Marshal(map[string]string{"token": token, "node_id": nodeID, "display_name": displayName, "csr": string(csrPEM)})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.CoordinatorURL+"/v1/enroll", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, pki.FirstCoordinatorURL(cfg.CoordinatorURL)+"/v1/enroll", bytes.NewReader(body))
 	if err != nil {
 		return "", "", err
 	}
