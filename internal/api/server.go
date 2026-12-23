@@ -135,7 +135,7 @@ func NewServer(addr string, coord *coordinator.Service, opts ...Option) *Server 
 		IdleTimeout:       60 * time.Second,
 	}
 	if h.connLimiter != nil {
-		s.httpServer.ConnState = h.connLimiter.countRejectedCert
+		s.httpServer.ConnState = func(c net.Conn, st http.ConnState) { h.connLimiter.countRejectedCert(c, st, h.issuer) }
 	}
 
 	return s

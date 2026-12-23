@@ -79,8 +79,8 @@ func (s *Server) registerMetrics() {
 		metrics.Label{Name: "reason", Values: authReasons})
 	m.rateLimited = reg.NewCounter("minicloud_rate_limited_total", "Requests refused by a client or global limit.",
 		metrics.Label{Name: "limit", Values: []string{limitSubmitRate, limitClientOpenJobs, limitGlobalOpenJobs}})
-	m.addressLimited = reg.NewCounter("minicloud_address_limited_total", "Connections closed by the per-address limits.",
-		metrics.Label{Name: "reason", Values: []string{limitedConns, limitedBanned}})
+	m.addressLimited = reg.NewCounter("minicloud_address_limited_total", "Connections closed at accept by a connection limit or a ban.",
+		metrics.Label{Name: "reason", Values: []string{limitedConns, limitedBanned, limitedCap}})
 	m.evictions = reg.NewCounter("minicloud_limit_table_evictions_total", "Entries evicted from the full per-address limit table.",
 		metrics.Label{Name: "kind", Values: []string{evictedIdle, evictedExpiredBan, evictedActiveBan}})
 	if c := s.handler.connLimiter; c != nil {

@@ -102,6 +102,16 @@ func (e *limitedEnv) refused(cert *tls.Certificate, tok string) bool {
 	return err != nil
 }
 
+// refusedCert is an attempt that presents c and must be refused.
+func (e *limitedEnv) refusedCert(c tls.Certificate) func() {
+	return func() {
+		e.t.Helper()
+		if !e.refused(&c, "") {
+			e.t.Error("the certificate was accepted")
+		}
+	}
+}
+
 var banLimits = api.ConnLimits{MaxConns: 100, MaxConnsPerAddress: 50, AuthFailuresBeforeBan: 3,
 	AuthFailureWindow: time.Minute, AuthBanDuration: 5 * time.Minute,
 	Exempt: []netip.Prefix{netip.MustParsePrefix("192.0.2.10/32")}}
@@ -114,6 +124,7 @@ func TestConnLimits_WhatCountsAsFailedAuthentication(t *testing.T) {
 	unknownEnroll, _, _ := storage.NewEnrollToken()
 	other := pkitest.NewCA(t, time.Now())
 	otherCert := other.Client(t, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	expiredFrom, expiredTo := time.Now().Add(-4*time.Minute), time.Now().Add(-time.Minute) // inside the CA's validity
 
 	for _, tc := range []struct {
 		name  string
@@ -141,9 +152,28 @@ func TestConnLimits_WhatCountsAsFailedAuthentication(t *testing.T) {
 		{"certificate of another CA", true, func(e *limitedEnv) func() {
 			return func() { e.refused(&otherCert, "") }
 		}},
-		{"expired certificate", true, func(e *limitedEnv) func() {
-			c := e.ca.Client(e.t, time.Now().Add(-2*time.Hour), time.Now().Add(-time.Hour))
-			return func() { e.refused(&c, "") }
+		{"expired certificate of our CA", false, func(e *limitedEnv) func() {
+			return e.refusedCert(e.ca.Client(e.t, expiredFrom, expiredTo))
+		}},
+		// other has the same subject name as our CA; only the signature tells them apart.
+		{"expired certificate of another CA", true, func(e *limitedEnv) func() {
+			return e.refusedCert(other.Client(e.t, expiredFrom, expiredTo))
+		}},
+		{"expired certificate of another CA, sent with one of ours", true, func(e *limitedEnv) func() {
+			c := other.Client(e.t, expiredFrom, expiredTo)
+			c.Certificate = append(c.Certificate, e.ca.Client(e.t, expiredFrom, expiredTo).Certificate...)
+			return e.refusedCert(c)
+		}},
+		{"expired server certificate of our CA", true, func(e *limitedEnv) func() {
+			certPEM, keyPEM := e.ca.ServerValid(e.t, expiredFrom, expiredTo, "127.0.0.1")
+			c, err := tls.X509KeyPair(certPEM, keyPEM)
+			if err != nil {
+				e.t.Fatal(err)
+			}
+			return e.refusedCert(c)
+		}},
+		{"certificate of our CA not valid yet", true, func(e *limitedEnv) func() {
+			return e.refusedCert(e.ca.Client(e.t, time.Now().Add(time.Hour), time.Now().Add(2*time.Hour)))
 		}},
 		{"certificate without its key", true, func(e *limitedEnv) func() {
 			c := *e.approvedNode(nid(1)).cert

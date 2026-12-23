@@ -76,7 +76,7 @@ func newLimitRig(t *testing.T, lim ConnLimits) *limitRig {
 	r := &limitRig{t: t, c: NewConnLimiter(lim), now: time.Unix(1_800_000_000, 0)}
 	r.c.now = func() time.Time { return r.now }
 	reg := metrics.NewRegistry()
-	r.limited = reg.NewCounter("limited", "", metrics.Label{Name: "reason", Values: []string{limitedConns, limitedBanned}})
+	r.limited = reg.NewCounter("limited", "", metrics.Label{Name: "reason", Values: []string{limitedConns, limitedBanned, limitedCap}})
 	r.evictions = reg.NewCounter("evictions", "", metrics.Label{Name: "kind", Values: []string{evictedIdle, evictedExpiredBan, evictedActiveBan}})
 	r.c.limited, r.c.evictions = r.limited, r.evictions
 	return r
@@ -159,6 +159,9 @@ func TestConnLimiter_AddressCannotFillTheCap(t *testing.T) {
 	}
 	if got := r.limited.Value(limitedConns); got != 8 {
 		t.Errorf("limited{conns} = %v, want 8: a full global cap is not a per-address limit", got)
+	}
+	if got := r.limited.Value(limitedCap); got != 1 {
+		t.Errorf("limited{cap} = %v, want 1", got)
 	}
 	last.Close()
 	r.want("10.0.0.4", true)

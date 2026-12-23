@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BlaZe08-Dev/MiniCloud/internal/metrics"
+	"github.com/BlaZe08-Dev/MiniCloud/internal/pki"
 )
 
 // Connection limits applied at accept, before TLS and before any route (ADR-0025 Section 8.3,
@@ -27,6 +28,7 @@ const limitLogInterval = time.Minute
 const (
 	limitedConns  = "conns"
 	limitedBanned = "banned"
+	limitedCap    = "cap" // MINICLOUD_MAX_CONNS is full
 
 	evictedIdle       = "idle"
 	evictedExpiredBan = "expired_ban"
@@ -176,6 +178,7 @@ func (c *ConnLimiter) admit(key netip.Prefix) bool {
 		logIt := due(&c.lastCapLog, now)
 		c.settle(e, now)
 		c.mu.Unlock()
+		c.limited.Inc(limitedCap)
 		if logIt {
 			slog.Warn("connection closed: MINICLOUD_MAX_CONNS connections are open", "max_conns", c.lim.MaxConns)
 		}
@@ -347,10 +350,12 @@ func keyString(p netip.Prefix) string {
 	return p.String()
 }
 
-// countRejectedCert is the http.Server ConnState hook that counts a client certificate refused in the
-// TLS handshake (wrong CA, expired, or without its private key), which never reaches a handler. A
-// closed connection's Handshake returns the stored result and does no I/O.
-func (c *ConnLimiter) countRejectedCert(conn net.Conn, st http.ConnState) {
+// countRejectedCert is called from the http.Server ConnState hook. It counts a client certificate
+// refused in the TLS handshake (wrong CA, wrong usage, not yet valid, or without its private key),
+// which never reaches a handler. An expired certificate signed by issuer's CA does not count: it is a
+// former node, and its worker keeps retrying. A closed connection's Handshake returns the stored
+// result and does no I/O.
+func (c *ConnLimiter) countRejectedCert(conn net.Conn, st http.ConnState, issuer *pki.Issuer) {
 	tc, ok := conn.(*tls.Conn)
 	if st != http.StateClosed || !ok {
 		return
@@ -359,7 +364,11 @@ func (c *ConnLimiter) countRejectedCert(conn net.Conn, st http.ConnState) {
 	if err == nil {
 		return
 	}
-	if _, bad := errors.AsType[*tls.CertificateVerificationError](err); bad || len(tc.ConnectionState().PeerCertificates) > 0 {
+	bad, ok := errors.AsType[*tls.CertificateVerificationError](err)
+	if ok && issuer != nil && issuer.ExpiredClientCert(bad.UnverifiedCertificates[0], time.Now()) { // time.Now: the clock of the handshake
+		return
+	}
+	if ok || len(tc.ConnectionState().PeerCertificates) > 0 {
 		c.authFailed(conn.RemoteAddr().String())
 	}
 }
