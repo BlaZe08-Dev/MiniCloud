@@ -129,5 +129,5 @@ Validated at job submission (`SubmitJobAs` -> `container.ValidateRequirements` /
 | `payload.env` | `map[string]string` | 0..32 entries; key 1..64 bytes, value 0..4,096 bytes | Key `^[A-Za-z_][A-Za-z0-9_]{0,63}$`; value valid UTF-8, no NUL bytes | `400 INVALID_REQUEST` |
 | `requirements.memory_mb` | `int64` (required) | `>= 32` MiB | Must satisfy `tmpfs_mb + 8 < memory_mb` | `400 INVALID_REQUEST` |
 | `payload.limits.cpus_milli` | `int` (optional) | 100..64,000 | Default `1000` (1 CPU) | `400 INVALID_REQUEST` |
-| `payload.limits.pids` | `int` (optional) | 16..4,096 | Default `64` | `400 INVALID_REQUEST` |
+| `payload.limits.pids` | `int` (optional) | 16..4,096 | Default `256` | `400 INVALID_REQUEST` |
 | `payload.limits.tmpfs_mb` | `int` (optional) | 1..4,096 | Default `16` MiB; must satisfy `tmpfs_mb + 8 < memory_mb` | `400 INVALID_REQUEST` |

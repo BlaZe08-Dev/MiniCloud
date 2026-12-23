@@ -347,7 +347,7 @@ rm -f "$HOME/.config/minicloud-tls/enroll.tok"
 
 ### Step 12: Add `mc-coord` to `/etc/hosts` and write the worker settings — T3 `[Changes machine 2]` `[Needs sudo]` (run 2026-12-18, passed)
 
-Machine 2 reaches machine 1 by the name `mc-coord` (OD-52 A+B). The static worker uses Go's own resolver, which reads `/etc/hosts` (when switching between home Wi-Fi and Tailscale in a two-place setup, update this `mc-coord` line on machine 2 per [Two-place network](two-place-network.md) and OD-63):
+Machine 2 reaches machine 1 by the name `mc-coord` (OD-52 A+B). The static worker uses Go's own resolver, which reads `/etc/hosts`. In a two-place setup (OD-63 A), `/etc/hosts` keeps **two** `mc-coord` lines—home Wi-Fi first and Tailscale second—so nothing is edited when travelling (the one exception is case F3 in [Two-place network](two-place-network.md#3-mint-etchosts-order-wi-fi-first-tailscale-second-owner-setup)). The command below adds only the first (Wi-Fi) line; see [Two-place network Section 3](two-place-network.md#3-mint-etchosts-order-wi-fi-first-tailscale-second-owner-setup) for adding the second (Tailscale) line:
 
 ```bash
 grep -q 'mc-coord' /etc/hosts || printf '%s\tmc-coord\n' '192.168.1.25' | sudo tee -a /etc/hosts

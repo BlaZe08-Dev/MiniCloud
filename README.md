@@ -21,13 +21,13 @@ MiniCloud is a learning-oriented distributed job-execution platform written in G
 > [!IMPORTANT]
 > **Security boundary:** With `MINICLOUD_AUTH_MODE=on` (required for any non-loopback listener), MiniCloud enforces TLS 1.3, bearer-token authentication (`mct_...`) with scopes for clients, mTLS node certificates (`ca.crt`) with enrollment approval for workers, per-address connection/ban limits, and rootless Docker isolation (`mcworker`) for allowlisted `container` jobs. The legacy unauthenticated mode (`MINICLOUD_AUTH_MODE=off`, default for local quickstart) is restricted to literal loopback addresses (`127.0.0.1` / `::1`) only (accepted risk SEC-004).
 >
-> **Known limits:** MiniCloud runs a single coordinator (no failover; two coordinators on one database are not supported, SEC-028); backups on a second machine are unencrypted (protected by `0600` permissions / disk encryption, OD-60); and `container` jobs run only approved digest-pinned images on Linux `mcworker`. See [docs/runbooks/README.md](docs/runbooks/README.md) for operations, remote workers, backups, restore, and metrics.
+> **Known limits:** MiniCloud runs a single coordinator (no failover; two coordinators on one database are not supported, SEC-028); backups on a second machine are not encrypted by MiniCloud, protected only by `0600` file permissions (use full-disk encryption yourself, OD-60); and `container` jobs run only approved digest-pinned images on Linux `mcworker`. See [docs/runbooks/README.md](docs/runbooks/README.md) for operations, remote workers, backups, restore, and metrics.
 
 ## How a job runs
 
 <p align="center"><img src="assets/readme/minicloud-lifecycle.svg" alt="Four jobs are submitted, queued, placed round-robin across three workers with four slots each, run under a renewed lease, and committed as SUCCEEDED in PostgreSQL." width="100%"/></p>
 
-The coordinator accepts submitted jobs, places them round-robin across worker slots under a renewed lease, and commits results to PostgreSQL.
+The coordinator accepts submitted jobs, places them round-robin across eligible worker slots that fit the job's requirements under a renewed lease, and commits results to PostgreSQL.
 
 ## Job states
 

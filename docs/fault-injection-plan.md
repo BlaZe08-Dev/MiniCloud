@@ -240,8 +240,9 @@ All seven tests live in `tests/faultinject/tls_realproc_test.go`, run real `coor
 - **Recovery Mode**: Autonomous (self-healing).
 
 ### F7: Machine 1 Sleeps / Suspend Over mTLS (T6b, ADR-0027 AM-2)
-- **Executed Run Record**: Two-machine run T6b (`docs/runs/2026-12-18-two-machine.md`, executed on real hardware; no automated test).
-- **Target Fault Scenario**: Coordinator machine (Zorin) sleeps for ~12 minutes while Mint's worker stays running; on wake, Mint re-establishes connection and completes a submitted job, and certificate renewal recovers from the clock jump (`TestWorker_CertRenew_ClockJump`, `internal/worker/`).
+- **Executed Run Record**: Two-machine run T6b (`docs/runs/2026-12-18-two-machine.md`, lines 328–354, executed on real hardware; no automated test).
+- **Target Fault Scenario**: Coordinator machine (Zorin) is suspended while a job (`job_6_59f418892505`) is already running on Mint's worker (`mint-test`). The step requires 20 to 49 s of sleep (longer than the 15 s lease, shorter than the 60 s outage grace). Try 1 slept 18 s (too short, failed and repeated); try 2 slept **35 s** and passed.
+- **Expected Outcome**: On wake, the lease sweeper sees the time gap and opens the 60 s outage grace window, so no lease is expired by the sleep; `mint-test` reconnects (~41 s after the cut) and **attempt 1** commits `COMPLETED` (`SUCCEEDED`, `results=1`) after the wake-up. (No job is submitted after the wake-up in this run; `TestWorker_CertRenew_ClockJump` in `internal/worker/` is a separate automated test for certificate renewal across a clock jump, not part of T6b.)
 - **Recovery Mode**: Autonomous (self-healing on wake).
 
 ## 6. Operating Rules for Running These Suites
