@@ -6,34 +6,33 @@ The coordinator exposes `GET /metrics` on its existing HTTPS listener (`8443`), 
 
 - **Generic:** the `GET /metrics` endpoint and `metrics:read` scope (implemented in `V3-5c`).
 - **Owner setup:** installing Prometheus on Mint, storing the `metrics:read` token, and binding the Prometheus UI to Mint's Tailscale address (`100.86.149.114:9090`).
-- **Status:** `[Not run: V3-5g installs Prometheus on Mint and verifies up == 1.]`
+- **Status:** Kolkata setup and `up == 1` verified on 2026-12-23 ([two-place run record](../runs/2026-12-23-two-places.md)). `[Not run: Durgapur scrape over Tailscale.]`
 
 ---
 
 ## 1. Create the `metrics:read` client and token (Generic, on Zorin)
 
-On **Zorin (machine 1)**, create a dedicated client holding only `metrics:read` (not `admin`) and issue a token:
+On **Zorin (machine 1)**, create a dedicated client holding only `metrics:read` (not `admin`) and issue a token straight into a `0600` file (`mc` prints the token on stdout and the rest on stderr, so no token appears on a screen):
 
 ```bash
 cd ~/MiniCloud
 ./bin/mc admin client create prometheus --scopes metrics:read
-./bin/mc admin token create --client prometheus --expires 2160h
+(umask 077; ./bin/mc admin token create --client prometheus --expires 2160h > "$HOME/.config/minicloud-tls/metrics.tok")
 ```
 
-Leave the printed `mct_...` token in your terminal and copy it directly into `/etc/prometheus/minicloud/metrics.tok` on Mint in Step 2. Never put the token in `prometheus.yml` or on a command line.
+Copy `metrics.tok` over SSH to Mint, install it into `/etc/prometheus/minicloud/metrics.tok` in Step 2, and delete the temporary copies on both machines (`rm -f`). Never print the token to a terminal, or put it in `prometheus.yml` or on a command line.
 
 ---
 
 ## 2. Install Prometheus and store credentials (Owner setup, `sudo` on Mint)
 
-On **Mint (machine 2)** `[Not run: V3-5g]`:
+On **Mint (machine 2)** (use `--no-install-recommends` so `prometheus-node-exporter` is not installed and listening on every interface):
 
 ```bash
-sudo apt-get update && sudo apt-get install -y prometheus
+sudo apt-get update && sudo apt-get install -y --no-install-recommends prometheus
 sudo install -d -m 0750 -o root -g prometheus /etc/prometheus/minicloud
-sudo sh -c 'umask 077; cat > /etc/prometheus/minicloud/metrics.tok'   # paste mct_... token, then Ctrl-D
-sudo chown prometheus:prometheus /etc/prometheus/minicloud/metrics.tok
-sudo chmod 0600 /etc/prometheus/minicloud/metrics.tok
+sudo install -m 0600 -o prometheus -g prometheus /home/blazeee/minicloud/metrics.tok /etc/prometheus/minicloud/metrics.tok
+rm -f /home/blazeee/minicloud/metrics.tok
 ```
 
 Copy `ca.crt` from Zorin to `/etc/prometheus/minicloud/ca.crt` (`root:prometheus` `0640`):
@@ -46,7 +45,7 @@ sudo install -m 0640 -o root -g prometheus /home/blazeee/minicloud/ca.crt /etc/p
 
 ## 3. Configure Prometheus scrape and Tailscale-only UI (Owner setup, on Mint)
 
-Add this scrape job to `/etc/prometheus/prometheus.yml` on **Mint (machine 2)**:
+Replace the whole `/etc/prometheus/prometheus.yml` on **Mint (machine 2)** (the package's default file already contains a `scrape_configs` section):
 
 ```yaml
 scrape_configs:
@@ -69,10 +68,27 @@ Bind Prometheus's web UI to Mint's Tailscale address only (so it is reachable fr
 ARGS="--web.listen-address=100.86.149.114:9090"
 ```
 
-Validate the config (if `promtool` is installed) and restart Prometheus `[Not run: V3-5g]`:
+Add a systemd drop-in so Prometheus waits for `tailscaled.service` and `network-online.target` (it cannot bind to `100.86.149.114:9090` before Tailscale is up) and retries if needed:
+
+```bash
+sudo install -d -m 0755 /etc/systemd/system/prometheus.service.d
+sudo tee /etc/systemd/system/prometheus.service.d/tailscale.conf >/dev/null <<'EOF'
+[Unit]
+After=tailscaled.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Restart=on-failure
+RestartSec=10
+EOF
+```
+
+Validate the config (if `promtool` is installed), reload systemd, and restart Prometheus:
 
 ```bash
 promtool check config /etc/prometheus/prometheus.yml
+sudo systemctl daemon-reload
 sudo systemctl enable --now prometheus
 sudo systemctl restart prometheus
 sudo systemctl status prometheus --no-pager
@@ -82,6 +98,6 @@ sudo systemctl status prometheus --no-pager
 
 ## 4. Verify and expected behaviour
 
-- **From Zorin (machine 1)** `[Not run: V3-5g]`: open `http://100.86.149.114:9090` in a browser and check **Status -> Targets**: `minicloud-coordinator` should show `UP` (`up == 1`).
+- **From Zorin (machine 1)** (verified in Kolkata on 2026-12-23: `up` = 1, targets `UP`, scrape 55 ms): open `http://100.86.149.114:9090` in a browser and check **Status -> Targets**: `minicloud-coordinator` should show `UP` (`up == 1`).
 - **Zorin off or asleep is normal:** `up == 0` and graphs have gaps. There is **no Alertmanager and no alert rules in V3-5**. If alert rules are added later, gate every rule on `up == 1` so a sleeping laptop never fires false alerts.
 - **Token rotation:** when the 90-day (`2160h`) token nears expiry, create a new one on Zorin (`mc admin token create --client prometheus --expires 2160h`), overwrite `/etc/prometheus/minicloud/metrics.tok` (`0600`), and `sudo systemctl reload prometheus` (or `restart`).

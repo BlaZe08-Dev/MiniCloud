@@ -4,9 +4,9 @@ Design: [ADR 0028](../adr/0028-operations-backup-metrics.md) Sections 6, 15, 19,
 
 This runbook sets up the MiniCloud coordinator and a local worker (`zorin-1`) as `systemd` system services on machine 1 (Zorin), so jobs execute even with no network at all. Steps are marked **Generic** (applies to any deployment) or **Owner setup** (uses the owner's account `minicloud`, paths `/etc/minicloud/`, `/usr/local/lib/minicloud/`, and worker ID `zorin-1`).
 
-- **Never run `sudo` steps as an AI agent.** Every `sudo` command below is owner-run.
+- **Never run `sudo` steps as an AI agent.** Every `sudo` command below is owner-run. Run `sudo -v` alone before pasting a block with several `sudo` lines.
 - **Secrets stay in `0600` or `0640` files**, never on a command line (`AGENTS.md` Hard rule 11).
-- **Status:** `[Not run: V3-5g installs and verifies these units on Zorin.]`
+- **Status:** Installed and verified on Zorin on 2026-12-23 ([two-place run record](../runs/2026-12-23-two-places.md)).
 
 ---
 
@@ -67,7 +67,7 @@ MINICLOUD_CA_KEY_FILE=/etc/minicloud/tls/ca.key
 
 `deployments/systemd/minicloud-coordinator.service` starts after `docker.service` and `network-online.target`, and restarts every 10 s (up to 10 starts in 10 minutes) if PostgreSQL is still coming up.
 
-On **Zorin (machine 1)** `[Not run: V3-5g]`:
+On **Zorin (machine 1)** (verified on 2026-12-23):
 
 ```bash
 cd ~/MiniCloud
@@ -133,7 +133,7 @@ If `IP Address:127.0.0.1` is missing, run the reissue command above **before** s
 
 `deployments/systemd/minicloud-worker-local.service` runs a local in-process worker (`zorin-1`) as `minicloud` talking to `https://127.0.0.1:8443`, with state in `/var/lib/minicloud-worker` (`StateDirectory=minicloud-worker`, mode `0700`). It includes `RestartPreventExitStatus=78` (exit `78` = distrusted; behaviour added in slice `V3-5j`).
 
-On **Zorin (machine 1)** `[Not run: V3-5g]` (follows [Remote Worker](remote-worker.md) Steps 9 to 14):
+On **Zorin (machine 1)** (verified on 2026-12-23; follows [Remote Worker](remote-worker.md) Steps 9 to 14):
 
 1. Install and verify the unit (do **not** enable or start it until the node is enrolled and approved, or it will exit and burn its start limit):
    ```bash

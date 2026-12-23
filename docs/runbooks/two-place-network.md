@@ -5,7 +5,7 @@ Design: [ADR 0028](../adr/0028-operations-backup-metrics.md) Sections 14, 17, an
 Zorin (machine 1) moves between Kolkata and Durgapur while Mint (machine 2) stays in Kolkata. When both are in Kolkata they use the home Wi-Fi; when Zorin is away they use Tailscale, **without editing any file**. No MiniCloud Go code contains Tailscale-specific or owner-specific logic.
 
 Each step below is marked **Generic** or **Owner setup**.
-**Status:** `[Not run: V3-5g runs the Kolkata checks and records them; Durgapur checks run on the next trip.]`
+**Status:** Kolkata checks run on 2026-12-23 ([two-place run record](../runs/2026-12-23-two-places.md)). `[Not run: Durgapur checks and a job over the Tailscale route.]`
 
 ---
 
@@ -20,7 +20,7 @@ In `MINICLOUD_AUTH_MODE=on`, set `MINICLOUD_HTTP_ADDR=0.0.0.0:8443` in `/etc/min
 
 ## 2. Reissue the server certificate with all names (**Generic** feature, **Owner setup** values)
 
-On **Zorin (machine 1)**, reissue the server certificate into an empty `0700` work directory owned by `minicloud` using `/etc/minicloud/coordinator.service.env` (see [Coordinator & Local Worker](coordinator.md#3-install-and-start-the-coordinator-unit-generic-template-owner-setup-on-zorin)) to include `mc-coord`, the home LAN IP, the Tailscale IP, and `127.0.0.1`. Overriding `MINICLOUD_TLS_CERT_FILE` and `MINICLOUD_TLS_KEY_FILE` with `/usr/bin/env` (paths only, no secret) and chaining with `&&` ensures a failed step never touches the working certificate `[Not run: V3-5g]`:
+On **Zorin (machine 1)**, reissue the server certificate into an empty `0700` work directory owned by `minicloud` using `/etc/minicloud/coordinator.service.env` (see [Coordinator & Local Worker](coordinator.md#3-install-and-start-the-coordinator-unit-generic-template-owner-setup-on-zorin)) to include `mc-coord`, the home LAN IP, the Tailscale IP, and `127.0.0.1`. Overriding `MINICLOUD_TLS_CERT_FILE` and `MINICLOUD_TLS_KEY_FILE` with `/usr/bin/env` (paths only, no secret) and chaining with `&&` ensures a failed step never touches the working certificate (verified in Kolkata on 2026-12-23):
 
 ```bash
 sudo install -d -m 0700 -o minicloud -g minicloud /var/lib/minicloud-issue && \
@@ -47,7 +47,7 @@ Workers trust `ca.crt`, so Mint needs no certificate change.
 
 Mint's worker (`deployments/systemd/minicloud-worker.service`), Prometheus, and the audit puller all connect to `https://mc-coord:8443`. Go's `CGO_ENABLED=0` resolver reads `/etc/hosts` and preserves the file order for IPv4 addresses.
 
-On **Mint (machine 2)**, ensure `/etc/hosts` has both lines in this exact order `[Not run: V3-5g]`:
+On **Mint (machine 2)**, ensure `/etc/hosts` has both lines in this exact order (Kolkata `/readyz` over both addresses verified on 2026-12-23; Durgapur fallback `[Not run: Durgapur trip]`):
 
 ```text
 192.168.1.25    mc-coord
@@ -64,7 +64,7 @@ On **Mint (machine 2)**, ensure `/etc/hosts` has both lines in this exact order 
 
 ## 4. Zorin per-interface `ufw` firewall (**Owner setup**, `sudo` on Zorin)
 
-Replace the source-only rule for port `8443` with per-interface rules so `8443` is only open to Mint on `wlo1` (home Wi-Fi) and `tailscale0`. On **Zorin (machine 1)** `[Not run: V3-5g]`:
+Replace the source-only rule for port `8443` with per-interface rules so `8443` is only open to Mint on `wlo1` (home Wi-Fi) and `tailscale0`. On **Zorin (machine 1)** (verified on 2026-12-23):
 
 ```bash
 sudo ufw allow in on wlo1 from 192.168.1.14 to any port 8443 proto tcp
@@ -73,7 +73,7 @@ sudo ufw delete allow from 192.168.1.14 to any port 8443 proto tcp
 sudo ufw status verbose
 ```
 
-Check Tailscale's own `iptables` chain (`ts-input`) read-only on **Zorin (machine 1)** `[Not run: V3-5g]`:
+Check Tailscale's own `iptables` chain (`ts-input`) read-only on **Zorin (machine 1)** (checked on 2026-12-23: `-A ts-input -i tailscale0 -j ACCEPT`, tailnet has two devices, Zorin and Mint):
 
 ```bash
 sudo iptables -S ts-input
