@@ -265,6 +265,8 @@ func TestMetrics_CountsRequestsJobsAttemptsAndLimits(t *testing.T) {
 		`minicloud_auth_failures_total{kind="token",reason="token unknown"}`:                                "1",
 		`minicloud_http_request_duration_seconds_count{route="POST /v1/jobs"}`:                              "5",
 		`minicloud_address_limited_total{reason="banned"}`:                                                  "0",
+		`minicloud_address_limited_total{reason="cap"}`:                                                     "0",
+		`minicloud_address_limited_total{reason="conns"}`:                                                   "0",
 		`minicloud_limit_table_evictions_total{kind="active_ban"}`:                                          "0",
 		`minicloud_http_requests_total{route="other",code="401"}`:                                           "1",
 		`minicloud_http_requests_total{route="GET /v1/workers",code="401"}`:                                 "2",
