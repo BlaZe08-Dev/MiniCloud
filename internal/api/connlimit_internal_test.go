@@ -461,6 +461,9 @@ func TestConnLimiter_UnparsableSourceIsLimited(t *testing.T) {
 // (no socket): no limiter, the global cap alone, the per-address limits, and a table full of bans
 // where every accept evicts one and every close adds one.
 func BenchmarkConnLimiter_AcceptClose(b *testing.B) {
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	b.Cleanup(func() { slog.SetDefault(prev) })
 	on := ConnLimits{MaxConns: 256, MaxConnsPerAddress: 64, AuthFailuresBeforeBan: 20, AuthFailureWindow: time.Minute,
 		AuthBanDuration: time.Hour, IPv6Prefix: 64, TableMax: 100000}
 	bans := on

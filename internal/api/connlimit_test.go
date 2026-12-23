@@ -255,6 +255,7 @@ func TestConnLimits_WorkerBehindBannedAddress(t *testing.T) {
 func TestConnLimits_SilentPeerFreesItsSlot(t *testing.T) {
 	for name, send := range map[string][]byte{"nothing sent": nil, "half a ClientHello": {0x16, 0x03, 0x01, 0x02, 0x00, 0x01}} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel() // each case waits for the 2 s timeout
 			lim := banLimits
 			lim.MaxConnsPerAddress = 1
 			e := newLimitedEnv(t, lim)
