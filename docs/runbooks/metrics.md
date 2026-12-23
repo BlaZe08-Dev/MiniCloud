@@ -68,18 +68,19 @@ Bind Prometheus's web UI to Mint's Tailscale address only (so it is reachable fr
 ARGS="--web.listen-address=100.86.149.114:9090"
 ```
 
-Add a systemd drop-in so Prometheus waits for `tailscaled.service` (it cannot bind to `100.86.149.114:9090` before Tailscale is up) and retries if needed:
+Add a systemd drop-in so Prometheus waits for `tailscaled.service` and `network-online.target` (it cannot bind to `100.86.149.114:9090` before Tailscale is up) and retries if needed:
 
 ```bash
 sudo install -d -m 0755 /etc/systemd/system/prometheus.service.d
 sudo tee /etc/systemd/system/prometheus.service.d/tailscale.conf >/dev/null <<'EOF'
 [Unit]
-After=tailscaled.service
+After=tailscaled.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Restart=on-failure
 RestartSec=10
-StartLimitIntervalSec=0
 EOF
 ```
 

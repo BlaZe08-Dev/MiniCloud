@@ -43,15 +43,15 @@ Expected: `minicloud-<UTC time>-schema<N>.dump` with `.sha256` and `.counts` nex
 
 The drop box is the Samba share `minicloud-incoming` on Mint, reached through its own account `mcbackup`
 (ADR 0028 Section 20.1); not the owner's own Samba account. Set the share password with letters and digits only,
-and write `/etc/minicloud/smb-backup.cred` using `read -rs` (so no password appears on a command line or in shell history):
+and write `/etc/minicloud/smb-backup.cred` using `read -rs` (so no password appears on a command line or in shell history). Run `sudo -v` first so `sudo` does not prompt for a password in the middle, create `/etc/minicloud` only if it does not already exist (so an existing `0750 root:minicloud` directory from [coordinator.md](coordinator.md) is not loosened), and create the credentials file with `0600` before writing into it:
 
 ```bash
-sudo install -d -m 0755 /etc/minicloud
+sudo -v
+[ -d /etc/minicloud ] || sudo install -d -m 0755 /etc/minicloud
+sudo install -m 0600 -o root -g root /dev/null /etc/minicloud/smb-backup.cred
 read -rs -p "mcbackup password: " pw; echo
 printf 'username=mcbackup\npassword=%s\n' "$pw" | sudo tee /etc/minicloud/smb-backup.cred >/dev/null
 unset pw
-sudo chown root:root /etc/minicloud/smb-backup.cred
-sudo chmod 0600 /etc/minicloud/smb-backup.cred
 ```
 
 Two `/etc/fstab` lines for the same share, home Wi-Fi first, Tailscale second, both mounted on demand by systemd:

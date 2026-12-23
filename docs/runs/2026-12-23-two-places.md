@@ -34,7 +34,7 @@ Recorded by task `V3-5-run-records` (Gemini) from the owner's terminal output on
 - **03:03** — Four `echo` jobs `SUCCEEDED`, one attempt each: two on `zorin-1`, two on `mint-1`.
 - **03:27 to 03:34** — Backup account `mcbackup`, Samba share `minicloud-incoming`, mover timer, and two CIFS automounts set up. The first mount failed with `STATUS_LOGON_FAILURE` (the typed passwords differed); after setting the password again, both routes mounted.
 - **03:33 to 03:34** — First automatic-unit dump written and sent in about 1 s; archived on Mint at 03:34. The archived file belonged to `mcbackup` (finding H3, fixed in PR #185).
-- **06:03, 12:18, 18:34** — Unattended timer dumps ran at 06:03, 12:18, and 18:34. The copies at 12:18 and 18:34 failed with `"no reachable destination"` (Mint was off; Mint was started at 19:15); the 12:18 dump was sent at 13:00. Zorin was restarted at 18:32 and both automounts were active afterwards.
+- **06:03, 12:18, 18:34** — Unattended timer dumps ran at 06:03, 12:18, and 18:34. The copies at 12:18 and 18:34 failed with `"no reachable destination"` (no reachable destination; cause at 12:18 not recorded; Mint was started at 19:15); the 12:18 dump was sent at 13:00. Zorin was restarted at 18:32 and both automounts were active afterwards.
 - **19:18** — New mover installed on Mint; ownership corrected; result `0`; three archived dumps, all checksums `OK`.
 - **19:19** — Manual start of the copy unit sent the 18:34 dump.
 - **19:20 to 19:22** — Clients `mint-audit` (`audit:read`) and `prometheus` (`metrics:read`) created, tokens expire `2027-03-23`. Audit puller ran: result `0`, 17 events copied.
