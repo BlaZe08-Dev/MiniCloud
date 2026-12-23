@@ -239,6 +239,11 @@ All seven tests live in `tests/faultinject/tls_realproc_test.go`, run real `coor
 - **Evidence Collected**: Attempt states, `LEASE_EXPIRED` count, 1 result row, and `sectest.CheckInvariants`.
 - **Recovery Mode**: Autonomous (self-healing).
 
+### F7: Machine 1 Sleeps / Suspend Over mTLS (T6b, ADR-0027 AM-2)
+- **Executed Run Record**: Two-machine run T6b (`docs/runs/2026-12-18-two-machine.md`, executed on real hardware; no automated test).
+- **Target Fault Scenario**: Coordinator machine (Zorin) sleeps for ~12 minutes while Mint's worker stays running; on wake, Mint re-establishes connection and completes a submitted job, and certificate renewal recovers from the clock jump (`TestWorker_CertRenew_ClockJump`, `internal/worker/`).
+- **Recovery Mode**: Autonomous (self-healing on wake).
+
 ## 6. Operating Rules for Running These Suites
 
 - **One test process per database.** The assignment pass lock is one advisory key per database, not per schema (ADR-0017 implementation note 15). Two test processes that share a database also share the key, and a pass in one skips while the other holds it. Run one database-backed `make` target at a time per test database. `make test`, `make test-race` and `make test-security` pass `-p 1` (see the `Makefile`); do not start a second target against the same database while one runs.

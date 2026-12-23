@@ -115,3 +115,19 @@ Limits are copied from migration `000007_node_capability_model.sql` and `interna
 | request body | | 1 MiB | the global limit (section 2 of `docs/protocol.md`) | n/a |
 
 **Node ceiling (`MINICLOUD_NODE_MAX_COUNT`).** A registration of a node ID that does not exist is refused with `429 NODE_LIMIT_REACHED` (no `Retry-After`) when the node count is at or above the ceiling; existing nodes still register and update. The ceiling is **soft**: the count check and the insert are not one transaction, so concurrent registrations of new IDs can overshoot it by at most the number of concurrent requests. It bounds growth of unauthenticated registrations (SEC-070, T2); it does not replace authentication (V3-2).
+
+---
+
+## 5. Container Job Payload & Limits (ADR-0024 AM-4, V3-1a / V3-2g)
+
+Validated at job submission (`SubmitJobAs` -> `container.ValidateRequirements` / `container.ValidatePayload` in `internal/executor/container/container.go`) and again by the worker before execution:
+
+| Field | Type | Bounds | Charset / rule | HTTP Violation Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `payload.image` | `string` | 1..255 bytes | Must match `<name>@sha256:<64 lowercase hex>` and appear in `MINICLOUD_CONTAINER_IMAGES` | `400 INVALID_REQUEST` |
+| `payload.command` | `[]string` | 1..64 elements; each 1..4,096 bytes | Valid UTF-8, no NUL bytes | `400 INVALID_REQUEST` |
+| `payload.env` | `map[string]string` | 0..32 entries; key 1..64 bytes, value 0..4,096 bytes | Key `^[A-Za-z_][A-Za-z0-9_]{0,63}$`; value valid UTF-8, no NUL bytes | `400 INVALID_REQUEST` |
+| `requirements.memory_mb` | `int64` (required) | `>= 32` MiB | Must satisfy `tmpfs_mb + 8 < memory_mb` | `400 INVALID_REQUEST` |
+| `payload.limits.cpus_milli` | `int` (optional) | 100..64,000 | Default `1000` (1 CPU) | `400 INVALID_REQUEST` |
+| `payload.limits.pids` | `int` (optional) | 16..4,096 | Default `64` | `400 INVALID_REQUEST` |
+| `payload.limits.tmpfs_mb` | `int` (optional) | 1..4,096 | Default `16` MiB; must satisfy `tmpfs_mb + 8 < memory_mb` | `400 INVALID_REQUEST` |

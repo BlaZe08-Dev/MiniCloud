@@ -27,7 +27,7 @@ The only measurements in this ADR are those marked [Executed: probe]. Every othe
 - No multi-machine claim may be made before mTLS and token authentication are validated with negative vectors [Decided: `docs/roadmap.md` section 6 item 3]. Those vectors are recorded as executed in `docs/security/test-plan.md` Section 3.2; its "Network Partition / Split-Brain" row is still "designed, not executed".
 - **Machine 1** is the owner's Zorin OS laptop: coordinator, PostgreSQL and the agents' worktrees [Decided: ADR-0024 Section 1.2 records the machine].
 - **Machine 2** is the owner's old Linux Mint laptop, intended as a worker [Decided: owner, task V3-4-ADR]. No committed document describes it, so its Mint release, CPU, memory, glibc, cgroup version and Wi-Fi are unknown here, and its readiness is not confirmed. The owner expects it on 2026-12-18 [Decided: owner, 2026-12-17, as an expectation].
-- Tailscale's package repository is configured on machine 1 [Decided: owner, task V3-4-ADR, as a fact]. No committed document mentions Tailscale, and it is not used in V3-4 [Decided: owner OD-52].
+- Tailscale's package repository is configured on machine 1 [Decided: owner, task V3-4-ADR, as a fact]. No committed document mentions Tailscale, and it is not used in V3-4 [Decided: owner OD-52]. *(Amended, ADR-0028 AM-10, V3-5d: Tailscale is now used as the second network path for away-from-home operation; see ADR-0028 Sections 14 and 19.)*
 
 ## 2. Baseline
 
@@ -113,6 +113,8 @@ machine 1 (Zorin)                              machine 2 (Mint)
 ### 3.2 Bind address
 
 [Proposed] Bind to the one address machine 2 uses, not `0.0.0.0`. Machine 1 is a laptop that joins other networks, and a specific address is not served there unless that network happens to assign the same one. The cost: the coordinator fails to start while that address is absent, and must restart if the address changes.
+
+*(Amended, ADR-0028 AM-9, V3-5d: when `MINICLOUD_AUTH_MODE=on` serves both home LAN and Tailscale — or loopback for a local worker — bind `0.0.0.0:8443` (or a comma-separated `MINICLOUD_HTTP_ADDR` list, V3-5h1) and restrict incoming traffic per interface and source address with `ufw`. One specific LAN address cannot exist in both places, and a `0.0.0.0:8443` bind also lets the machine 1 worker use `https://127.0.0.1:8443` without depending on Wi-Fi, reversing the V3-4 rejection of loopback in Section 9.2.)*
 
 ### 3.3 How the worker finds the coordinator
 

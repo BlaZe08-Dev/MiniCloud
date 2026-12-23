@@ -534,3 +534,38 @@ Tests: `TestMigration000010_UpgradeFrom000009AddsIndex` (exact definition, check
 - **Cost**: every insert or update of a `QUEUED`/`RETRYING` job writes one index entry; finished jobs are outside the predicate. Migration `000011` builds `idx_jobs_dispatch_waiting` with a plain `CREATE INDEX`, which blocks writes to `jobs` while it builds (about 63 ms on 1,050,000 rows in the V2-3i test, `reports/claude/V2-3i.md`); run it with the coordinator stopped or at a quiet moment.
 
 Tests: `TestMigration000011_UpgradeFrom000010AddsIndex` (exact `pg_get_indexdef`, checksums of `000001` to `000010`, re-run), `TestMigration000011_FirstReadUsesIndex` (`claimScanReadSQL` for `fifo_pull`, the lapse arm and the age arm plans `Index Scan using idx_jobs_dispatch_waiting` with sequential and bitmap scans off; fails if the predicate stops being implied by the query). The next free migration number is `000012`.
+
+---
+
+## 12. Migration `000012_decline_container_unavailable.sql` (V3-1b, ADR-0024 AM-1)
+
+Forward-only (`ADR-0010`). Widens `attempts.decline_reason` from `VARCHAR(16)` to `VARCHAR(32)` (because `'container_unavailable'` is 21 bytes) and replaces `chk_attempts_decline_reason` to allow `'memory'`, `'probe_unknown'`, or `'container_unavailable'`, preserving the `state = 'DECLINED'` and `memory -> node_id IS NOT NULL` invariants. Rollback is code-only: older coordinators never write the new value.
+
+## 13. Migration `000013_api_clients_tokens.sql` (V3-2b, ADR-0025 AM-6)
+
+Forward-only (`ADR-0010`). Adds authentication and job-ownership tables for `MINICLOUD_AUTH_MODE=on`:
+
+- **`api_clients`**: `id TEXT PRIMARY KEY`, `name TEXT NOT NULL UNIQUE`, `scopes TEXT[] NOT NULL`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `disabled_at TIMESTAMPTZ NULL`.
+- **`api_tokens`**: `id TEXT PRIMARY KEY`, `client_id TEXT NOT NULL REFERENCES api_clients(id)`, `token_hash BYTEA NOT NULL UNIQUE`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `expires_at TIMESTAMPTZ NOT NULL`, `revoked_at TIMESTAMPTZ NULL`.
+- **`jobs.owner_client_id`**: `TEXT NULL REFERENCES api_clients(id)`.
+- **`idx_jobs_owner_open`**: partial index `ON jobs (owner_client_id) WHERE owner_client_id IS NOT NULL AND state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED')` for per-client open-job counting without interfering with dispatch queries.
+
+## 14. Migration `000014_enrollment_node_credentials.sql` (V3-2c, ADR-0025 AM-6)
+
+Forward-only (`ADR-0010`). Adds node enrollment and mTLS credential tables:
+
+- **`enrollment_tokens`**: `id TEXT PRIMARY KEY`, `token_hash BYTEA NOT NULL UNIQUE`, `node_id TEXT NULL`, `created_by TEXT NOT NULL REFERENCES api_clients(id)`, `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `expires_at TIMESTAMPTZ NOT NULL`, `used_at TIMESTAMPTZ NULL`, `used_by_node TEXT NULL`, `revoked_at TIMESTAMPTZ NULL`.
+- **`node_credentials`**: `serial TEXT PRIMARY KEY`, `node_id TEXT NOT NULL REFERENCES nodes(id)`, `fingerprint_sha256 BYTEA NOT NULL UNIQUE`, `state TEXT NOT NULL CHECK (state IN ('pending', 'approved'))`, `approved_at TIMESTAMPTZ NULL`, `approved_by TEXT NULL`, `not_before TIMESTAMPTZ NOT NULL`, `not_after TIMESTAMPTZ NOT NULL`, `issued_at TIMESTAMPTZ NOT NULL DEFAULT now()`, `revoked_at TIMESTAMPTZ NULL`.
+- **`idx_node_credentials_node`**: `ON node_credentials (node_id)`.
+
+*(Note: migration number `000015` is unused/skipped and must not be reused.)*
+
+## 15. Migration `000016_open_jobs_index.sql` (V3-2e, ADR-0025 AM-6)
+
+Forward-only (`ADR-0010`). Adds partial index `idx_jobs_open ON jobs (id) WHERE state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND id <> ''` for global open-job counting (`CountOpenJobs(nil)` and `SubmitJob` global cap) without matching dispatch queries in a `BitmapAnd`.
+
+## 16. Migration `000017_audit_events.sql` (V3-2f, ADR-0025 AM-6)
+
+Forward-only (`ADR-0010`). Adds `audit_events` (`id BIGSERIAL PRIMARY KEY`, `at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()`, `actor_kind TEXT NOT NULL`, `actor_id TEXT NOT NULL`, `event TEXT NOT NULL`, `target TEXT NOT NULL`, `details JSONB NOT NULL DEFAULT '{}'`), with `idx_audit_events_at ON audit_events (at)` for `GET /v1/admin/audit` (newest first) and retention sweeps (oldest first).
+
+**Lock order (updated for V3, ADR-0025 Section 10 / AM-6):** `jobs`, `workers`, `attempts`, `results`, `job_events`, `audit_events`. Auth/enrollment tables (`api_clients`, `api_tokens`, `enrollment_tokens`, `node_credentials`) are read without locks on the request path; enrollment locks only `enrollment_tokens` and `nodes`, never `jobs` or `attempts`.

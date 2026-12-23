@@ -122,6 +122,8 @@ export MINICLOUD_TOKEN_FILE="$HOME/.config/minicloud-tls/admin.tok"
 END
 ```
 
+*(For a two-place or `systemd` setup with a local worker, [Coordinator](coordinator.md) binds `0.0.0.0:8443` with per-interface `ufw` rules instead of a single LAN IP, and `mc.env` uses `https://127.0.0.1:8443`; see [ADR-0028](../adr/0028-operations-backup-metrics.md) AM-11.)*
+
 Load `coordinator.env` in T1 now. Do this again in every new terminal that runs `./bin/coordinator` or `./bin/migrate`:
 
 ```bash
@@ -197,6 +199,8 @@ sudo ufw allow from 192.168.1.14 to any port 8443 proto tcp
 sudo ufw enable
 sudo ufw status numbered
 ```
+
+*(When binding `0.0.0.0:8443` across LAN and Tailscale, restrict each rule by interface as well as source address — e.g. `sudo ufw allow in on <lan-iface> from 192.168.1.14 to any port 8443 proto tcp` and a matching Tailscale rule; see [Two-place network](two-place-network.md) and [ADR-0028](../adr/0028-operations-backup-metrics.md) AM-11.)*
 
 If a rule prints `Skipping adding existing rule`, it was there before. Do not delete that one in the undo. If `ufw` was already active, `ufw enable` changes nothing.
 
@@ -343,7 +347,7 @@ rm -f "$HOME/.config/minicloud-tls/enroll.tok"
 
 ### Step 12: Add `mc-coord` to `/etc/hosts` and write the worker settings — T3 `[Changes machine 2]` `[Needs sudo]` (run 2026-12-18, passed)
 
-Machine 2 reaches machine 1 by the name `mc-coord` (OD-52 A+B). The static worker uses Go's own resolver, which reads `/etc/hosts`:
+Machine 2 reaches machine 1 by the name `mc-coord` (OD-52 A+B). The static worker uses Go's own resolver, which reads `/etc/hosts` (when switching between home Wi-Fi and Tailscale in a two-place setup, update this `mc-coord` line on machine 2 per [Two-place network](two-place-network.md) and OD-63):
 
 ```bash
 grep -q 'mc-coord' /etc/hosts || printf '%s\tmc-coord\n' '192.168.1.25' | sudo tee -a /etc/hosts
@@ -454,7 +458,7 @@ Then, with that job ID:
 
 It shows `State: SUCCEEDED`, `Exit Code: 0` and `Output: {"slept_ms":200}`.
 
-### Step 17: Stop the worker — T3 `[Not run: needs machine 2]`
+### Step 17: Stop the worker — T3 `(run 2026-12-18, passed)`
 
 Press `Ctrl-C` in T3. The worker logs `"received termination signal, stopping worker agent"`, then `"worker process exited cleanly"`, and exits `0`.
 
@@ -471,13 +475,13 @@ Follow [ADR-0026](../adr/0026-node-agent-evolution.md) Section 7.5 (also summari
    ./bin/mc admin worker drain mint-1 --wait
    ```
    Expected output: `worker drained: mint-1` followed by `worker drained and idle: mint-1`.
-2. **T3 — stop the worker:** press `Ctrl-C`. `[Not run: needs machine 2]`
+2. **T3 — stop the worker:** press `Ctrl-C`. `(drain/upgrade/restart ran 2026-12-18 and 2026-12-23)`
 3. **T2 — build the new static binary:**
    ```bash
    make build-worker-static
    sha256sum bin/worker-static
    ```
-4. **T3 — keep a backup and replace the binary:** `[Changes machine 2]` `[Not run: needs machine 2]`
+4. **T3 — keep a backup and replace the binary:** `[Changes machine 2]` `(run 2026-12-18 and 2026-12-23, passed)`
    ```bash
    cp "$HOME/minicloud/worker" "$HOME/minicloud/worker.prev"
    scp neelesh@192.168.1.25:MiniCloud/bin/worker-static "$HOME/minicloud/worker.new"
@@ -488,7 +492,7 @@ Follow [ADR-0026](../adr/0026-node-agent-evolution.md) Section 7.5 (also summari
    ```bash
    mv "$HOME/minicloud/worker.new" "$HOME/minicloud/worker"
    ```
-5. **T3 — start it again as in Step 15.** `worker.env` keeps the same worker ID, so the worker re-registers and stays `DRAINING` across the restart. `[Not run: needs machine 2]`
+5. **T3 — start it again as in Step 15.** `worker.env` keeps the same worker ID, so the worker re-registers and stays `DRAINING` across the restart. `(run 2026-12-18 and 2026-12-23, passed)`
 6. **T2 — undrain and verify:**
    ```bash
    ./bin/mc admin worker undrain mint-1
@@ -524,7 +528,7 @@ Follow [ADR-0026](../adr/0026-node-agent-evolution.md) Section 7.5 (also summari
 
 ## Run the Two-Machine Test
 
-`scripts/test-two-machine.sh` runs steps T0 to T9 of [ADR-0027](../adr/0027-multi-machine.md) Section 9.2. You need both laptops next to each other. The script itself needs about 7 minutes (measured in a rehearsal on one machine); your own actions come on top, and T7 (the router) takes the longest. Start it on machine 1. It prints every action for you ("turn Wi-Fi off on the Mint laptop"), checks the result in the database, and prints PASS or FAIL. It never logs in to machine 2 and never changes a network setting. `[Not run: needs machine 2]`
+`scripts/test-two-machine.sh` runs steps T0 to T9 of [ADR-0027](../adr/0027-multi-machine.md) Section 9.2. You need both laptops next to each other. The script itself needs about 7 minutes (measured in a rehearsal on one machine); your own actions come on top, and T7 (the router) takes the longest. Start it on machine 1. It prints every action for you ("turn Wi-Fi off on the Mint laptop"), checks the result in the database, and prints PASS or FAIL. It never logs in to machine 2 and never changes a network setting. `(run 2026-12-18, passed: [2026-12-18-two-machine.md](../runs/2026-12-18-two-machine.md))`
 
 **Before you start:**
 - Steps 1 and 6 (addresses, firewall) and the `mc-coord` line of Step 12 are done. The other steps are not needed: the test brings its own certificates, tokens and worker.
