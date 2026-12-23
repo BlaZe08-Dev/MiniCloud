@@ -72,7 +72,7 @@ Sources: `docs/roadmap.md` V3-3 and V3-4 rows; ADR-0026 Section 11; ADR-0027 Sec
 | G-22 | Drain, worker-ID lock, capability refresh | `TestDrain_AdminRoutes`, `TestWorker_WorkerIDLock_InRun`, `TestContainerRefresh_HysteresisAndReporting` (`make gate`); `TestConformance_WorkerDrain`, `TestDrainRacingClaims` (`make test-db`); `TestDocker_Lifecycle_CapabilityRefresh`, `TestDocker_Lifecycle_AgentDrain` (`make test-docker`) | run again |
 | G-23 | Partitions and reconnects on one machine over mTLS (ADR-0027 Section 9.1) | `TestFault_TLS_PartitionShort_AttemptSurvives`, `TestFault_TLS_PartitionLong_RetryAndLate409`, `TestFault_TLS_CoordinatorRestartDuringPartition`, `TestFault_TLS_FlappingLink`, `TestFault_TLS_SlowLink`, `TestFault_TLS_ServerNameChange`, `TestFault_TLS_WorkerFrozen` (`make test-security`); `TestWorker_CertRenew_ClockJump`, `TestWorker_CertRenew_NoHotLoop` (`make gate`) | run again |
 | G-24 | T0 to T5 have one recorded passing run on two real machines (ADR-0027 Section 9.2) | `docs/runs/2026-12-18-two-machine.md`: T0, T1, T2, T5a, T5b pass; T3 passed on try 2 and T4 on try 3. The owner accepted the run on 2026-12-18 | met |
-| | The run was on `4f18290`. The worker's connection code changed later (V3-5h2) and will change on the coordinator side (V3-5k) | Kolkata checks on `b73ae20` also predate both | question 3 |
+| | The run was on `4f18290`. The connection code changed later, in the worker (V3-5h2, PR #187) and in the coordinator (V3-5k, PR #190) | Kolkata checks on `b73ae20` also predate both. Answer 3: the owner upgrades both laptops, runs one job on each, turns Mint's Wi-Fi off and on once, and checks that Mint is not banned; the full test is not repeated | short check to run (Section 6, step 11) |
 | G-25 | Suspend (T6) | T6b passed on try 2. T6a **failed**; accepted by the owner as a hardware limit of Mint. Not part of the ADR-0027 exit claim | met, disclose |
 
 ### 2.4 Operations (V3-5)
@@ -86,11 +86,11 @@ Sources: `docs/roadmap.md` V3-5 and gate rows; the gate sentence in ADR-0028 Sec
 | G-27 | Metrics with bounded labels, no payloads or secrets, with pool and database times (C9); V3-5c merged | PR #182. `TestMetrics_SeriesBoundedUnderManyIDs`, `TestMetrics_NoPayloadTokenSecretOrPathLeaks`, `TestMetrics_AuthOnNeedsMetricsRead`, `TestMetrics_ScrapeNeverBlocksTheAPI` (`make gate`); `TestPostgres_QueryObserverAndJobStateCounts` (`make test-db`) | run again |
 | G-28 | Setup from the README in a clean clone, recorded | `docs/runs/2026-12-23-v3-gate-g1.md`: run 1 (text as it was) failed; run 2 (corrected text, new clone, isolated second instance) passed every step with `make db-up`, `./bin/migrate`, the PostgreSQL job `SUCCEEDED` and `make gate`, 68 s | run again |
 | G-29 | Reproducible release | `make release` and `make verify-release` passed on a throwaway tag (`reports/gemini/V3-5e.md`). They need the real tag | run again |
-| G-30 | Kolkata part of the two-place run recorded | `docs/runs/2026-12-23-two-places.md`: every Kolkata row PASS. Durgapur is not a gate condition by ADR-0028 Section 8, but that sentence is still marked [Proposed] | met, question 6 |
-| G-31 | V3-5d content complete, including the "coordinator compromised" runbook with SQL tested on an agent database | `docs/runbooks/coordinator-compromised.md`, `scripts/revoke-all-credentials.sql`; `TestRevokeAllSQL_NoOldCredentialWorks`, `TestRevokeAllSQL_RefusesOtherSchemaVersion`, `TestRevokeAllSQL_WaitsForOpenTransaction`, `TestRevokeAllSQL_MatchesSchema` (`make test-db`); rehearsed with real binaries (`docs/runs/2026-12-23-v3-gate-g1.md`). The owner steps on Zorin and Mint are `[Not run]` | run again, disclose |
+| G-30 | Kolkata part of the two-place run recorded | `docs/runs/2026-12-23-two-places.md`: every Kolkata row PASS. Durgapur is not a gate condition by ADR-0028 Section 8, and the owner confirmed it as final (answer 6) | met |
+| G-31 | V3-5d content complete, including the "coordinator compromised" runbook with SQL tested on an agent database | `docs/runbooks/coordinator-compromised.md`, `scripts/revoke-all-credentials.sql`; `TestRevokeAllSQL_NoOldCredentialWorks`, `TestRevokeAllSQL_RefusesOtherSchemaVersion`, `TestRevokeAllSQL_WaitsForOpenTransaction`, `TestRevokeAllSQL_WaitsForCheckedTransaction`, `TestRevokeAllSQL_LateRequestsRefused`, `TestRevokeAllSQL_DeadlockAllOrNothing`, `TestRevokeAllSQL_MatchesSchema` (`make test-db`); rehearsed with real binaries (`docs/runs/2026-12-23-v3-gate-g1.md`). The owner steps on Zorin and Mint are `[Not run]` | run again, disclose |
 | G-32 | V3-5h, V3-5i, V3-5j and V3-5k merged | V3-5h1 (PR #186), V3-5h2 (PR #187), V3-5i (PR #180), V3-5j (PR #183) are merged. V3-5k and its audit are merged (PR #190) | met |
 | | Tests of the merged slices | `TestMultiAddr_BothAnswerAndStopClosesBoth`, `TestFailover_NoMoveAfterRequestSent`, `TestAuditRead_OnlyTheAuditRoute`, `TestAuditPull_PagingRestoreAndReset`, `TestDistrust_RunningAgentSendsNothingMore` (`make gate`); `TestFault_TLS_URLSwitchDuringJob` (`make test-security`); `TestAuditAfterID_LateCommitNotSkipped` (`make test-db`) | run again |
-| | Owner check of `worker distrust` on Mint (slice row V3-5j) | Not in either run record | question 7 |
+| | Owner check of `worker distrust` on Mint (slice row V3-5j) | Not in either run record. Answer 7: the owner tries it on Mint on a **copy** of the worker's state directory, without a new CA | to run by the owner; disclose that a distrust with a full re-enrollment was not tried |
 
 ### 2.5 Rules for every gate (ADR-0012, release checklist, open decisions)
 
@@ -148,8 +148,8 @@ Rows of the test plan that belong to no amendment but still say "designed, not e
 | ADR-0028 Sections 3.4, 4.5, 5.2, 20.1, 20.2, 21 | How many backups to keep, drill every 3 months, 15 s metrics refresh, histogram ranges, mover every 10 minutes, audit pull every 5 minutes, distrust check every second | disclose |
 | ADR-0028 Section 20.5 | 3 to 6 hours to rebuild after a hacked coordinator: an estimate | disclose; never quote as a result |
 | `docs/configuration.md` | `MINICLOUD_NODE_MAX_COUNT` 10000 | disclose |
-| `docs/runbooks/restore.md` Parts B, C, D | Real restore, lost admin token and new machine: never run by the owner | disclose; question 9 |
-| `docs/runbooks/worker-distrust.md` | The owner steps on Mint | question 7 |
+| `docs/runbooks/restore.md` Parts B, C, D | Real restore, lost admin token and new machine: never run by the owner | disclose (answer 9) |
+| `docs/runbooks/worker-distrust.md` | The owner steps on Mint | to run on a copy of the state directory; disclose that a full re-enrollment was not tried (answer 7) |
 | `docs/runbooks/remote-worker.md` Steps 17 and later | Labels updated: Step 17, Part 3 upgrade, and two-machine test marked run (2026-12-18 / 2026-12-23); removal steps keep `[Not run]` | fixed (2026-12-23, V3-GATE-DOCS) |
 | `docs/runbooks/two-place-network.md`, `docs/runbooks/metrics.md` | Durgapur, and a job over Tailscale | disclose |
 | V3-5h2 | IPv6 coordinator addresses in a URL list are not tested | disclose |
@@ -183,7 +183,7 @@ Export the agent's own `MINICLOUD_TEST_DATABASE_URL` first, never on the command
 | 8 | `uptime`, `flock ~/.minicloud-heavy.lock make test-stress`, `uptime`; load below 1.0 at the start | agent, browser and IDE closed | no | 3.5 to 5 min |
 | 9 | README "From a clean checkout" in a new clone, with the isolated second instance, including the PostgreSQL job and `make gate` | **owner**, or an agent (answer 2) | no | 68 s, `make gate` included (V3-GATE-G1) |
 | 10 | `make test-outage CONFIRM=minicloud-postgres`, last: it stops the shared database container | **owner** | no | not recorded |
-| 11 | Upgrade both machines to the release commit and run the short check of question 3 | **owner** | **yes** | full two-machine script: about 42 min of prompts on 2026-12-18 (09:13 to 09:54), without the setup |
+| 11 | Upgrade both machines to the release commit and run the short check (answer 3): one job on each, Mint's Wi-Fi off and on once, Mint not banned | **owner** | **yes** | full two-machine script: about 42 min of prompts on 2026-12-18 (09:13 to 09:54), without the setup |
 | 12 | After the owner tags: `make release TAG=<tag>` and `make verify-release TAG=<tag>` | **owner** | no | not recorded |
 
 **Estimate:** steps with a recorded time add up to about 18 to 19 minutes (steps 2, 3, 4, 6 and 8; steps 7 and 9 add about 1 minute), plus about 42 minutes if the full two-machine test is repeated. Steps 5, 10 and 12 have no recorded time, so there is no honest total. Reserve half a day for one clean pass including Mint; that reservation is a guess, not a measurement.
@@ -222,7 +222,7 @@ Answered by the orchestrator on 2026-12-23; answer 1 is the owner's own.
 
 1. **`v1.5.0`.**
 2. **Yes**, with the isolated second instance of V3-5e: other project name, container, volume and port. Never `minicloud-postgres` or port 5433. Everything created is removed afterwards.
-3. **The short check** proposed in question 3, together with the upgrade of both laptops.
+3. **The short check**, together with the upgrade of both laptops: one job on each, Mint's Wi-Fi off and on once, and Mint is not banned.
 4. **Yes, before the release.** Done in V3-GATE-G1.
 5. **The proposed wording:** "runs jobs in locked-down containers, only from images the owner approved".
 6. **Yes, final.** Durgapur does not block the release.
