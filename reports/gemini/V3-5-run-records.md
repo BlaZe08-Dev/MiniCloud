@@ -16,3 +16,12 @@ What changed:
 Verification:
 - `make gate`: `GATE PASSED (266 skipped; a skip is not a pass, AGENTS.md section 5)` (`PASS 1179 SKIP 266 FAIL 0`, `DB COVERAGE OK: 832 database skips`).
 - `make test-docs`: passed.
+
+## Fix round 1
+
+Work tip: `c0a2bc1` (after merging `origin/main` `45d64bf`).
+- `docs/runbooks/metrics.md`: moved `StartLimitIntervalSec=0` into `[Unit]` and added `network-online.target` to `After=` and `Wants=` in the Prometheus drop-in.
+- `docs/runbooks/backup.md` Part 3: added `sudo -v` first, created `/etc/minicloud` only if missing (`[ -d /etc/minicloud ] || sudo install -d -m 0755 /etc/minicloud`), and created `/etc/minicloud/smb-backup.cred` with `sudo install -m 0600 -o root -g root /dev/null /etc/minicloud/smb-backup.cred` before writing via `tee`.
+- `docs/runs/2026-12-23-two-places.md`: replaced the 12:18 Mint-off claim with `no reachable destination; cause at 12:18 not recorded`.
+- `docs/roadmap.md`: added links to `docs/runs/2026-12-23-two-places.md` and `docs/runs/2026-12-23-restore-drill.md` in the `V3-5` row.
+- Verification: `make gate` -> `GATE PASSED (268 skipped; a skip is not a pass, AGENTS.md section 5)` (`PASS 1198 SKIP 268 FAIL 0`, `DB COVERAGE OK: 834 database skips`); `make test-docs` passed.
