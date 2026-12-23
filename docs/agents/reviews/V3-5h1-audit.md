@@ -105,3 +105,7 @@ All three under `flock ~/.minicloud-heavy.lock`, one command per lock, on code t
 | `make test-db` (`minicloud_claude_test`) | PASS 419 SKIP 0 FAIL 0 (`internal/storage/postgres` 291.3 s, `internal/coordinator`, `tests/integration`, `tests/review` ok) |
 | `make test-security` | PASS 91 SKIP 0 FAIL 0 (`tests/faultinject` 274.1 s, `tests/abuse` 49.8 s) |
 | `make test-docs` | run last, before the push (see the report) |
+
+## Merge of `origin/main` (2026-12-23, `8a49a38`, V3-5b)
+- `docs/agents/TASKS.md` conflicted; both sides are kept.
+- `make gate` failed on `origin/main` itself (executed): `TestRestoreDrill_Audit_CountsOrderUnderParallelPlan` had a skip message that `scripts/check-db-coverage.sh` does not know, and it was not in `tests/db-integration-tests.list`, so no target ran it. Fixed here in a separate commit, with the owner's approval (the two files belong to V3-5b).
