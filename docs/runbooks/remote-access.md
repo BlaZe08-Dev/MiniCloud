@@ -141,7 +141,7 @@ The coordinator checks every new connection by its source address, before TLS. T
 | Setting | How to choose it |
 |---|---|
 | `MINICLOUD_MAX_CONNS_PER_ADDRESS` (`64`) | (people and workers behind your largest shared address) × 4, plus a margin. A worker holds about 2 connections, `mc` about 1 |
-| `MINICLOUD_AUTH_FAILURES_BEFORE_BAN` (`20`) within `MINICLOUD_AUTH_FAILURE_WINDOW` (`1m`) | high enough that one person with a wrong token file, or one worker with an expired certificate that keeps retrying, does not reach it |
+| `MINICLOUD_AUTH_FAILURES_BEFORE_BAN` (`20`) within `MINICLOUD_AUTH_FAILURE_WINDOW` (`1m`) | high enough that one person with a wrong token file does not reach it. **A worker whose certificate has expired does reach the default:** it keeps retrying, with a poll every 1.5 to 3 s plus heartbeats, so it gets its own address banned, and everyone behind it. Renew or stop that worker, or exempt the address. (A worker with a revoked certificate stops by itself.) |
 | `MINICLOUD_AUTH_BAN_DURATION` (`5m`) | longer slows an attacker more, and also locks out everyone else behind that address for longer |
 | `MINICLOUD_LIMIT_IPV6_PREFIX` (`64`) | one host usually owns a whole `/64`. Use a shorter prefix such as `56` or `48` if attackers rotate through several |
 | `MINICLOUD_MAX_CONNS` (`256`) | the total for all addresses that are not exempt; larger than `MINICLOUD_MAX_CONNS_PER_ADDRESS`, or one address can still fill it |
