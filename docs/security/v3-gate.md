@@ -118,7 +118,7 @@ Each AM-n was compared with its target file [confirmed by reading]. Not listed m
 | ADR-0025 AM-3 | ADR-0022 Section 4.4 updated with `on` mode rule | applied (2026-12-23, V3-GATE-DOCS) |
 | ADR-0025 AM-6 (part) | `docs/schema.md` updated with migrations `000012`–`000017` and lock order | applied (2026-12-23, V3-GATE-DOCS) |
 | ADR-0025 AM-9 | `docs/security/threat-model.md` updated for `on` boundaries, Docker isolation, and rate limiting | applied (2026-12-23, V3-GATE-DOCS) |
-| ADR-0027 AM-1 | `docs/security/test-plan.md` "Network Partition / Split-Brain" updated with `TestFault_TLS_*` and 409-on-heal text | applied (2026-12-23, V3-GATE-DOCS) |
+| ADR-0027 AM-1 | `docs/security/test-plan.md` "Network Partition / Split-Brain" updated with `TestFault_TLS_PartitionShort_AttemptSurvives`, `TestFault_TLS_PartitionLong_RetryAndLate409` (and 5 sibling `tests/faultinject/tls_realproc_test.go` tests) and 409-on-heal text | applied (2026-12-23, V3-GATE-DOCS) |
 | ADR-0027 AM-2 (part) | `docs/fault-injection-plan.md` updated with F7 (T6b machine 1 sleeps) | applied (2026-12-23, V3-GATE-DOCS) |
 | ADR-0028 AM-1 | `docs/post-v1/ROADMAP.md` and `docs/roadmap.md` updated (`RPO 6 h per OD-26, RTO per OD-57`) | applied (2026-12-23, V3-GATE-DOCS) |
 | ADR-0028 AM-4 (part) | `docs/security/threat-model.md` and `docs/security/test-plan.md` updated with backup & restore rows | applied (2026-12-23, V3-GATE-DOCS) |
