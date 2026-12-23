@@ -85,17 +85,37 @@ func (rl *RateLimiter) Allow(clientID string) (bool, int) {
 	return false, sec
 }
 
-// LimitListener returns a net.Listener that accepts at most n concurrent connections at a time;
-// additional connections wait in the kernel backlog (ADR-0025 Section 8.3).
-func LimitListener(l net.Listener, n int) net.Listener {
+// ConnLimiter bounds concurrent accepted TCP connections across one or more listeners
+// (ADR-0025 Section 8.3, ADR-0028 Section 18.2 RA-1).
+type ConnLimiter struct {
+	sem chan struct{}
+}
+
+// NewConnLimiter returns a ConnLimiter allowing at most n concurrent connections across all wrapped
+// listeners. A non-positive n imposes no limit.
+func NewConnLimiter(n int) *ConnLimiter {
 	if n <= 0 {
+		return &ConnLimiter{}
+	}
+	return &ConnLimiter{sem: make(chan struct{}, n)}
+}
+
+// Wrap returns l wrapped so its accepted connections share c's capacity.
+func (c *ConnLimiter) Wrap(l net.Listener) net.Listener {
+	if c == nil || c.sem == nil {
 		return l
 	}
 	return &limitListener{
 		Listener: l,
-		sem:      make(chan struct{}, n),
+		sem:      c.sem,
 		done:     make(chan struct{}),
 	}
+}
+
+// LimitListener returns a net.Listener that accepts at most n concurrent connections at a time;
+// additional connections wait in the kernel backlog (ADR-0025 Section 8.3).
+func LimitListener(l net.Listener, n int) net.Listener {
+	return NewConnLimiter(n).Wrap(l)
 }
 
 type limitListener struct {
@@ -107,16 +127,20 @@ type limitListener struct {
 
 func (l *limitListener) release() { <-l.sem }
 
+// Accept takes the slot after the connection is accepted, so an idle listener holds no slot and
+// cannot lock the other addresses out of a shared limit (V3-5h1-audit F2). While the limit is
+// full, each listener holds at most one accepted connection waiting here; the rest stay in the
+// kernel backlog.
 func (l *limitListener) Accept() (net.Conn, error) {
-	select {
-	case <-l.done:
-		return nil, net.ErrClosed
-	case l.sem <- struct{}{}:
-	}
 	c, err := l.Listener.Accept()
 	if err != nil {
-		l.release()
 		return nil, err
+	}
+	select {
+	case <-l.done:
+		c.Close()
+		return nil, net.ErrClosed
+	case l.sem <- struct{}{}:
 	}
 	return &limitListenerConn{Conn: c, release: l.release}, nil
 }

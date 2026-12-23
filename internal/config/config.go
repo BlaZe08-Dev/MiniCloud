@@ -24,6 +24,7 @@ var ErrInvalidGraceConfiguration = errors.New("invalid grace configuration")
 // CoordinatorConfig defines startup configuration for the coordinator service.
 type CoordinatorConfig struct {
 	HTTPAddr           string
+	HTTPAddrs          []string
 	HeartbeatInterval  time.Duration
 	WorkerTimeout      time.Duration
 	ReaperInterval     time.Duration
@@ -137,6 +138,42 @@ const (
 	DefaultGlobalMaxOpenJobs = storage.DefaultGlobalMaxOpenJobs
 	DefaultMaxConns          = 256
 )
+
+// ParseHTTPAddrs splits a comma-separated MINICLOUD_HTTP_ADDR value, trims surrounding spaces,
+// and rejects empty entries or duplicates (ADR-0028 Section 18.2 RA-1).
+func ParseHTTPAddrs(raw string) ([]string, error) {
+	if raw == "" {
+		return nil, fmt.Errorf("MINICLOUD_HTTP_ADDR cannot be empty")
+	}
+	parts := strings.Split(raw, ",")
+	addrs := make([]string, 0, len(parts))
+	seen := make(map[string]bool, len(parts))
+	for _, p := range parts {
+		a := strings.TrimSpace(p)
+		if a == "" {
+			return nil, fmt.Errorf("MINICLOUD_HTTP_ADDR contains an empty entry (got %q)", raw)
+		}
+		if seen[a] {
+			return nil, fmt.Errorf("MINICLOUD_HTTP_ADDR contains duplicate address %q", a)
+		}
+		seen[a] = true
+		addrs = append(addrs, a)
+	}
+	return addrs, nil
+}
+
+// IsLocalOnlyAddrs reports whether every address in addrs satisfies IsLocalOnlyAddr.
+func IsLocalOnlyAddrs(addrs []string) bool {
+	if len(addrs) == 0 {
+		return false
+	}
+	for _, a := range addrs {
+		if !IsLocalOnlyAddr(a) {
+			return false
+		}
+	}
+	return true
+}
 
 // IsLocalOnlyAddr reports whether the host part of addr is a literal loopback IP address, as
 // net.IP.IsLoopback decides (ADR-0022 Section 4.4). An empty host, 0.0.0.0, [::], any other IP,
@@ -391,13 +428,18 @@ func LoadCoordinatorConfig() (*CoordinatorConfig, error) {
 	mem, memErr := loadResourceMemory()
 	keep(memErr)
 	cfg.ResourceMemory = mem
-	cfg.NodeLocalOnly = IsLocalOnlyAddr(cfg.HTTPAddr)
+	addrs, addrErr := ParseHTTPAddrs(cfg.HTTPAddr)
+	if addrErr == nil {
+		cfg.HTTPAddrs = addrs
+		cfg.HTTPAddr = strings.Join(addrs, ",")
+	}
+	cfg.NodeLocalOnly = IsLocalOnlyAddrs(cfg.HTTPAddrs)
 
 	if parseErr != nil {
 		return nil, parseErr
 	}
-	if cfg.HTTPAddr == "" {
-		return nil, fmt.Errorf("MINICLOUD_HTTP_ADDR cannot be empty")
+	if addrErr != nil {
+		return nil, addrErr
 	}
 	if err := validateAuthMode(cfg); err != nil {
 		return nil, err

@@ -153,6 +153,39 @@ func TestCA_InitRefusesOverwrite(t *testing.T) {
 	}
 }
 
+// TestCA_InitForceRefusesSecondAddressInUse: when MINICLOUD_HTTP_ADDR lists two addresses and only
+// the second is in use, ca init --force refuses and names the second address.
+func TestCA_InitForceRefusesSecondAddressInUse(t *testing.T) {
+	caEnv(t)
+	if code, out := ca(t, "init"); code != 0 {
+		t.Fatal(out)
+	}
+	caCert := os.Getenv("MINICLOUD_TLS_CLIENT_CA_FILE")
+	before, _ := os.ReadFile(caCert)
+
+	addr1 := freeAddr(t)
+	ln2, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln2.Close()
+	addr2 := ln2.Addr().String()
+
+	t.Setenv("MINICLOUD_HTTP_ADDR", addr1+", "+addr2)
+	code, out := ca(t, "init", "--force")
+	if code == 0 || !strings.Contains(out, addr2) || !strings.Contains(out, "stop the coordinator") {
+		t.Fatalf("--force with second address in use: code=%d out=%q", code, out)
+	}
+	if after, _ := os.ReadFile(caCert); !bytes.Equal(before, after) {
+		t.Fatal("CA certificate changed while second coordinator address was in use")
+	}
+
+	ln2.Close()
+	if code, out := ca(t, "init", "--force"); code != 0 {
+		t.Fatalf("--force with both addresses free: code=%d out=%q", code, out)
+	}
+}
+
 func TestCA_IssueServerRefusals(t *testing.T) {
 	caEnv(t)
 	if code, out := ca(t, "init"); code != 0 {
@@ -223,8 +256,12 @@ func TestServe_TLSListener(t *testing.T) {
 	svc := coordinator.NewService(storage.NewInMemoryRepository(), scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
 	addr := os.Getenv("MINICLOUD_HTTP_ADDR")
 	server := api.NewServer(addr, svc, api.WithLocalOnly(true))
+	lns, err := listenAll([]string{addr}, tlsCfg, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan error, 1)
-	go func() { done <- serveWithLimit(server, addr, tlsCfg, 0) }()
+	go func() { done <- server.Serve(lns[0]) }()
 	t.Cleanup(func() {
 		server.Shutdown(t.Context())
 		if err := <-done; !errors.Is(err, http.ErrServerClosed) {

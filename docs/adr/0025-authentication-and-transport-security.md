@@ -140,7 +140,7 @@ It also must not learn anything from the attempt routes (SEC-025): the certifica
 ### 3.5 Out of scope
 
 - **V3-3 Node Agent** (OD-07, OD-20, OD-25): process model, several workers per agent, old and new workers coexisting. V3-2 issues per-node certificates so V3-3 can choose freely (OD-45).
-- **V3-4 multi-machine**: networking, partitions, mixed clocks (SEC-065), several coordinators (SEC-028). V3-2 makes a non-loopback coordinator *possible* with `on`; it does not claim multi-machine operation. Remote execution stays disabled until V3-1 and V3-2 pass [Decided: `docs/roadmap.md` section 6 item 4].
+- **V3-4 multi-machine**: networking, partitions, mixed clocks (SEC-065), several coordinators (SEC-028). V3-2 makes a non-loopback coordinator *possible* with `on`; it does not claim multi-machine operation. Remote execution stays disabled until V3-1 and V3-2 pass [Decided: `docs/roadmap.md` section 6 item 4]. *(Amended, ADR-0028 AM-13, V3-5h1: remote developer access over a VPN or a public address is supported through RA-1 — comma-separated `MINICLOUD_HTTP_ADDR` — and `docs/runbooks/remote-access.md`; a public address is not ready until per-address limits land in V3-5k.)*
 - **Multi-tenancy** stays prohibited [Decided: `AGENTS.md` section 1]. Job ownership (Section 7.2) is per client of one owner's cluster, so that a leaked or narrow token cannot read everything; it is not tenant isolation of quotas, data or schedules.
 - **Database transport** (coordinator to PostgreSQL) and secrets in the database URL.
 - **OCSP, CRL distribution, ACME, HSMs.**

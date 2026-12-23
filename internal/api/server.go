@@ -45,6 +45,7 @@ type Server struct {
 	rateLimiter *RateLimiter
 	// stopFlush ends the periodic auth-failure flush started by Start or Serve (closed by Shutdown).
 	stopFlush chan struct{}
+	flushOnce sync.Once
 	stopOnce  sync.Once
 }
 
@@ -226,13 +227,13 @@ func (s *Server) Handler() http.Handler {
 
 // Start listens and serves on the configured address.
 func (s *Server) Start() error {
-	go s.flushAuthFailures()
+	s.flushOnce.Do(func() { go s.flushAuthFailures() })
 	return s.httpServer.ListenAndServe()
 }
 
 // Serve accepts incoming connections on the listener ln.
 func (s *Server) Serve(ln net.Listener) error {
-	go s.flushAuthFailures()
+	s.flushOnce.Do(func() { go s.flushAuthFailures() })
 	return s.httpServer.Serve(ln)
 }
 
