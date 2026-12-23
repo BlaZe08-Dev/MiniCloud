@@ -61,7 +61,7 @@ demo: build
 # Database provisioning targets (Slice 3b)
 db-up:
 	@docker compose -f deployments/docker-compose.yml --env-file .env up -d --wait
-	@echo "PostgreSQL container is running and healthy on 127.0.0.1:5433"
+	@echo "PostgreSQL container is running and healthy on $$(docker compose -f deployments/docker-compose.yml --env-file .env port postgres 5432)"
 
 db-down:
 	@docker compose --env-file .env -f deployments/docker-compose.yml down
@@ -205,7 +205,7 @@ test-docker: go-version
 # own test database, both removed afterwards. Not part of test-db; skips when
 # MINICLOUD_TEST_DATABASE_URL is unset (export it, as for test-db). Run once per slice that changes
 # the schema, for the latest release and for v1.2.0.
-COMPAT_TAG ?= v1.3.0
+COMPAT_TAG ?= v1.4.0
 # The tag reaches the recipe only as an environment variable, quoted (F-V2-3b-audit-1).
 test-compat: export COMPAT_TAG := $(COMPAT_TAG)
 test-compat: go-version

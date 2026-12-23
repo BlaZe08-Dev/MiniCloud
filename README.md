@@ -44,6 +44,7 @@ Expired leases are marked `LOST` by the sweeper and retried with bounded exponen
 ```bash
 make build
 MINICLOUD_STORAGE_DRIVER=memory ./bin/coordinator &
+curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/readyz
 MINICLOUD_WORKER_ID=worker-1 ./bin/worker &
 ./bin/mc submit --task echo --payload '{"message":"hello minicloud"}'
 ./bin/mc get <job_id>
@@ -59,38 +60,40 @@ See [docs/quickstart.md](docs/quickstart.md) for full in-memory and PostgreSQL s
 
 ## From a clean checkout
 
-1. **Requirements:** Go `1.27.4` (`make go-version` checks it), Docker with Compose, GNU make, `git`.
-2. **Environment:** `cp .env.example .env` and set `POSTGRES_PASSWORD` (the file is ignored by git).
-3. **Database and build:**
-   > [!WARNING]
-   > If a `minicloud-postgres` container already exists on this machine, either skip `make db-up` (and point `.env` at it) or set `MINICLOUD_PG_CONTAINER`, `MINICLOUD_PG_VOLUME`, and `MINICLOUD_PG_PORT` (plus `COMPOSE_PROJECT_NAME` and the port in `.env`) to new names first.
+Run all steps in one terminal, from the root of the clone.
 
-   Default (no existing `minicloud-postgres`):
+1. **Requirements:** Go `1.27.4`, Docker with Compose, GNU make, `git`, `curl`. The build must use the installed Go, so set `GOTOOLCHAIN`, then check:
+   ```bash
+   export GOTOOLCHAIN=local
+   make go-version
+   ```
+2. **Environment:** `cp .env.example .env`, then replace `replace_with_strong_password` in all three places (`POSTGRES_PASSWORD` and both database URLs) with one password of letters and digits. The file is ignored by git.
+   > [!WARNING]
+   > If a `minicloud-postgres` container already exists on this machine, give this clone its own container, volume, port and Compose project **before** `make db-up`. Written to `.env`, they apply to every `make db-*` target of this clone:
+   > ```bash
+   > sed -i 's/5433/55433/g' .env
+   > printf '%s\n' COMPOSE_PROJECT_NAME=minicloud-clean MINICLOUD_PG_CONTAINER=minicloud-postgres-clean MINICLOUD_PG_VOLUME=minicloud_pgdata_clean >> .env
+   > ```
+3. **Database and build:**
    ```bash
    make db-up
    make build
    set -a; . ./.env; set +a
    ./bin/migrate
    ```
-   Isolated second instance (when `minicloud-postgres` already exists on the machine):
+4. **Run:** `make demo` (in-memory), then verify the PostgreSQL setup with a real job (port `8080` must be free):
    ```bash
-   # Update ports in .env (e.g. 5433 -> 55433) in MINICLOUD_DATABASE_URL and MINICLOUD_TEST_DATABASE_URL, then:
-   COMPOSE_PROJECT_NAME=minicloud-clean MINICLOUD_PG_CONTAINER=minicloud-postgres-clean MINICLOUD_PG_VOLUME=minicloud_pgdata_clean MINICLOUD_PG_PORT=55433 make db-up
-   make build
-   set -a; . ./.env; set +a
-   ./bin/migrate
-   ```
-4. **Run:** `make demo` (in-memory), then verify the PostgreSQL setup with a real job:
-   ```bash
-   set -a; . ./.env; set +a
    MINICLOUD_STORAGE_DRIVER=postgres ./bin/coordinator &
    COORD_PID=$!
+   curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/readyz
    MINICLOUD_WORKER_ID=worker-1 ./bin/worker &
    WORKER_PID=$!
-   JOB_ID=$(./bin/mc submit --task echo --payload '{"message":"hello minicloud"}' | awk '/id:/ {print $2; exit}')
+   JOB_ID=$(./bin/mc submit --task echo --payload '{"message":"hello minicloud"}' | awk '/ID:/ {print $2; exit}')
+   for _ in $(seq 30); do ./bin/mc get "$JOB_ID" | grep -q SUCCEEDED && break; sleep 1; done
    ./bin/mc get "$JOB_ID"
    kill "$WORKER_PID" "$COORD_PID"
    ```
+   The last output of `mc get` must show the state `SUCCEEDED`.
 5. **Verify:** `make gate`.
 
 ## How changes are verified

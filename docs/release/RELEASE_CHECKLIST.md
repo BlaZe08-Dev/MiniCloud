@@ -26,7 +26,7 @@ This checklist documents the procedure for producing official MiniCloud releases
      # (~/MiniCloud-claude/.env for minicloud_claude_test, or ~/MiniCloud-gemini/.env for minicloud_gemini_test).
      ( export MINICLOUD_TEST_DATABASE_URL="$(grep -E '^MINICLOUD_TEST_DATABASE_URL=' ~/MiniCloud-claude/.env | cut -d= -f2-)"
        make test-db && make test-security &&
-       make test-compat COMPAT_TAG=v1.3.0 &&                      # schema 8 -> 11 since v1.3.0 (item 3 below)
+       make test-compat COMPAT_TAG=v1.4.0 &&                      # schema 11 -> 17 since v1.4.0 (item 3 below)
        uptime && make test-stress && uptime )                     # about 10 minutes; start with every agent idle and load below 1.0
                                                                   # the subshell keeps the export out of later commands
      make test-outage CONFIRM=minicloud-postgres                  # run last with every agent idle
@@ -34,6 +34,7 @@ This checklist documents the procedure for producing official MiniCloud releases
    - `make gate` prints the top-level `PASS`/`SKIP`/`FAIL` counts; for the database targets, count top-level lines starting with `--- PASS`, `--- SKIP`, and `--- FAIL`.
 3. **Run schema compatibility check (when the schema version increased):**
    - For a release whose schema version is higher than the latest released tag's, run `make test-compat COMPAT_TAG=<latest release>` (in the same subshell with an idle agent's `MINICLOUD_TEST_DATABASE_URL`) and record the result.
+   - The check runs without authentication. **`v1.4.0` has no authentication and no TLS, and ignores `MINICLOUD_AUTH_MODE=on`:** started with today's settings it serves plain HTTP to anyone who reaches the port (checked on loopback, `reports/claude/V3-gate-g1.md`). Before a rollback to `v1.4.0`, set `MINICLOUD_HTTP_ADDR=127.0.0.1:8080`; remote workers and clients then stay disconnected until the upgrade is repeated. Say this in the release notes.
 
 ---
 
