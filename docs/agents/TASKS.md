@@ -12,7 +12,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | Resource | Held by | Notes |
 |---|---|---|
-| Next migration number | none | `000012_decline_container_unavailable.sql` merged with V3-1b (PR #140, merge commit `bc29e22`); next migration number is `000013` (`000011_dispatch_waiting_index.sql` merged with V2-3i, PR #113 `3f7cdbd`) |
+| Next migration number | none | `000012_decline_container_unavailable.sql` merged with V3-1b (PR #140, merge commit `bc29e22`); later merged: `000013`, `000014`, `000016`, `000017`; `000015` is unused and is not used later; next migration number is `000018` (`000011_dispatch_waiting_index.sql` merged with V2-3i, PR #113 `3f7cdbd`) |
 | `go.mod` / `go.sum` | none | Released by GO-127 (merge commit 0510405): `go 1.27.4`, no `toolchain` line |
 | `internal/domain` | none | Released by V2-3d2a (merge commit `a9802eb`) |
 | `internal/storage` | none | Released by V2-3d2a (merge commit `a9802eb`) |
@@ -24,540 +24,18 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| DOC-SYNC-20 | Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only) | Gemini | orchestrator review | agent/gemini/DOC-SYNC-20 | in progress |
-| V3-1b | Docker CLI runner, executor and worker changes, self-check, decline reason container_unavailable | Claude Code (claude) | Gemini | agent/claude/V3-1b | in progress |
-| V3-1b-audit | Audit V3-1b Docker CLI runner, executor/worker changes, self-check, and migration 000012 | Claude Code (claude) | Gemini | agent/gemini/V3-1b-audit | in progress |
-| V3-1-MEASURE | Fix verify for rootless, re-run probes P1 to P12 under mcworker, record facts | Claude Code (claude) | Gemini | agent/claude/V3-1-MEASURE | in progress |
-| V3-1-MEASURE-audit | Audit V3-1-MEASURE rootless verify fix, real-daemon tests, ADR-0024, and runbook | Claude Code (claude) | Gemini | agent/gemini/V3-1-MEASURE-audit | in progress |
-| V3-1c | Container stop path (ADR-0024 7.4) and orphan reapers (7.6), not enabled | Claude Code (claude) | Gemini | agent/claude/V3-1c | in progress |
-| V3-1c-audit | Audit V3-1c stop path, orphan reapers, test_run label, and self-check order | Claude Code (claude) | Gemini | agent/gemini/V3-1c-audit | in progress |
-| V3-1d1 | make test-docker, escape probes, limit tests (first half of ADR-0024 V3-1d) | Claude Code (claude) | Gemini | agent/claude/V3-1d1 | in progress |
-| V3-1d1-audit | Audit V3-1d1 make test-docker, escape probes, limit tests, and F-V3-1c-audit-1 | Claude Code (claude) | Gemini | agent/gemini/V3-1d1-audit | in progress |
-| V3-1d2 | Lifecycle tests, setuid probe, /dev/shm and overhead measurement (second half of ADR-0024 V3-1d) | Claude Code (claude) | Gemini | agent/claude/V3-1d2 | in progress |
-| V3-1d2-audit | Audit V3-1d2 lifecycle tests, setuid probe, /dev/shm, overhead, and F-V3-1d1-audit-1 | Claude Code (claude) | Gemini | agent/gemini/V3-1d2-audit | in progress |
-| V3-1f | Worker memory reserve for container overhead (final memory check) | Claude Code (claude) | Gemini | agent/claude/V3-1f | in progress |
-| V3-1e | ADR-0024 record of what was built and measured, test-plan rows, gate evidence (docs only) | Gemini | orchestrator review | agent/gemini/V3-1e | in progress |
-| V3-2-ADR | Authentication, authorization and transport security design, ADR-0025 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-2-ADR | in progress |
-| V3-2-ADR-audit | Audit ADR-0025 authentication, authorization and transport security design | Claude Code (claude) | Gemini | agent/gemini/V3-2-ADR-audit | in progress |
-| V3-2-ACCEPT | Record owner answers OD-37 to OD-46 in ADR-0025, Status Accepted (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-2-ADR | in progress |
-| V3-1f-audit | Audit V3-1f worker memory reserve for container overhead | Claude Code (claude) | Gemini | agent/gemini/V3-1f-audit | in progress |
-| V3-2d | Lease-token-first order in CommitAttempt, RenewLease, DeclineAttempt (ADR-0025 Section 6.6, AM-1) | Claude Code (claude) | Gemini | agent/claude/V3-2d | in progress |
-| V3-2d-audit | Audit V3-2d lease-token-first order in CommitAttempt, RenewLease, DeclineAttempt | Claude Code (claude) | Gemini | agent/gemini/V3-2d-audit | in progress |
-| V3-2a | Auth mode switch, TLS 1.3 listener and client config, MiniCloud CA, startup refusals (ADR-0025 V3-2a) | Claude Code (claude) | Gemini | agent/claude/V3-2a | in progress |
-| V3-2a-audit | Audit V3-2a auth mode switch, TLS 1.3, MiniCloud CA, key checks, and OD-40 A | Claude Code (claude) | Gemini | agent/gemini/V3-2a-audit | in progress |
-| V3-2b | Clients, tokens, scopes, token middleware, admin routes, job ownership, migration 000013 (ADR-0025 V3-2b) | Claude Code (claude) | Gemini | agent/claude/V3-2b | in progress |
-| V3-2b-audit | Audit V3-2b clients, tokens, scopes, middleware, ownership, migration 000013, and bootstrap | Claude Code (claude) | Gemini | agent/gemini/V3-2b-audit | in progress |
-| V3-2c | Node enrollment, node mTLS identity, approval, revocation, SEC-070 bindings, migration 000014 (ADR-0025 V3-2c) | Claude Code (claude) | Gemini | agent/claude/V3-2c | in progress |
-| V3-2c-audit | Audit V3-2c node enrollment, mTLS identity, approval, revocation, SEC-070, renewal, and migration 000014 | Claude Code (claude) | Gemini | agent/gemini/V3-2c-audit | in progress |
-| V3-2e | Rate, open-job and connection limits with measured defaults (ADR-0025 Section 8, V3-2e) | Gemini | Claude Code (claude) | agent/gemini/V3-2e | in progress |
-| V3-2e-audit | Audit V3-2e rate, open-job, connection and enrollment node limits and measured defaults | Gemini | Claude Code (claude) | agent/claude/V3-2e-audit | in progress |
-| V3-2f | Audit events, job_events actor, retention, sampled auth-failure log, migration 000017 (ADR-0025 V3-2f) | Claude Code (claude) | Gemini | agent/claude/V3-2f | in progress |
-| V3-2f-audit | Audit V3-2f audit events, atomicity, leak scan, sampled auth-failure log, retention, job_events actor, and migration 000015 | Claude Code (claude) | Gemini | agent/gemini/V3-2f-audit | in progress |
-| V3-2g | Container jobs behind auth: settings, container:submit scope, decline restriction, guard replacement, Docker end to end and real SIGKILL (ADR-0025 Section 7.4) | Claude Code (claude) | Gemini | agent/claude/V3-2g | in progress |
-| V3-2h | V3-2 docs, test plan, findings register, ADR-0025/0014 notes (docs only) | Gemini | orchestrator review | agent/gemini/V3-2h | in progress |
-| V3-2g-audit | Audit V3-2g container jobs behind auth, scope, decline restriction, guard replacement, and e2e Docker/SIGKILL | Claude Code (claude) | Gemini | agent/gemini/V3-2g-audit | in progress |
-| V3-2-DOCS-ADDENDUM | Record V3-2g in ADR-0025, ADR-0024, test-plan, configuration, CHANGELOG, PROJECT_STATE, roadmap, and retire old OD-30 C guard citation (docs only) | Gemini | orchestrator review | agent/gemini/V3-2-DOCS-ADDENDUM | in progress |
-| FLAKY-6 | Fix flaky TestAudit_V23g_CoordinatorRepeatsAndDrain and TestWorker_RenewsAtTwoThirds (F-V3-2g-1, F-V3-2g-2) | Claude Code (claude) | Gemini | agent/claude/FLAKY-6 | in progress |
-| V3-3-ADR | Node Agent evolution design, ADR-0026 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-3-ADR | done |
-| V3-3-ADR-audit | Audit ADR-0026 Node Agent evolution design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-3-ADR-audit | done |
-| V3-3a | Version stamping (G1), worker-ID flock lock (G4), G9 log fix, startup-stop test | Gemini | Claude Code | agent/gemini/V3-3a | done |
-| V3-3a-audit | Audit V3-3a (version stamping, worker-ID lock, G9, startup-stop test); findings only | Claude Code (claude) | orchestrator review | agent/claude/V3-3a-audit | done |
-| V3-3b | Coordinator drain (storage both repositories, poll 204, heartbeat draining, admin drain/undrain routes, audit, mc admin worker drain/undrain), OD-48 B old-worker diagnostic (ADR-0026 V3-3b) | Claude Code (claude) | Gemini | agent/claude/V3-3b | done |
-| V3-3b-audit | Audit V3-3b coordinator drain and old-worker diagnostic | Gemini (gemini) | — | agent/gemini/V3-3b-audit | done |
-| V3-3c | Agent drain awareness: heartbeat `draining` stops polling, logs once, resumes on undrain (ADR-0026 V3-3c) | Claude Code (claude) | Gemini | agent/claude/V3-3c | done |
-| V3-3c-audit | Audit V3-3c agent drain awareness | Gemini (gemini) | — | agent/gemini/V3-3c-audit | done |
-| V3-3c2 | Capability refresh: `container` added or withdrawn without restart, `task_withdrawn` revoke (ADR-0026 Section 8a) | Claude Code (claude) | Gemini | agent/claude/V3-3c2 | done |
-| V3-3c2-audit | Audit V3-3c2 capability refresh and `task_withdrawn` revoke | Gemini (gemini) | — | agent/gemini/V3-3c2-audit | done |
-| V3-3d | Mixed-fleet test: v1.4.0 and V3-2 workers with the new agent, auth off and on (ADR-0026 Section 11, V3-3 exit criterion) | Claude Code (claude) | Gemini | agent/claude/V3-3d | done |
-| V3-3d-audit | Audit V3-3d mixed-fleet test | Gemini (gemini) | — | agent/gemini/V3-3d-audit | done |
-| V3-3e | V3-3 docs: AM-1 to AM-7, drain/upgrade runbook, ADR-0026 build record, state/roadmap/changelog (docs only) | Gemini | orchestrator review | agent/gemini/V3-3e | in progress |
-| V3-3d-fix1 | `make test-mixed-fleet`: full cleanup on SIGTERM, SIGINT and SIGHUP to the script's PID (F-V3-3d-audit-1) | Claude Code (claude) | Gemini | agent/claude/V3-3d-fix1 | in progress |
-| V3-4-ADR | Multi-machine networking and network fault tests design, ADR-0027 Proposed (docs only) | Claude Code (claude) | Gemini | agent/claude/V3-4-ADR | in progress |
-| V3-4-ADR-audit | Audit ADR-0027 multi-machine networking and network fault tests design (docs only) | Claude Code (claude) | Gemini | agent/gemini/V3-4-ADR-audit | done |
-| V3-4c | Static worker build target (`build-worker-static`) and remote-worker runbook (`docs/runbooks/remote-worker.md`, AM-4) | Gemini (gemini) | Claude | agent/gemini/V3-4c | done |
-| V3-4a | Certificate renewal survives suspend and clock skew (ADR-0027 G1, G2) | Claude Code (claude) | Gemini | agent/claude/V3-4a | in progress |
-| V3-4c-audit | Audit V3-4c static worker build and remote-worker runbook (findings only) | Claude Code (claude) | orchestrator | agent/claude/V3-4c-audit | done |
-| V3-4a-audit | Audit V3-4a certificate renewal (ADR-0027 G1, G2) | Claude Code (claude) | Gemini | agent/gemini/V3-4a-audit | done |
-| V3-4c-fix1 | Fix the remote-worker runbook and static worker output name (F-1 to F-9 of V3-4c-audit) | Claude Code (claude) | orchestrator | agent/claude/V3-4c-fix1 | done |
-| V3-4d | Two-machine test script `scripts/test-two-machine.sh` (ADR-0027 Section 9.2, T0 to T9); the run on machine 2 follows with the owner | Claude Code (claude) | Gemini | agent/claude/V3-4d | in progress |
-| V3-4d-audit | Audit V3-4d two-machine test script `scripts/test-two-machine.sh` (findings only) | Claude Code (claude) | Gemini | agent/gemini/V3-4d-audit | done |
-| V3-4e2 | ADR-0027 amendments (AM-3, AM-5, AM-6, AM-7, AM-8), Section 3.3 wording, build record, and AGENTS.md DB rules (docs only) | Gemini (gemini) | Claude Code | agent/gemini/V3-4e2 | done |
-| V3-4-close | Record the Part 6 systemd checks on machine 2 and close V3-4 (docs only) | Gemini (gemini) | Claude Code | agent/gemini/V3-4-close | done |
-| V3-5i | Off-machine audit pull: `audit:read` scope, `after_id` oldest-first on `GET /v1/admin/audit`, `mc admin audit --after-id --json`, `scripts/audit-pull.sh` with anchor check and `--reset-cursor`, systemd units, `docs/runbooks/audit-pull.md`, AM-14 (ADR-0028 Section 20.2) | Gemini (gemini) | Claude Code | agent/gemini/V3-5i | in progress |
-| V3-5i-audit | Audit V3-5i off-machine audit pull (`audit:read`, `after_id`, puller, units, runbook, AM-14) | Gemini (gemini) | Claude Code | agent/claude/V3-5i-audit | done |
-| V3-5j | `worker distrust`, the worker-side kill switch (ADR-0028 Section 21): marker, `distrusted-cas`, startup check and once-per-second check with exit 78, enroll refuses a distrusted CA, `RestartPreventExitStatus=78`, runbook; Section 21.5 tests with mutation proofs | Claude Code (claude) | Gemini | agent/claude/V3-5j | fix round 1 done (F-V3-5j-audit-1, -2), awaiting re-audit |
-| V3-5c | `/metrics` (ADR-0028 Section 5): `internal/metrics`, the Section 5.2 series with closed labels, `metrics:read` scope, pool and query timing, cardinality, leak, scope, no-block and auth off/on tests with mutation proofs, AM-2 to AM-5 | Claude Code (claude) | Gemini | agent/claude/V3-5c | done, awaiting audit |
-| V3-5j-audit | Audit V3-5j `worker distrust` kill switch (ADR-0028 Section 21) | Gemini (gemini) | Claude Code | agent/gemini/V3-5j-audit | done, CHANGES REQUIRED |
-| V3-5b | Restore drill `scripts/restore-drill.sh` and restore runbook (drill, real restore, G1 break-glass), rehearsed on the own test database dump (ADR-0028 Section 4) | Claude Code (claude) | Gemini | agent/claude/V3-5b | fix round 1 done (B1, B2, B3), awaiting audit |
-| V3-5d | Runbook index (`docs/runbooks/README.md`), coordinator runbook + `minicloud-coordinator.service`, `minicloud-worker-local.service`, metrics runbook, two-place network runbook, `F-V3-5c-audit-1` (`minicloud_attempts_finished_total` HELP + `protocol.md`), drop-box disk limit in `backup.md`, `systemd_units_test.go`, `runbooks_test.go` | Gemini (gemini) | Claude Code | agent/gemini/V3-5d | fix2 done, awaiting re-audit |
-| V3-5h1 | RA-1 several listen addresses (`internal/config`, `internal/api`, `cmd/coordinator`), `docs/runbooks/remote-access.md` (RA-2, RA-4, RA-5), doc fixes (`coordinator.md`, `two-place-network.md`, `configuration.md`, ADR-0028 8/14.3, ADR-0025 AM-13) | Gemini (gemini) | Claude Code | agent/gemini/V3-5h1 | done, awaiting audit |
-| V3-5h1-audit | Audit V3-5h1 several listen addresses (RA-1), shared cap, remote-access runbook | Claude Code (claude) | Gemini | agent/claude/V3-5h1-audit | done; F1 to F3 fixed on the audit branch, F4 accepted, F6 in V3-5k; ready to merge |
-| V3-5b-audit | Audit V3-5b restore drill, backup snapshot, restore runbook, and README index | Claude Code (claude) | Gemini | agent/gemini/V3-5b-audit | fix round 2 done (V3-5b-fix2: H1, H2, H3) |
-| V3-5k | Per-address limits (RA-3, ADR-0028 Section 18.4): connection limit, ban after failed authentications, allowlist, IPv6 prefix, bounded table, two metrics, AM-16, runbook "choosing the limits"; V3-5h1-audit F6 (fixed ports) | Claude Code (claude) | Gemini | agent/claude/V3-5k | done, fix round 1 done (V3-5k-fix1), awaiting audit |
-| V3-GATE-PLAN | What the V3 gate must prove and what is open: `docs/security/v3-gate.md` (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-gate-plan | done, awaiting review |
-| V3-GATE-DOCS | Apply V3 gate doc amendments, known limits, README, OPEN_DECISIONS, V1 test-plan audit (docs only) | Gemini (gemini) | orchestrator review | agent/gemini/V3-gate-docs | done, awaiting review |
-| V3-GATE-G1 | Close three V3 gate blockers: "coordinator compromised" runbook with `scripts/revoke-all-credentials.sql` (B4), `v1.4.0` rollback run (B3), README from a clean clone (B2) | Claude Code (claude) | Gemini | agent/claude/V3-gate-g1 | fix round 1 done (F-V3-gate-g1-audit-1 and -2), awaiting orchestrator review |
-| V3-GATE-G1-audit | Independent audit of V3-GATE-G1 (O1/O2 runbook fixes, SQL/migrations, 7 mutants, runbook & README clean-checkout run, v1.4.0 rollback, v3-gate.md) | Claude Code (claude) | Gemini | agent/gemini/V3-gate-g1-audit | done, CHANGES REQUIRED |
-
-### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
-- Goal: record WORKER-REPOLL (PR #130 `7d50f83`, audit PR #131 `8c2bc4d`), TEST-HYGIENE-2 (PR #132 `1a96345`, audit PR #133 `bf5c537`), ADR-0024 Docker executor accepted (PRs #134 `f35ffe5`, #135 `ddf9688`, #136 `c37ee4c`; OD-30 to OD-36 answered), V3-1r (PR #137 `2e785ab`), and V3-1a (PR #138 `9a599ee`) in `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `AGENTS.md` (section 5 Docker apt `docker-ce` 29.10.1), and `docs/agents/TASKS.md` (mark OD-36 answered A in V3-1-ACCEPT, move finished tasks to Done, add DOC-SYNC-20).
-- Owned files: `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `AGENTS.md`, `docs/agents/TASKS.md`, `reports/gemini/DOC-SYNC-20.md`.
-
-### V3-1b — Docker CLI runner, executor and worker changes, self-check, decline reason container_unavailable
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1b`, based on `origin/main` at `9a599ee`. Status: in progress.
-- Goal: ADR-0024 Sections 6.1, 6.3, 6.4, 7.2, 7.3, 7.5 (runner, flag builder, verify after create, output caps, exit mapping), 7.7 (executor `ExitError`, `DeclineError`, `WithMemoryMB`; `ExecuteAndReport`), 8.1 and 4.4 (self-check and advertisement functions, called by tests only), 8.2 / AM-1 (decline reason `container_unavailable`). Tests use a fake `docker` program only: no real daemon before V3-1r; the Section 1.3 probe repeat moves to a later task. Owner decisions in this task: migration 000012 (decline_reason column and CHECK) and `executor.WithAttempt` (attempt identity for the container name and labels).
-- Owned files: `internal/executor/container/`, `internal/executor/` (exit.go, executor.go, classify.go, tests), `internal/worker/client.go` (`ExecuteAndReport` only) and `internal/worker/task_decline_test.go`, `internal/domain` decline reason and tests, `internal/api/handlers.go` (decline reason message), `internal/storage/postgres/migrations/000012_decline_container_unavailable.sql` and its test, `internal/storage/storagetest/decline.go` plus the two decline wrappers, `tests/integration/decline_container_unavailable_pg_test.go`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1b.md`.
-
-### V3-1b-audit — Audit V3-1b Docker CLI runner, executor/worker changes, self-check, and migration 000012
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1b-audit`, based on `origin/agent/claude/V3-1b` at `3c72f98`. Status: in progress.
-- Goal: audit `V3-1b` against ADR-0024 and ADR-0023: verify `docker create` flags and flag-smuggling resistance, verify-after-create checks (mutating every check), exit mapping order, executor/worker `DeclineError`/`ExitError`/context values, migration 000012 and lock impact, decline endpoint scope for `container_unavailable`, early-end container/process cleanup, OD-30 C guards and `cmd/` isolation, and Claude's report questions. No production edits; mutation proofs and attack tests in a throwaway worktree.
-- Owned files: `reports/gemini/V3-1b-audit.md`, `docs/agents/TASKS.md` (this row and entry).
-
-### V3-1-MEASURE — Fix verify for rootless, re-run probes P1 to P12 under mcworker, record facts
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1-MEASURE`, based on `origin/main` at `bc29e22`. Status: in progress.
-- Goal: `verifyMismatches` accepts an absent `HostConfig.Mounts` (Docker omits it when empty; every other path stays missing = mismatch), the fake omits it too; first `docker`-tag test of the real runner (`internal/executor/container/docker_test.go`, not in `make gate`) through the T1 wrapper; ADR-0024 Section 1.3 probes P1 to P12 repeated under `mcworker`; ADR-0024 Sections 1.3, 6.1, 6.3, 8.1, 10.3 and new 13.1 (deviations) record the owner's 2026-12-14 runbook run and the probe results; runbook Steps 1, 4, 6 and 7 fixed. Real Docker only through `mc-test-as-mcworker`.
-- Owned files: `internal/executor/container/`, `docs/adr/0024-docker-executor.md`, `docs/runbooks/mcworker-rootless-docker.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-MEASURE.md`.
-
-### V3-1-MEASURE-audit — Audit V3-1-MEASURE rootless verify fix, real-daemon tests, ADR-0024, and runbook
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1-MEASURE-audit`, based on `origin/agent/claude/V3-1-MEASURE` at `24e1029`. Status: in progress.
-- Goal: audit `V3-1-MEASURE`: verify `verifyMismatches` relaxes only `HostConfig.Mounts` (mutation-prove both directions), re-run Claude's `docker`-tag tests and old-rule failure through the T1 wrapper, attack the real `mcworker` daemon with 5+ weakened flags (including bind mount via `--mount` and `-v`) in a throwaway worktree, spot-check P3/P7/P11, verify ADR-0024 Sections 1.3/6.3/10.3/13.1 and runbook Steps 1/4/6/7 against `136b`, review `deb6c6f`, and answer Claude's open questions.
-- Owned files: `reports/gemini/V3-1-MEASURE-audit.md`, `docs/agents/TASKS.md` (this row and entry).
-
-### V3-1c — Container stop path (ADR-0024 7.4) and orphan reapers (7.6), not enabled
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1c`, based on `origin/main` at `ea28977`. Status: in progress.
-- Goal: replace V3-1b's interim early-end `rm -f` with the full ADR-0024 Section 7.4 stop path (cancel attached start, `docker stop --time <grace>` under `grace + 5 s`, conditional `docker kill`, `docker rm -f`, one 20 s budget); add the Section 7.6 startup and deadline reapers as functions; a code-only test label `io.minicloud.test_run` that `Execute` and both reapers respect (orchestrator decision, Proposed). `cmd/worker` calls none of it (OD-30 C guards unchanged). Fake-docker tests for every step and filter, `docker`-tag tests through the T1 wrapper, mutation proofs.
-- Owned files: `internal/executor/container/`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1c.md`.
-
-### V3-1c-audit — Audit V3-1c stop path, orphan reapers, test_run label, and self-check order
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1c-audit`, based on `origin/agent/claude/V3-1c` at `34393f5`. Status: in progress.
-- Goal: audit `V3-1c`: verify ADR-0024 Section 7.4 stop path (step order, conditional kill, 20 s budget from ctx end, `grace + 5 s` stop, `WaitDelay`, no outliving child/goroutine, mutation-prove each step), re-run Claude's `docker`-tag tests via T1 wrapper plus throwaway child-forking `trap "" TERM` and `pgrep` check, verify Section 7.6 reapers (deadlines, missing/invalid timeout label, inspect label re-check, 64-hex ID parsing, `io.minicloud.test_run` isolation on real daemon, startup reaper worker ID scope), verify code-only test run label validation, verify `9519a10` self-check order, verify OD-30 C guards and `cmd/` isolation, and review Claude's open questions.
-- Owned files: `reports/gemini/V3-1c-audit.md`, `docs/agents/TASKS.md` (this row and entry).
-
-### V3-1d1 — make test-docker, escape probes, limit tests (first half of ADR-0024 V3-1d)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1d1`, based on `origin/main` at `c967c95`. Status: in progress.
-- Goal: `make test-docker` (ADR-0024 Section 11.1: docker-tag test binary run as `mcworker` through the T1 wrapper under the heavy lock, preflight FAILs for a missing wrapper, daemon or image, a random per-run `io.minicloud.test_run` label with an end check, two-run isolation proven); every Section 11.2 escape probe with its positive control and every Section 11.3 limit test, through the real `Execute`; F-V3-1c-audit-1 (elapsed bound in `TestExecute_CancelRunsStopPath`, mutation-proven). No production code, `cmd/`, ADR or `AGENTS.md` change.
-- Owned files: `Makefile` (`test-docker` target only), `internal/executor/container/` (tests and test helpers), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1d1.md`.
-
-### V3-1d1-audit — Audit V3-1d1 make test-docker, escape probes, limit tests, and F-V3-1c-audit-1
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1d1-audit`, based on `origin/agent/claude/V3-1d1` at `241bbfb`. Status: in progress.
-- Goal: audit `V3-1d1`: re-run `make test-docker` and the two failure demos (`DOCKER_TEST_WRAPPER=/nonexistent`, `DOCKER_TEST_IMAGE=<bogus>`), verify wrapper/daemon isolation and `sudo -n`, verify per-run label and `TestDocker_OtherRunUntouched`, audit Section 11.2 escape probes and Section 11.3 limit tests, verify F-V3-1c-audit-1 with `WithoutCancel` mutation, and review `/dev/shm` and Claude's 7 ADR differences for V3-1e.
-- Owned files: `reports/gemini/V3-1d1-audit.md`, `docs/agents/TASKS.md` (this row and entry).
-
-### V3-1d2 — Lifecycle tests, setuid probe, /dev/shm and overhead measurement (second half of ADR-0024 V3-1d)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1d2`, based on `origin/main` at `c4dcfd0`. Status: in progress.
-- Goal: every ADR-0024 Section 11.4 lifecycle case at worker level with the test-only coordinator path of Section 11.1 (an `httptest` fake coordinator under the `docker` tag); the Section 11.2 setuid row on the pinned `debian:stable-slim` digest (owner decision 2026-12-14, option A), with no skip left; `/dev/shm` against the memory limit and the Section 4.3 per-attempt overhead, measured and reported only; F-V3-1d1-audit-1 (the disk checks measure only the `containers` part of the mcworker Docker data directory), mutation-proven. No production code, `cmd/` or ADR change.
-- Owned files: `internal/executor/container/` (docker-tag tests), `internal/worker/` (docker-tag tests), `Makefile` (`DOCKER_TEST_PACKAGES` only), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1d2.md`.
-
-### V3-1d2-audit — Audit V3-1d2 lifecycle tests, setuid probe, /dev/shm, overhead, and F-V3-1d1-audit-1
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1d2-audit`, based on `origin/agent/claude/V3-1d2` at `e95e861`. Status: in progress.
-- Goal: audit `V3-1d2`: run `make test-docker`, verify the test-only coordinator path and OD-30 C guards, audit every Section 11.4 lifecycle case and re-run at least three mutation proofs, confirm blocked renewal behaviour against ADR-0014 and worker code, verify the setuid probe and `no-new-privileges` mutation, reproduce the 16 MiB stand-in proof for `F-V3-1d1-audit-1`, review `/dev/shm` and overhead measurements (including shared-page fairness), and review Claude's 8 ADR differences for V3-1e.
-- Owned files: `reports/gemini/V3-1d2-audit.md`, `docs/agents/TASKS.md` (this row and entry).
-
-### V3-1f — Worker memory reserve for container overhead (final memory check)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1f`, based on `origin/main` at `8b36b64` (contains V3-1d2 `e95e861`). Status: in progress.
-- Goal: measure the marginal host memory of 1, 2 and 4 concurrent containers (docker CLI and containerd shim, `smaps_rollup` PSS and anonymous, host `MemAvailable`); the worker's ADR-0023 final memory check adds a named `ContainerOverheadMB` to a `container` job's `memory_mb`, so a worker without that headroom declines `memory`. Coordinator, API, reservations and other task types unchanged; code only, no setting (OD-30 C).
-- Owned files: `internal/worker/` (final check and tests), `internal/executor/container/` (constant and docker-tag test), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1f.md`.
-
-### V3-1e — ADR-0024 record of what was built and measured, test-plan rows, gate evidence (docs only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V3-1e`, based on `origin/main` at `8b36b64`. Status: in progress.
-- Goal: update `docs/adr/0024-docker-executor.md` with every agreed difference from `V3-1c`, `V3-1d1`, and `V3-1d2` (including Section 7.4/7.6/8.1/11.1–11.5/4.3/13.1 and `/dev/shm` decision), update `docs/security/test-plan.md` section 3.1, `AGENTS.md` section 5 (AM-3), `CHANGELOG.md` [Unreleased], `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md`.
-- Owned files: `docs/adr/0024-docker-executor.md`, `docs/security/test-plan.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/gemini/V3-1e.md`.
-
-### V3-2-ADR — Authentication, authorization and transport security design, ADR-0025 Proposed (docs only)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2-ADR`, based on `origin/main` at `9b07890`. Status: in progress.
-- Goal: write `docs/adr/0025-authentication-and-transport-security.md` (Status Proposed): scope and threat model, TLS and mTLS, CA, API tokens, node enrollment and identity binding, lease-token-first checks (SEC-024, SEC-025, SEC-027), scopes and job ownership (SEC-069 part 2), container jobs after V3-2 (ADR-0024 OD-30 C), limits (SEC-047, SEC-063), audit events, storage, rollout, testing plan, slices V3-2a to V3-2h, owner questions OD-37 to OD-46. Design only: no code, migration, key or certificate, no change to any other ADR (amendments listed as AM-n).
-- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2-ADR.md`.
-
-### V3-2-ADR-audit — Audit ADR-0025 authentication, authorization and transport security design
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2-ADR-audit`, based on `origin/agent/claude/V3-2-ADR` at `bc766be`. Status: in progress.
-- Goal: design review of `docs/adr/0025-authentication-and-transport-security.md` and `reports/claude/V3-2-ADR.md`: verify `[Decided: ...]` citations, revocation timing, Section 6.6 behaviour changes and SEC-022 safety, enrollment and CSR checks, CA/key file rules and TLS 1.3 client support, mode transitions, scope/route mapping, limits/audit/migrations, testing/slicing/V3 gate coverage, OD-37..OD-46, and AM-7 test-plan conflicts.
-- Owned files: `reports/gemini/V3-2-ADR-audit.md`, `docs/agents/TASKS.md` (this row and entry).
-
-### V3-2-ACCEPT — Record owner answers OD-37 to OD-46 in ADR-0025, Status Accepted (docs only)
-- Builder: Claude Code (`claude`). Reviewer: orchestrator review. Branch: `agent/claude/V3-2-ADR`, at `79264eb`. Status: in progress.
-- Goal: ADR-0025 Status Accepted (2026-12-14) with the owner answers (OD-37 A, OD-38 C, OD-39 D, OD-40 A, OD-41 B, OD-42 A, OD-43 A, OD-44 C, OD-45 A, OD-46 A); labels become `[Decided: owner OD-n]`; design the OD-39 D pending-node and approval consequences and the OD-44 C retention setting (`MINICLOUD_AUDIT_RETENTION`) as Proposed; confirm OD-46 A in AM-7 and Section 7.2. No other ADR, no test-plan edit.
-- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2-ACCEPT.md`.
-### V3-1f-audit — Audit V3-1f worker memory reserve for container overhead
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1f-audit`, based on `origin/agent/claude/V3-1f` (`4c9bdbd`) with `origin/main` (`9b07890`) merged. Status: in progress.
-- Goal: audit `V3-1f`: verify production diff scope, interface-based overhead lookup, OD-30 C guard, saturation and non-positive overhead handling; run `TestDocker_Measure_ConcurrentOverhead` via `make test-docker` and compare PSS/anonymous numbers and 48 MiB justification; verify decline path and re-run 2+ mutation proofs; evaluate surviving mutant M5 (`o > 0` vs `o != 0`) and orchestrator decisions.
-- Owned files: `reports/gemini/V3-1f-audit.md`, `docs/agents/TASKS.md` (this row and entry).
-
-### V3-2d — Lease-token-first order in CommitAttempt, RenewLease, DeclineAttempt (ADR-0025 Section 6.6, AM-1)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2d`, based on `origin/main` at `1ef1d84`. Status: in progress.
-- Goal: ADR-0025 Section 6.6 in both repositories (SEC-024, SEC-025, SEC-027): an unlocked read of the job and the named attempt of that job, then the attempt, token (constant time) and worker checks before the job row lock; every answer of the changed-answers table changes as written, a valid request keeps today's answer in every state; the named tests changed with a Section 6.6 comment; conformance rows, cross-job, valid-request table, SEC-022 sweep and PostgreSQL lock check; CHANGELOG "Behaviour change" (AM-1 part).
-- Owned files: `internal/storage/` (both repositories and storagetest conformance), `CHANGELOG.md` ("Behaviour change" entry), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2d.md`.
-
-### V3-2d-audit — Audit V3-2d lease-token-first order in CommitAttempt, RenewLease, DeclineAttempt
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2d-audit`, based on `origin/agent/claude/V3-2d` (`29f6527`) with `origin/main` (`1ef1d84`) merged (already up to date). Status: in progress.
-- Goal: audit `V3-2d`: verify pre-lock evaluation order, TOCTOU safety, constant-time token comparison, ADR-0025 Section 6.6 changed-answers table and valid-request parity on `origin/main`, the two extra changed subtests and `git grep` for stale assertions, `TestLeaseTokenFirst_WrongCredentialsTakeNoJobLock` (`-count=20`), SEC-022 slot release by sweeper, `CHANGELOG.md` entry, ADR-0014 amendment text, and re-run both mutation proofs (M1, M2).
-- Owned files: `reports/gemini/V3-2d-audit.md`, `docs/agents/TASKS.md` (this row and entry).
-
-### V3-2a — Auth mode switch, TLS 1.3 listener and client config, MiniCloud CA, startup refusals (ADR-0025 V3-2a)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2a`, based on `origin/main` at `1ef1d84`. Status: in progress.
-- Goal: ADR-0025 Section 13 row V3-2a: `MINICLOUD_AUTH_MODE` (`off` default, `on`); OD-40 A refusal of a non-loopback address with `off`; TLS 1.3 listener with `on` (`MINICLOUD_TLS_CERT_FILE`, `MINICLOUD_TLS_KEY_FILE`, `MINICLOUD_TLS_CLIENT_CA_FILE`, `MINICLOUD_CA_KEY_FILE`); key-file mode and owner checks; `coordinator ca init` and `ca issue-server` (OD-38 C); client TLS config and redirect refusal for worker, `mc`, `mcbench` (`MINICLOUD_CA_FILE`); throwaway certificate test helper. No credentials (V3-2b/c). Also removes a stray merge marker from this file.
-- Owned files: `internal/config`, `cmd/coordinator`, `cmd/worker`, `cmd/mc`, `cmd/mcbench` (client TLS config only), `internal/pki` (new), `docs/agents/TASKS.md` (marker fix, this row and entry), `reports/claude/V3-2a.md`.
-
-### V3-2a-audit — Audit V3-2a auth mode switch, TLS 1.3, MiniCloud CA, key checks, and OD-40 A
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2a-audit`, based on `origin/agent/claude/V3-2a` at `7706b88`. Status: in progress.
-- Goal: audit `V3-2a` against ADR-0025 Sections 3.3, 4.1 to 4.5, 11, 12, 13: verify `off` unchanged on loopback and OD-40 A non-loopback refusals across address forms, `on` loopback-only with WARN and TLS 1.3, TLS 1.3 minimum and client verification/redirect refusal across worker/mc/mcbench, P-256 key files/0600/owner UID/`ca init --force` guard/no secrets in logs, worker transport shortcut, Q1 (`MINICLOUD_CA_KEY_FILE` required with `on`), and re-run 4 mutation proofs.
-- Owned files: `reports/gemini/V3-2a-audit.md`, `docs/agents/TASKS.md` (this row and entry).
-
-### V3-2b — Clients, tokens, scopes, token middleware, admin routes, job ownership, migration 000013 (ADR-0025 V3-2b)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2b`, based on `origin/main` at `73c8d70`. Status: in progress.
-- Goal: ADR-0025 Section 13 row V3-2b: migration `000013` (`api_clients`, `api_tokens`, `jobs.owner_client_id`, open-job partial index); scopes (Section 7.1, OD-41 B `container:submit` only by explicit grant); bearer-token middleware (Section 5.3: one fixed 401, own deadline, 403 for a missing scope, every route mapped); `coordinator admin bootstrap`; admin client and token routes and `mc admin client|token`; token expiry 90 days default, 1 year maximum (OD-42 A); `mc` and `mcbench` send the token from `MINICLOUD_TOKEN_FILE` or `MINICLOUD_TOKEN`; job ownership with 404 for cross-owner reads and cancels (Section 7.2, OD-46 A, SEC-069 part 2). Worker and node routes stay without credentials until V3-2c, so `on` keeps the loopback rule.
-- Owned files: `internal/storage/` (both repositories, migration `000013`, conformance), `internal/api`, `internal/coordinator` (ownership only), `cmd/coordinator`, `cmd/mc`, `cmd/mcbench`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2b.md`.
-
-### V3-2b-audit — Audit V3-2b clients, tokens, scopes, middleware, ownership, migration 000013, and bootstrap
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2b-audit`, based on `origin/agent/claude/V3-2b` at `2196ed2`. Status: in progress.
-- Goal: audit `V3-2b` against ADR-0004, ADR-0025 (clients, tokens, scopes, Section 7.2, Section 10, Section 11 V3-2b rows), and `reports/claude/V3-2b.md`: verify `off` unchanged, token generation/hashing/expiry/redaction/file-mode/https-only/source-order, route-to-scope table and middleware 401/403/503, cross-owner 404 body/headers/timing-class, migration `000013` locks/FK/planner proof, bootstrap/recovery/`on`-with-memory refusal, and re-run 4 mutation proofs.
-- Owned files: `reports/gemini/V3-2b-audit.md`, `docs/agents/TASKS.md` (this row and entry).
-
-### V3-2c — Node enrollment, node mTLS identity, approval, revocation, SEC-070 bindings, migration 000014 (ADR-0025 V3-2c)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2c`, based on `origin/main` at `3d900a4`. Status: in progress.
-- Goal: ADR-0025 Section 13 row V3-2c: migration `000014` (`enrollment_tokens`, `node_credentials`); single-use hashed enrollment tokens with expiry, `POST /v1/enroll`, `POST /v1/enroll/renew`; pending state, `GET /v1/enroll/status`, `POST /v1/admin/nodes/{node_id}/approve` with the shown fingerprint; `mc admin enroll-token` and `mc admin node list|approve|revoke`; worker status loop while pending (OD-39 D); per-request node credential check; `worker enroll` and the worker mTLS client (moved from the `http.DefaultTransport` swap into the agent); Section 6.5 bindings (SEC-070); with `on` every route checks a credential, so the V3-2a loopback-only rule is removed. Also F-V3-2b-audit-1 (`on` with the memory driver refused in config, tested) and F-V3-2b-audit-2 (`coordinator admin bootstrap --name` validated like the API). Not in scope: limits (V3-2e), audit table (V3-2f), container wiring (V3-2g), ADR edits (V3-2h).
-- Owned files: `internal/pki`, `internal/storage/` (both repositories, migration `000014`, conformance), `internal/api`, `internal/worker`, `internal/config`, `cmd/coordinator`, `cmd/worker`, `cmd/mc`, `tests/integration/enroll_e2e_pg_test.go`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2c.md`.
-
-### V3-2c-audit — Audit V3-2c node enrollment, mTLS identity, approval, revocation, SEC-070, renewal, and migration 000014
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2c-audit`, based on `origin/agent/claude/V3-2c` (`5a5f6bd`). Status: in progress.
-- Goal: verify enrollment tokens (single-use PG race, SHA-256 at rest, 24h cap, expiry, never logged), CSR checks and coordinator-only subject/SANs, pending/approval/rejection gate (OD-39 D), SEC-070 cross-node bindings and immediate revocation, 2/3-lifetime renewal and crash-between-writes failure mode, `on` on any address / `off` loopback / memory refusal / bootstrap name validation, worker TLS transport isolation, migration `000014`, E2E test with real binaries, and re-run 5 mutation proofs.
-- Owned files: `reports/gemini/V3-2c-audit.md`, `docs/agents/TASKS.md` (END only, plus the merge).
-
-### V3-2e — Rate, open-job and connection limits with measured defaults (ADR-0025 Section 8, V3-2e)
-- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-2e`, based on `origin/main` (`35709ca`). Status: in progress.
-- Goal: ADR-0025 Section 8 (per-client submit rate limit 429 `RATE_LIMITED` with `Retry-After`, per-client open-job limit 429 `QUEUE_LIMIT` and global open-job limit 503 `QUEUE_FULL` with `Retry-After`, `LimitListener` connection limit, `writeError` `Retry-After` extension, enrollment node cap against `MINICLOUD_NODE_MAX_COUNT`, validated settings with measured defaults from `mcbench` `s2` `on` vs `off` against PostgreSQL).
-- Owned files: `internal/api`, `internal/config`, `internal/coordinator`, `internal/storage`, `cmd/coordinator`, `cmd/mcbench`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-2e.md`.
-
-### V3-2e-audit — Audit V3-2e rate, open-job, connection and enrollment node limits and measured defaults
-- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-2e-audit`, based on `origin/agent/gemini/V3-2e` (`c2cc0aa`) with `origin/main` merged (already up to date). Status: in progress.
-- Goal: verify open-job limit atomicity (ADR-0025 Section 8.1, concurrent test on PostgreSQL and in memory), token bucket, `Retry-After`, per-client isolation, map growth, route scope, connection limit order and handshake timeout, enrollment node cap and its PostgreSQL race, defaults against measurements with one `mcbench s2` pair re-run, and re-run 3 mutation proofs.
-- Owned files: `reports/claude/V3-2e-audit.md`, `docs/agents/TASKS.md` (END only, plus the merge).
-### V3-2f — Audit events, job_events actor, retention, sampled auth-failure log, migration 000017 (ADR-0025 V3-2f)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2f`, based on `origin/main` at `35709ca`. Status: in progress.
-- Goal: ADR-0025 Section 13 row V3-2f: migration `000017` (renumbered from `000015` in merge and fix round 1) (`audit_events`, index on `at`); every Section 9.1 event written in the same transaction as its change (replacing the V3-2c log hook), `container.submitted` hook for V3-2g; `job_events` submit and cancel carry `details.actor_client_id`; authentication failures in the log only, one line per cause per 10 s with a count (OD-43 A); `MINICLOUD_AUDIT_RETENTION` (unset or 0 keeps forever; below 24h, negative or unparsable refused) and the bounded retention step in the lease sweeper (OD-44 C); `GET /v1/admin/audit` and `mc admin audit`; log and audit leak scan across the V3-2 flow. Not in scope: limits (V3-2e), container wiring (V3-2g), ADR and design-document edits (V3-2h).
-- Owned files: `internal/storage` (both repositories, migration `000017`, conformance), `internal/api`, `internal/coordinator`, `internal/config` (retention setting only), `cmd/mc`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (END: this row and entry), `reports/claude/V3-2f.md`.
-
-### V3-2f-audit — Audit V3-2f audit events, atomicity, leak scan, sampled auth-failure log, retention, job_events actor, and migration 000015
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2f-audit`, based on `origin/agent/claude/V3-2f` (`48fe53d`). Status: in progress.
-- Goal: verify audit event coverage and transactional atomicity (both repositories + fault injection), leak-scan coverage (15 planted secrets), sampled auth-failure logging (OD-43 A, F-V3-2f-2), retention (OD-44 C, 100k-row cost), `job_events` actor, `GET /v1/admin/audit` and `mc admin audit`, migration `000015`, F-V3-2f-1 acceptance, and re-run 4 mutation proofs.
-- Owned files: `reports/gemini/V3-2f-audit.md`, `docs/agents/TASKS.md` (END only).
-
-### V3-2g — Container jobs behind auth (ADR-0025 Section 7.4)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2g`, based on `origin/main` at `6d61d90`. Status: in progress.
-- Goal: ADR-0025 Section 7.4 and Section 13 row V3-2g: the coordinator registers `container` only with `MINICLOUD_AUTH_MODE=on` and `MINICLOUD_CONTAINER_JOBS_ENABLED=true` (refused with `off`); submit needs `container:submit` (OD-41 B), checked after authentication and before validation, with the `container.submitted` audit row; the worker builds the task only with mTLS and `MINICLOUD_WORKER_CONTAINER_ENABLED=true`, its Docker settings validated at startup, the self-check deciding advertisement; `ValidateDecline` takes the task type (`container_unavailable` on a non-container attempt is 409 `DECLINE_NOT_ALLOWED`); the OD-30 C import guard replaced; Docker end-to-end and real `cmd/worker` SIGKILL tests under `make test-docker` (ADR-0024 Section 13.1 item 15). Not in scope: ADR and design-document edits (V3-2h).
-- Owned files: `internal/config`, `cmd/coordinator`, `cmd/worker`, `internal/api` (scope check, decline), `internal/domain` (decline validation), `internal/coordinator` (registry wiring), `internal/worker` (task build), `internal/executor/container` (settings plumbing only), `tests/review/container_disabled_guard_test.go`, docker-tag tests, `Makefile` (`DOCKER_TEST_PACKAGES` only), `docs/agents/TASKS.md` (END: this row and entry), `reports/claude/V3-2g.md`.
-
-### V3-2h — V3-2 docs, test plan, findings register, ADR-0025/0014 notes (docs only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V3-2h`, based on `origin/main` at `6d61d90`. Status: in progress.
-- Goal: update ADR-0025 ("Built and measured" section), ADR-0014 (AM-1 amendment), `docs/security/test-plan.md` section 3.2 (AM-7 wording + executed V3-2 rows), `docs/security/findings.md` (SEC-004, SEC-024, SEC-025, SEC-027, SEC-047, SEC-063, SEC-068, SEC-069, SEC-070), `docs/protocol.md`, `docs/configuration.md`, `CHANGELOG.md` [Unreleased] (including OD-40 A AM-10), `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md` (END row and entry only).
-- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0014-lease-model-and-expiry.md`, `docs/security/test-plan.md`, `docs/security/findings.md`, `docs/protocol.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md` (END row and entry only), `reports/gemini/V3-2h.md`.
-
-### V3-2g-audit — Audit V3-2g container jobs behind auth (ADR-0025 Section 7.4)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2g-audit`, based on `origin/agent/claude/V3-2g` (`53f4035`) with `origin/main` (`06a5e69`) merged. Status: in progress.
-- Goal: verify coordinator gate, `container:submit` scope before validation, worker mTLS gate and Docker settings, `ValidateDecline` task-type check, guard replacement, `make test-docker` end-to-end and real `cmd/worker` SIGKILL, settings names, and re-run 4 mutation proofs.
-- Owned files: `reports/gemini/V3-2g-audit.md`, `docs/agents/TASKS.md` (END only, plus the merge).
-
-### V3-2-DOCS-ADDENDUM — Record V3-2g and retire old OD-30 C guard citation (docs only)
-- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V3-2-DOCS-ADDENDUM`, based on `origin/main` at `10ac846`. Status: in progress.
-- Goal: update ADR-0025 (replace the old OD-30 C import guard citation with `TestGuard_OD30C_WorkerBuildsContainerTaskOnlyWithMTLSAndSetting`, add V3-2g to Section 18), ADR-0024 (Section 11.1 in-memory e2e note, close Section 13.1 items 6 and 15), `tests/docs/citation_allowlist.txt` (remove the retired guard entry), `docs/security/test-plan.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md` (END row and entry only).
-- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0024-docker-executor.md`, `tests/docs/citation_allowlist.txt`, `docs/security/test-plan.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md` (END row and entry only), `reports/gemini/V3-2-DOCS-ADDENDUM.md`.
-
-### FLAKY-6 — Fix flaky TestAudit_V23g_CoordinatorRepeatsAndDrain and TestWorker_RenewsAtTwoThirds (F-V3-2g-1, F-V3-2g-2)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/FLAKY-6`, based on `origin/main` at `06a5e69`. Status: in progress.
-- Goal: reproduce each failure, find the root cause with evidence, fix it in the test or the code under test (no retries, longer sleeps or larger timeouts), then show 50+ consecutive passes in the failing conditions.
-- Owned files: `internal/storage/postgres/zz_audit_v23g_test.go`, `internal/worker/enroll_test.go`, `internal/worker/enroll.go` and the storage code test 1 exercises (only if the root cause is there), `docs/agents/TASKS.md` (END only), `reports/claude/FLAKY-6.md`. Fix round 1 (orchestrator decision): `internal/worker/client.go` (F-FLAKY-6-1, cancelled registration) and `internal/worker/container_wiring_test.go`.
-
-### V3-3-ADR — Node Agent evolution design, ADR-0026 Proposed (docs only)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3-ADR`, based on `origin/main` at `e881a2b`. Status: done (PR #162 `a5d2533`).
-- Goal: design V3-3 (extend the worker runtime, no second daemon, V1 worker protocol compatible; exit: old and new workers coexist): baseline and gaps, agent responsibilities, protocol compatibility, mixed-fleet test plan, identity, lifecycle and drain, telemetry, security, storage, testing, slicing; owner questions OD-20 and OD-47 onward; answer the FLAKY-6 open question on `startNode`. No code, no migration, no other ADR edited.
-- Owned files: `docs/adr/0026-node-agent-evolution.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3-ADR.md`.
-- Fix round 1 (V3-3-ADR-fix1): owner answers of 2026-12-16 recorded (OD-20 A, OD-47 B, OD-48 B, OD-49 A, OD-50 B, OD-51 A), ADR-0026 Accepted; capability refresh designed (Section 8a, slice V3-3c2); V3-3f removed; audit F-1 and F-2 fixed. Merged `origin/agent/gemini/V3-3-ADR-audit` (`046aeea`) and `origin/main` (up to date). Same owned files.
-
-### V3-3-ADR-audit — Audit ADR-0026 Node Agent evolution design (docs only)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3-ADR-audit`, based on `origin/agent/claude/V3-3-ADR` (`df07c80`) with `origin/main` (`e881a2b`) merged (already up to date). Status: done (PR #162 `a5d2533`).
-- Goal: docs-only audit of ADR-0026 (`docs/adr/0026-node-agent-evolution.md`): verify Sections 1–4 facts and G1–G11 against code (heartbeat reset, startup container reaper, `version.go`, `DRAINING` CHECK, `docs/protocol.md:607`, FLAKY-6 `startNode`), `v1.4.0` worker compatibility (`git show v1.4.0:internal/worker/...`), security/scope/audit (N2), no-migration claim for both repositories, owner questions OD-20 and OD-47..OD-51, slicing, and `make test-docs` / `make gate`.
-- Owned files: `docs/agents/reviews/V3-3-ADR-audit.md`, `docs/agents/TASKS.md` (END only), `reports/gemini/V3-3-ADR-audit.md`.
-
-### V3-3a — Version stamping (G1), worker-ID flock lock (G4), G9 log fix, startup-stop test
-- Builder: Gemini. Auditor: Claude Code. Branch: `agent/gemini/V3-3a`, based on `origin/main` at `a5d2533`. Status: done (PR #164 `adfbc60`).
-- Goal: implement ADR-0026 Sections 2.3, 5.3, 6.3, 11 (rows 2 and 3), 12 (row V3-3a): stamp `internal/version.Version` in `make build`, acquire exclusive non-blocking `flock` on `<state dir>/worker-<worker_id>.lock` before the container startup reaper when a state directory is in use, skip container self-check quietly on cancelled startup (G9), and add startup-stop, lock, and G9 tests with mutation proofs.
-- Owned files: `Makefile`, `internal/version`, `internal/platform`, `internal/worker`, `cmd/worker` (only if needed), their tests, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3a.md`. No migration.
-
-### V3-3a-audit — Audit V3-3a (findings only)
-- Auditor: Claude Code. Branch: `agent/claude/V3-3a-audit`, from `origin/agent/gemini/V3-3a` at `fe0ae97`, `origin/main` merged (already up to date). Status: done (PR #164 `adfbc60`).
-- Goal: re-check lock placement, `usesStateDir` vs `nodeStateDir`, `acquireWorkerLock`, the G9 early return, Makefile stamping, the new tests (100x `-race`, mutants), and the gates. No code fixes.
-- Owned files: `docs/agents/reviews/V3-3a-audit.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3a-audit.md`.
-
-### V3-3b — Coordinator drain and old-worker diagnostic (ADR-0026 V3-3b)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3b`, based on `origin/main` at `a5d2533`. Status: done (PR #163 `c7b5e42`).
-- Goal: ADR-0026 Sections 5.2, 7.2, 9, 11, 12 (row V3-3b), owner answers OD-48 B, OD-49 A, OD-50 B: drain and undrain in both repositories (heartbeat and `UpsertWorker` keep `DRAINING`), drained poll 204, heartbeat `draining: true` only while drained, admin routes `POST /v1/admin/workers/{id}/drain|undrain` (auth on only, audited, idempotent), `mc admin worker drain|undrain [--wait [--timeout]]`, the sampled old-worker diagnostic line; no migration. Runs in parallel with V3-3a (Gemini).
-- Owned files: `internal/storage/**`, `internal/api/**`, `internal/domain` (only if needed), `cmd/mc/**`, `docs/protocol.md`, `docs/configuration.md`, tests, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3b.md`. Also touched: `internal/coordinator/service.go` (poll 204 mapping, `HeartbeatDraining`) and `internal/coordinator/drain_test.go`, see the report.
-
-### V3-3b-audit — Audit V3-3b coordinator drain and old-worker diagnostic
-- Builder: Gemini (`gemini`). Branch: `agent/gemini/V3-3b-audit`, from `origin/agent/claude/V3-3b` (`75a5d0f`), merged with `origin/main`. Status: done (PR #163 `c7b5e42`).
-- Goal: audit Claude's V3-3b against ADR-0026 Sections 5.2, 7.2, 9, 11, 12 (OD-48 B, OD-49 A, OD-50 B); re-run `TestDrainRacingClaims` 50×, reproduce ≥ 3 mutants (including M19), run `make gate` and `make test-db`.
-- Owned files: `docs/agents/reviews/V3-3b-audit.md`, `docs/agents/TASKS.md` (END only), `reports/gemini/V3-3b-audit.md`.
-
-### V3-3c — Agent drain awareness (ADR-0026 V3-3c)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3c`, based on `origin/main` at `c7b5e42`. Status: done (PR #165 `6e2f6c2`).
-- Goal: ADR-0026 Sections 7.3, 7.4, 7.5, 11, 12 (row V3-3c): the worker reads the heartbeat's optional `draining` field; while drained the slot loop waits instead of polling, logs "worker drained by the coordinator; running attempts continue" once and "worker drained and idle; safe to stop" once nothing runs; undrain resumes polling. Running attempts and SIGINT/SIGTERM unchanged. The `docs/configuration.md` upgrade runbook stays with V3-3e (ADR Section 12).
-- Owned files: `internal/worker/**` (not the `Run` lock block), tests, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3c.md`.
-
-### V3-3c-audit — Audit V3-3c agent drain awareness
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3c-audit`, from `origin/agent/claude/V3-3c` (`21281ea`), merged `origin/main` (`fdb6e70`). Status: done (PR #165 `6e2f6c2`).
-- Goal: audit V3-3c against ADR-0026 Sections 7.3, 7.4, 11, 12: `sendHeartbeat` decoding, `waitUndrained` deadlock/SIGTERM safety, log lines, running attempts untouched, restart-while-drained window, `TestDocker_Lifecycle_AgentDrain`, 2+ mutants, count explanation (`1195` vs `414`, `65` vs `41`), and full gates. Findings only, no code fixes.
-- Owned files: `docs/agents/reviews/V3-3c-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3c-audit.md`.
-
-### V3-3c2 — Capability refresh without restart (ADR-0026 V3-3c2)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3c2`, stacked on `origin/agent/claude/V3-3c` at `21281ea` (merge main after V3-3a and V3-3c merge). Status: done (PR #166 `24cb3e3`).
-- Goal: ADR-0026 Section 8a, Section 11 capability-refresh rows, Section 12 row V3-3c2 (owner OD-47 B): refresh check without the startup reaper (except the never-advertised first pass), `MINICLOUD_WORKER_CONTAINER_RECHECK_INTERVAL` (5 min, 30 s to 1 h, placeholders), `advertised` state with hysteresis (add after one pass, withdraw after two failures, placeholder), re-registration only on change, revoke predicate `task_withdrawn` without a lapse in both repositories. No migration, no audit row; ADR amendments (AM-7) and the rest of `docs/configuration.md` stay with V3-3e.
-- Owned files: `internal/executor/container/**`, `internal/worker/**` (not the `Run` lock block), `internal/config/**`, `internal/storage/**` (revoke predicate and conformance cases), tests, `docs/configuration.md` (one setting row), `docs/agents/TASKS.md` (END only), `reports/claude/V3-3c2.md`.
-- Fix round 1 (V3-3c2-fix1): F-V3-3c2-audit-1 fixed (conformance case: a non-HEALTHY worker without the reserved task is revoked `worker_unhealthy`, no lapse, both repositories; order-swap mutant fails in both). Test only, no production change. Merged `origin/agent/gemini/V3-3c2-audit` (`e3323a2`, includes `origin/main` `adfbc60`). The audit doc citation `715-790` was corrected to `715-789` so that `TestCitations` passes. Same owned files.
-
-### V3-3c2-audit — Audit V3-3c2 capability refresh and `task_withdrawn` revoke
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3c2-audit`, from `origin/agent/claude/V3-3c2` (`424afec`), merged `origin/main` (`302ac86`). Status: done (PR #166 `24cb3e3`).
-- Goal: audit V3-3c2 (`git diff origin/agent/claude/V3-3c...origin/agent/claude/V3-3c2`) against ADR-0026 Section 8a and Section 11 capability rows: reaper safety, registry/reaper lifecycle, hysteresis and `accepted` tracking, goroutine lifecycle, config validation, revoke predicate in both repositories, Docker test deviation, renamed log line, `AdvertisedTasks` note, 3+ mutants, and full gates. Findings only, no code fixes.
-- Owned files: `docs/agents/reviews/V3-3c2-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3c2-audit.md`.
-
-### V3-3d — Mixed-fleet test, the V3-3 exit criterion (ADR-0026 V3-3d)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d`, based on `origin/main` at `24cb3e3`. Status: done (PR #167 `3698389`).
-- Goal: ADR-0026 Section 11 "Mixed-fleet test" (steps 1 to 5), Section 5.4, Section 12 row V3-3d, owner OD-48 B: `scripts/test-mixed-fleet.sh` and `make test-mixed-fleet` with real binaries. Auth off: `v1.4.0` worker with the new agent, SIGKILL and retry. Auth on: V3-2 worker (`e881a2b`) with the new agent, drain and undrain, `v1.4.0` worker refused with the diagnostic line. Positive controls: `go version -m` revisions, and a coordinator with a deliberate heartbeat break that must fail the run. No Go production code change; ADR amendments stay with V3-3e.
-- Owned files: `scripts/test-mixed-fleet.sh`, `Makefile` (new target only), `docs/testing-postgres.md` (one section), `docs/agents/TASKS.md` (END only), `reports/claude/V3-3d.md`.
-
-### V3-3d-audit — Audit V3-3d mixed-fleet test
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3d-audit`, from `origin/agent/claude/V3-3d` (`dd03cab`). Status: done (PR #167 `3698389`).
-- Goal: audit V3-3d (`scripts/test-mixed-fleet.sh`, `Makefile`, `docs/testing-postgres.md`) against ADR-0026 Section 11 "Mixed-fleet test" and Section 5.4: two full `make test-mixed-fleet` runs, control (a) and control (b), soundness of `stays_healthy`, deviations, safety/cleanup/input checks, database-role note, and `make gate`. Findings only, no code fixes.
-- Owned files: `docs/agents/reviews/V3-3d-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3d-audit.md`.
-
-### V3-3e — V3-3 docs (ADR-0026 Section 12 row V3-3e, Section 14 AM-1 to AM-7)
-- Builder: Gemini (`gemini`). Reviewer: orchestrator review. Branch: `agent/gemini/V3-3e`, based on `origin/main` at `3698389`. Status: in progress.
-- Goal: apply remaining amendments AM-1 to AM-7, add the drain and upgrade runbook to `docs/configuration.md`, add `make test-mixed-fleet` to `AGENTS.md`, record V3-3a–V3-3d PRs and build decisions in ADR-0026, update `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `CHANGELOG.md`.
-- Owned files: `docs/protocol.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/adr/0017-assignment-round-robin.md`, `docs/adr/0024-docker-executor.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0026-node-agent-evolution.md`, `docs/security/test-plan.md`, `docs/configuration.md`, `AGENTS.md`, `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `CHANGELOG.md`, `reports/gemini/V3-3e.md`.
-
-### V3-3d-fix1 — SIGTERM cleanup in `make test-mixed-fleet`
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d-fix1`, based on `origin/main` at `3698389`. Status: in progress.
-- Goal: fix F-V3-3d-audit-1 (`docs/agents/reviews/V3-3d-audit.md`): SIGTERM, SIGINT or SIGHUP to the PID that `make test-mixed-fleet` started runs the full cleanup, and the coordinator and worker processes still do not inherit the heavy lock. No other behaviour change.
-- Owned files: `scripts/test-mixed-fleet.sh`, `docs/testing-postgres.md` (if the text changes), `docs/agents/TASKS.md` (END), `reports/claude/V3-3d-fix1.md`.
-
-### V3-4-ADR — Multi-machine networking and network fault tests design, ADR-0027 Proposed (docs only)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4-ADR`, based on `origin/main` at `690879b`. Status: in progress.
-- Goal: design V3-4 (exit: partitions and reconnects tested): baseline and gaps, topology, security, clocks, network faults, fault injection, machine 2 operations, testing plan, slicing; owner questions OD-52 to OD-56. Steps that need the second laptop are marked "needs machine 2". No code, no migration, no other document edited.
-- Owned files: `docs/adr/0027-multi-machine.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-4-ADR.md`.
-
-### V3-4-ADR-audit — Audit ADR-0027 multi-machine networking and network fault tests design (docs only)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-4-ADR-audit`, from `origin/agent/claude/V3-4-ADR` (`15d5fd5`), merged `origin/main` (`690879b`). Status: done.
-- Goal: docs-only audit of ADR-0027 (`docs/adr/0027-multi-machine.md`): verify baseline and G-list (G1/G2 cert renewal, G8/G9 static vs cgo build, G5 2 s TLS handshake, OD-40 A `off` refusal), security/SANs, faults T0–T9 and one-machine `FaultProxy` (G4), OD-52 to OD-56 and "machine 2 never ready" question, slicing, and `make gate` / `make test-docs`. Findings only, no ADR edits.
-- Owned files: `docs/agents/reviews/V3-4-ADR-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4-ADR-audit.md`.
-
-### V3-4-ADR-fix1 — Owner answers OD-52 to OD-56 and audit finding F-1 (docs only)
-- Builder: Claude Code (`claude`). Branch: `agent/claude/V3-4-ADR`, merged `origin/agent/gemini/V3-4-ADR-audit` (`30f8067`). Status: done; ADR-0027 Accepted (2026-12-17). Owned files: `docs/adr/0027-multi-machine.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4-ADR.md` (section "Fix round 1").
-
-### V3-4c — Static worker build + remote-worker runbook
-- Builder: Gemini (`gemini`). Auditor: Claude. Branch: `agent/gemini/V3-4c`, based on `origin/main` at `415e83c`. Status: done.
-- Goal: add `build-worker-static` (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`) to `Makefile`, write `docs/runbooks/remote-worker.md` (ADR-0027 Sections 3, 4.3, 5.3 item 2, 8; OD-52 A+B, OD-53 A, OD-56 C), and apply AM-4 in `docs/configuration.md`.
-- Owned files: `Makefile` (`build-worker-static`), `docs/runbooks/remote-worker.md`, `docs/configuration.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4c.md`.
-
-### V3-4a — Certificate renewal survives suspend and clock skew (ADR-0027 G1, G2)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4a`, based on `origin/main` at `415e83c`. Status: in progress.
-- Goal: the renewal loop checks the due time against the wall clock at least every hour and waits at least one hour after a successful renewal (ADR-0027 Section 5.3); an expired certificate is logged with what the owner must do. No protocol, setting or migration change.
-- Owned files: `internal/worker/**` (renewal code and its tests), `docs/agents/TASKS.md` (END only), `reports/claude/V3-4a.md`.
-
-### V3-4c-audit — Audit of the static worker build and remote-worker runbook
-- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-4c-audit`, based on `origin/agent/gemini/V3-4c` at `6880373`. Status: done; CHANGES REQUIRED (2 major, both in runbook Step 6; 7 minor).
-- Owned files: `docs/agents/reviews/V3-4c-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4c-audit.md`.
-
-### V3-4a-audit — Audit V3-4a certificate renewal (ADR-0027 G1, G2)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-4a-audit`, from `origin/agent/claude/V3-4a` (`ae1d7eb`). Status: done (Verdict: APPROVE).
-- Owned files: `docs/agents/reviews/V3-4a-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4a-audit.md`.
-
-### V3-4b — One-machine network fault tests over mTLS (ADR-0027 F1–F6)
-- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4b`, from `origin/main` (`50c24bc`). Status: in progress (ready for audit).
-- Goal: implement the seven mTLS network fault tests (ADR-0027 Section 6 F1–F6, Section 9.1) with real coordinator and worker binaries, `MINICLOUD_AUTH_MODE=on`, node certificates, `sectest.FaultProxy`, `minicloud_gemini_test`, 3 s lease, proxy traffic checks, positive controls / mutants, 20× run, and `tests/security-tests.list` updates. No production Go code change.
-- Owned files: `tests/faultinject/tls_realproc_test.go`, `tests/internal/sectest/proxy.go`, `tests/security-tests.list`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4b.md`.
-
-### V3-4c-fix1 — Remote-worker runbook fixes
-- Builder: Claude Code (`claude`). Reviewer: orchestrator. Branch: `agent/claude/V3-4c-fix1`, based on `origin/agent/claude/V3-4c-audit` at `b19da47`. Status: done; F-1 to F-9 fixed, static worker is now `bin/worker-static`.
-- Owned files: `docs/runbooks/remote-worker.md`, `Makefile` (F-9 only), `docs/agents/TASKS.md` (END), `reports/claude/V3-4c-fix1.md`.
-
-### V3-4b-audit — Audit of the one-machine mTLS network fault tests
-- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-4b-audit`, from `origin/agent/gemini/V3-4b` (`d32c2a7`), merged `origin/main` (`ca494c6`). Status: done; CHANGES REQUIRED (2 major, 7 minor; tests only, no production bug).
-- Owned files: `docs/agents/reviews/V3-4b-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4b-audit.md`.
-
-### V3-4d — Two-machine test script
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4d`, based on `origin/main` at `ca494c6`. Status: in progress: script written, **not yet run against machine 2**; V3-4 stays open until that run passes.
-- Goal: ADR-0027 Section 9.2 steps T0 to T9 as a guided script on machine 1 (faults by hand, OD-54 A; in-process tasks, OD-53 A), with `--dry-run`, a positive control for every check (`--self-test`) and a log under `~/minicloud-runs/`. The output of the real run is added in a follow-up commit. No Go, protocol or migration change.
-- Owned files: `scripts/test-two-machine.sh`, `docs/runbooks/remote-worker.md` (section "Run the Two-Machine Test" only), `docs/agents/TASKS.md` (END), `reports/claude/V3-4d.md`.
-
-### V3-4d-audit — Audit V3-4d two-machine test script `scripts/test-two-machine.sh` (findings only)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-4d-audit`, from `origin/agent/claude/V3-4d` (`d79787e`), merged `origin/main` (`ca494c6`). Status: done (Verdict: APPROVE, 2 minor findings).
-- Goal: audit `scripts/test-two-machine.sh` before the owner runs it on real laptops: safety, owner instructions, `--dry-run` / `--self-test` / `bash -n`, 5 meaningfulness checks, timing consistency, signal cleanup, and `make gate`.
-- Owned files: `docs/agents/reviews/V3-4d-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4d-audit.md`.
-
-### V3-4b-fix1 — Fix round 1 for V3-4b one-machine mTLS network fault tests
-- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4b`, merged `origin/agent/claude/V3-4b-audit` (`d67bb45`) and `origin/main` (`41bfb9f`). Status: done; F-1 to F-9 fixed, 20x `-race` pass, 6 mutant proofs pass, `make test-security` and `make gate` pass.
-- Owned files: `tests/faultinject/tls_realproc_test.go`, `tests/faultinject/realproc_test.go`, `docs/fault-injection-plan.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4b-fix1.md`.
-
-### V3-4e2 — ADR-0027 amendments and V3-4 records (docs only)
-- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4e2`, from `origin/main` (`4f18290`). Status: done.
-- Goal: apply ADR-0027 Section 13 amendments (AM-3 in ADR-0025 Section 4.5, AM-5 in `docs/security/findings.md` SEC-065, AM-6 in ADR-0024 Section 5, AM-7 in `docs/security/threat-model.md`, AM-8 in `docs/roadmap.md` and `docs/PROJECT_STATE.md`), update ADR-0027 Section 3.3 wording and add Section 16 build record (V3-4a to V3-4d PRs and the 2026-12-18 two-machine run with Owner decision 2026-12-18 (A)), and add DB URL/database rules to `AGENTS.md`.
-- Owned files: `docs/adr/0027-multi-machine.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0024-docker-executor.md`, `docs/security/findings.md`, `docs/security/threat-model.md`, `docs/roadmap.md`, `docs/PROJECT_STATE.md`, `AGENTS.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4e2.md`.
-
-### V3-4e1 — Two-machine run record, run fixes, worker systemd unit
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4e1`, based on `origin/main` at `4f18290`. Runs in parallel with V3-4e2 (Gemini). Status: done, awaiting audit; run of 2026-12-18 recorded (accepted by the owner, T6a a hardware limit of machine 2), F-V3-4a-1 fixed, cancelled requests logged at INFO, script fixes (F-V3-4d-audit-1, F-V3-4d-audit-2, T4 keep-off, T7 `nmcli`), unit file and runbook Part 6. The unit test on machine 2 is not run.
-- Owned files: `docs/runs/2026-12-18-two-machine.md`, `scripts/test-two-machine.sh`, `deployments/systemd/minicloud-worker.service`, `docs/runbooks/remote-worker.md`, `internal/worker/enroll.go`, `internal/worker/client.go`, `internal/worker/enroll_test.go`, `internal/api/handlers.go`, `internal/api/cancel_log_internal_test.go`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4e1.md`.
-
-### V3-4e1-audit — Audit V3-4e1 (two-machine run record, run fixes, worker systemd unit)
-- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-4e1-audit`, from `origin/agent/claude/V3-4e1` (`a59adee`), merged `origin/main` (`4f18290`). Status: done, verdict APPROVE; 2 mutants on `renewPending` caught, `context.Canceled` test verified, unit/runbook/script/run-record checked, `make gate` and `make test-security` pass.
-- Owned files: `docs/agents/reviews/V3-4e1-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4e1-audit.md`.
-
-### V3-4-close — Record the Part 6 systemd checks on machine 2 and close V3-4 (docs only)
-- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-4-close`, from `origin/main` (`eb0d064`). Status: done.
-- Goal: record the 2026-12-18 owner-run, orchestrator-recorded Part 6 systemd service checks (`main` `eb0d064`) in `docs/runs/2026-12-18-two-machine.md`, update `docs/runbooks/remote-worker.md` (Steps 10–16 and Part 6), update ADR-0027 Section 16 (V3-4e PR #175 `eb0d064`, unit restart policy, Part 6 results, remove "in progress"), and mark V3-4 complete (next V3-5) in `docs/roadmap.md` and `docs/PROJECT_STATE.md`.
-- Owned files: `docs/runs/2026-12-18-two-machine.md`, `docs/runbooks/remote-worker.md`, `docs/adr/0027-multi-machine.md`, `docs/roadmap.md`, `docs/PROJECT_STATE.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4-close.md`.
-
-### V3-5-ADR — Operations, metrics, reproducible release, backup and restore design, ADR-0028 Accepted (docs only)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5-ADR`, from `origin/main` (`a8a46b1`). Status: Revision 2 done (owner answers OD-57 to OD-63, two places, remote developer access, Zorin alone); Revision 3 done (hacked-coordinator plan, Section 20); Revision 4 done (`worker distrust`, Section 21; OD-64 to OD-66 answered: per-address limits V3-5k, retention settings, recovery time per deployment); audit done (APPROVE WITH FINDINGS); fix round 1 done (F-1 to F-10, V3-5-ADR-fix1); ADR-0028 Accepted by the owner (answer A, 2026-12-18). Done.
-- Goal: ADR-0028 (backup to the OD-26 RPO of 6 hours, restore drill for C8, `/metrics` for C9, ops docs, reproducible release and README clean-checkout setup, slices V3-5a to V3-5f, owner questions); record the OD-26 RPO answer and the new questions in `docs/post-v1/OPEN_DECISIONS.md`. Design only: no Go code, migration or script.
-- Owned files: `docs/adr/0028-operations-backup-metrics.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5-ADR.md`.
-
-### V3-5-ADR-audit — Audit ADR-0028 (Revisions 1–4) and V3-5-ADR handoff (docs only)
-- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5-ADR-audit`, from `origin/agent/claude/V3-5-ADR` (`f62d5ba`). Status: done, verdict APPROVE WITH FINDINGS (4 major, 5 minor; 17 code/stdlib citations verified; `make test-docs` pass).
-- Owned files: `docs/agents/reviews/V3-5-ADR-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5-ADR-audit.md`.
-
-### V3-5e — Reproducible release from a clean checkout
-- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5e`, from `origin/main` (`813def1`). Status: done.
-- Goal: implement ADR-0028 slice V3-5e (`make build` with `-trimpath`, `make release`, `make verify-release`, README "From a clean checkout", AM-6 in `docs/release/RELEASE_CHECKLIST.md`) and record a clean-clone run with two `make release` runs and identical checksums.
-- Owned files: `Makefile`, `README.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
-
-### V3-5e-audit — Audit V3-5e reproducible release
-- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5e-audit`, from `origin/agent/gemini/V3-5e` (`aad0ad9`), `origin/main` merged (up to date). Status: done, verdict CHANGES REQUESTED (2 major, 3 minor, 1 nit; F2 has an owner question).
-- Owned files: `docs/agents/reviews/V3-5e-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5e-audit.md`.
-
-### V3-5a — Backup script, backup and copy timers, backup runbook (ADR-0028 slice V3-5a)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5a`, from `origin/main` (`813def1`, ADR-0028 merged). Status: built, awaiting audit.
-- Goal: ADR-0028 Sections 3.2 to 3.7 and the Zorin side of 20.1: `scripts/backup-db.sh` (`dump`, `copy`), the four unit templates, the runbook part (CIFS `fstab` lines, credentials file, marker file as owner setup); the ten tests of the slice row with mutation proofs. Not the Mint mover (later slice).
-- Owned files: `scripts/backup-db.sh`, `deployments/systemd/minicloud-backup.service`, `deployments/systemd/minicloud-backup.timer`, `deployments/systemd/minicloud-backup-copy.service`, `deployments/systemd/minicloud-backup-copy.timer`, `docs/runbooks/backup.md`, `tests/integration/backup_script_test.go`, `tests/db-integration-tests.list` (one line), `docs/agents/TASKS.md` (END), `reports/claude/V3-5a.md`.
-
-### V3-5a-audit — Audit V3-5a backup script, systemd templates, and backup runbook
-- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5a-audit`, from `origin/agent/claude/V3-5a` (`7999dd3`) + `origin/main` (`813def1`). Status: done, verdict APPROVE (0 blocker, 0 major, 2 minor notes; 10 fake-docker + 1 real-DB tests pass, 5 new mutants caught).
-- Owned files: `docs/agents/reviews/V3-5a-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a-audit.md`.
-
-### V3-5a2 — Mint backup mover + V3-5a minor fixes (ADR-0028 Section 20.1, OD-65)
-- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, from `origin/main` (`2e8e35b`). Status: built, awaiting audit.
-- Goal: `scripts/backup-mover.sh`, `deployments/systemd/minicloud-backup-mover.{service,timer}`, runbook Part 8 in `docs/runbooks/backup.md`, V3-5a minor fixes (`F-V3-5a-1` mode assertions on `.sha256`/`.counts`, `F-V3-5a-2` no duplicate lines in `held.list`), and 7 mover tests with mutation proofs.
-- Owned files: `scripts/backup-mover.sh`, `deployments/systemd/minicloud-backup-mover.service`, `deployments/systemd/minicloud-backup-mover.timer`, `scripts/backup-db.sh`, `tests/integration/backup_script_test.go`, `tests/integration/backup_mover_test.go`, `docs/runbooks/backup.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
-
-### V3-5i-audit — Audit V3-5i off-machine audit pull
-- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5i-audit`, from `origin/agent/gemini/V3-5i` (`9d2c678`) + `origin/main` (`2e8e35b`). Status: done, verdict CHANGES REQUESTED (2 major, 4 minor, 2 nit; 8 auditor mutants caught; added tests: 4 pass, 1 fails as F1 evidence).
-- Owned files: `docs/agents/reviews/V3-5i-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5i-audit.md`, `internal/storage/postgres/audit_after_commit_order_test.go`, `internal/storage/postgres/audit_export_test.go`, `internal/api/audit_scope_internal_test.go`, `internal/api/audit_after_id_values_test.go`, `cmd/mc/audit_pull_modes_test.go`.
-
-### V3-5e-fix1 — Fix round 1 for V3-5e reproducible release
-- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5e`, merged `origin/agent/claude/V3-5e-audit` (`21d0d33`) and `origin/main` (`2e8e35b`). Status: done, awaiting re-audit.
-- Goal: fix F1–F5 from `docs/agents/reviews/V3-5e-audit.md` (`verify-release` compares current tree and `DIST_DIR` against fresh clones and `release` refuses `v2+`/non-reproducible tags, `deployments/docker-compose.yml` parameterizes container/volume/port, README loads `.env` + warns/shows isolated setup + checks postgres job, ADR-0028 Section 7.2/7.3 updated, `verify-release` traps `INT TERM HUP`, `build-worker-static` adds `-trimpath`).
-- Owned files: `Makefile`, `deployments/docker-compose.yml`, `README.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
-
-### V3-5a2-audit — Audit V3-5a2 Mint backup mover + V3-5a minor fixes
-- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5a2-audit`, from `origin/agent/gemini/V3-5a2` (`5000922`) + `origin/main` (`6167ff2`). Status: done, verdict CHANGES REQUESTED (2 major, 4 minor, 1 nit; 10 auditor mutants, 1 survived everything; added tests: 4 pass, 4 fail as F1 to F4 evidence).
-- Owned files: `docs/agents/reviews/V3-5a2-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5a2-audit.md`, `tests/integration/backup_mover_audit_test.go`.
-
-### V3-5i-fix1 — Fix round 1 for V3-5i off-machine audit pull
-- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5i`, merged `origin/agent/claude/V3-5i-audit` (`66ed2a9`) and `origin/main` (`6167ff2`). Status: done, awaiting re-audit.
-- Goal: fix F1–F7 from `docs/agents/reviews/V3-5i-audit.md` (`pg_advisory_xact_lock` in `insertAudit` + ADR-0028 Section 20.2 AM note, `TimeoutStartSec=2min` + `MINICLOUD_HTTP_TIMEOUT` in `mc`, `/usr/bin/python3 -I`, `flock` run lock + atomic `state.json`, runbook env/timer/expiry/transfer, AM-14 in ADR-0025 & `docs/protocol.md`, tests and mutation proofs).
-- Owned files: `internal/storage/postgres/audit.go`, `cmd/mc/main.go`, `cmd/mc/audit_pull_test.go`, `cmd/mc/audit_pull_modes_test.go`, `deployments/systemd/minicloud-audit-pull.service`, `scripts/audit-pull.sh`, `docs/runbooks/audit-pull.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/protocol.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5i.md`.
-
-### V3-5c — `/metrics` endpoint
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5c`, from `origin/main` at `106ce58`. Status: done, awaiting audit.
-- Goal: ADR-0028 slice V3-5c and Section 5: `GET /metrics` (text format 0.0.4, standard library only), every Section 5.2 series with closed label sets (including the Section 18.4 names, F-6), `metrics:read` (admin implies it) reaching only `/metrics`, pgxpool and per-method query timing, job and worker counts cached 15 s; tests for cardinality under many IDs, leaks, scope, no-block under load and auth `off`/`on`, each with a mutation proof; AM-2 to AM-5. The Prometheus server is V3-5d.
-- Owned files: `internal/metrics/*`, `internal/api/metrics.go`, `internal/api/metrics_test.go`, `internal/api/metrics_scope_internal_test.go`, `internal/api/server.go`, `internal/api/handlers.go`, `internal/api/auth.go`, `internal/api/audit.go`, `internal/api/enroll.go`, `internal/api/enroll_test.go` (variadic options on `newMTLSEnv`), `internal/coordinator/metrics.go`, `internal/coordinator/metrics_test.go`, `internal/coordinator/service.go`, `internal/coordinator/placement.go`, `internal/coordinator/sweeper.go`, `internal/coordinator/assignment_loop.go`, `internal/storage/auth.go`, `internal/storage/repository.go`, `internal/storage/inmemory.go`, `internal/storage/postgres/*.go` (one `observe` line per exported method; `WithQueryObserver`; `CountJobsByState`), `internal/storage/postgres/metrics_test.go`, `cmd/coordinator/main.go`, `cmd/coordinator/metrics.go`, `cmd/coordinator/metrics_test.go`, `tests/architecture/boundaries_test.go`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/protocol.md`, `docs/configuration.md`, `docs/security/threat-model.md`, `docs/security/test-plan.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5c.md`.
-
-### V3-5a2-fix1 — Fix round 1 for V3-5a2 Mint backup mover
-- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, merged `origin/agent/claude/V3-5a2-audit` (`8f611d3`) and `origin/main` (`6167ff2`). Status: done, awaiting re-audit.
-- Goal: fix F1–F7 from `docs/agents/reviews/V3-5a2-audit.md` (arrival-order flood guard without head-of-line blocking + quarantine oversized single dumps, arrival-record retention via `archive/.index` + refuse >1d future names, `.sha256`-first move + bidirectional crash repair, refuse symlinks/non-regular files, quarantine on post-move checksum mismatch, `--quarantine-max-bytes`/`--quarantine-max-days` with alerts and never deleting younger items, lone `.sha256` waits `--orphan-hours`), catch surviving `mv -n -> mv -f` mutant, update ADR-0028 Section 20.1 & `docs/runbooks/backup.md` Part 8.
-- Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `tests/integration/backup_mover_audit_test.go`, `docs/adr/0028-operations-backup-metrics.md`, `docs/runbooks/backup.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
-
-### V3-5a2-fix2 — Fix round 2 for V3-5a2 Mint backup mover
-- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, from `19f1d16`. Status: done, awaiting re-audit.
-- Goal: fix G1 (no single file may abort the run under `set -euo pipefail`: guard `dump_name_epoch`, `sha_of`, `stat`, `validate_sha_file`, `mv -n`, vanished files; handle `.sha256`-only in `archive/` by checksum without relying on `mv -n` exit code) and G2 (set quarantined file mtime to now, never through a symlink, so quarantine age counts from quarantine time).
-- Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
-### V3-5b — Restore drill and restore runbook (ADR-0028 Section 4, slice V3-5b)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5b`, from `origin/main` (`4ec5f13`). Status: built, awaiting audit.
-- Goal: `scripts/restore-drill.sh` (checksum, throwaway `minicloud-restore-drill` container with tmpfs data and an `--env-file` password, `pg_restore`, counts against `.counts`, schema version against the name and the checkout, optional `--serve` with migrate, coordinator, worker and one job, one timed PASS/FAIL line, cleanup on every exit and Ctrl-C, refuses the live container and names without the drill prefix); restore runbook with the drill, the real restore as a separate procedure, and the G1 break-glass step; tests with mutation proofs; rehearsal on a dump of `minicloud_claude_test`.
-- Owned files: `scripts/restore-drill.sh`, `scripts/backup-counts.sql`, `scripts/backup-db.sh` (counts query moved to the shared file), `tests/integration/restore_drill_test.go`, `tests/db-integration-tests.list`, `docs/runbooks/restore.md`, `docs/runbooks/backup.md` (one link), `docs/agents/TASKS.md` (END), `reports/claude/V3-5b.md`.
-- Fix round 1 (V3-5b-fix1, before the audit): B1 `restore-drill.sh --no-counts` for a dump from the archive host (only the count comparison skipped, said in the PASS line; runbook A1, B1, B3 fixed). B2 `backup-db.sh` reads the counts and runs `pg_dump --snapshot` in one repeatable-read transaction (busy-writer test fails 3 of 3 on the old script). B3 runbook Part D, new disk or new machine. ADR-0028 Sections 4.2 and 4.3 amended (rename swap accepted). Merged `origin/main` (`d198a5a`). Owned files added: `tests/integration/backup_script_test.go`, `docs/adr/0028-operations-backup-metrics.md` (Sections 4.2, 4.3), `docs/runbooks/backup.md` (two sentences).
-
-### V3-5j — `worker distrust`, the worker-side kill switch (ADR-0028 Section 21, slice V3-5j)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5j`, from `origin/main` (`4ec5f13`). Status: built, awaiting audit.
-- Goal: `worker distrust` (Section 21.2 steps 0 to 4), startup check before any network call and the running marker check (exit 78, nothing more sent), `worker enroll` refusing a distrusted CA and clearing the marker after a new-CA enrollment, `RestartPreventExitStatus=78` in the worker unit template, runbook (generic first, owner setup marked); every Section 21.5 test with a mutation proof, plus sends-nothing-more with a result ready, renewal during distrust, crash between steps, and the container cancel path.
-- Owned files: `cmd/worker/main.go`, `cmd/worker/distrust_main_test.go`, `internal/worker/distrust.go`, `internal/worker/distrust_test.go`, `internal/worker/client.go`, `internal/worker/enroll.go`, `internal/worker/export_test.go`, `deployments/systemd/minicloud-worker.service`, `tests/docs/systemd_worker_test.go`, `tests/review/worker_clock_source_test.go` (one allowlist entry, see report), `docs/runbooks/worker-distrust.md`, `docs/runbooks/remote-worker.md`, `docs/configuration.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5j.md`.
-- Fix round 1 (V3-5j-fix1): F-V3-5j-audit-1 fixed (distrust runs every step on a failed write, empty marker fallback, key always removed, one retry after the removals, exit 1 naming each failed step and what to do; step 0 also accepts `distrusted-cas`, and `node.crt` is kept when nothing could be written so the second run finishes; a half-written list line is ended before the next append). F-V3-5j-audit-2 fixed (`Enroll` re-checks the list before removing the marker). Merged `origin/agent/gemini/V3-5j-audit` (`f1520b2`, includes `origin/main` `99ebdaf`). Owned files added: `internal/worker/distrust_audit_test.go`, `docs/adr/0028-operations-backup-metrics.md` (Sections 21.2, 21.4), `docs/agents/reviews/V3-5j-audit.md` (citation of the renamed test only).
-
-### V3-5c-audit — Audit V3-5c `/metrics` endpoint
-- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5c-audit`, from `origin/agent/claude/V3-5c` (`c4598f7`) + `origin/main` (`4ec5f13`). Status: done, verdict APPROVE (1 minor finding: `F-V3-5c-audit-1` on `CANCELLED` attempts in HELP text and `docs/protocol.md`).
-- Owned files: `internal/api/metrics_audit_test.go`, `docs/agents/reviews/V3-5c-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5c-audit.md`.
-
-### V3-5j-audit — Audit V3-5j `worker distrust` kill switch
-- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5j-audit`, from `origin/agent/claude/V3-5j` (`d8b8218`) + `origin/main` (`99ebdaf`). Status: done, verdict CHANGES REQUIRED (`F-V3-5j-audit-1` major: full disk / failed write aborts `Distrust` before deleting key or writing empty marker; `F-V3-5j-audit-2` minor: `Enroll` removes `DISTRUSTED` without re-checking `distrustedCA`).
-- Owned files: `internal/worker/distrust_audit_test.go`, `docs/adr/0028-operations-backup-metrics.md` (Section 21.4), `docs/agents/reviews/V3-5j-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5j-audit.md`.
-
-### V3-5d — Runbooks, coordinator and local worker systemd units, F-V3-5c-audit-1, drop-box limit
-- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5d`, from `origin/main` (`99ebdaf`). Status: fix2 done, awaiting re-audit.
-- Goal: ADR-0028 slice V3-5d (Sections 14, 15, 16, 19): `docs/runbooks/README.md`, `docs/runbooks/coordinator.md`, `deployments/systemd/minicloud-coordinator.service`, `deployments/systemd/minicloud-worker-local.service` (with `RestartPreventExitStatus=78`), `docs/runbooks/metrics.md`, `docs/runbooks/two-place-network.md`, plus `F-V3-5c-audit-1` (`internal/coordinator/metrics.go` HELP text and `docs/protocol.md` Section 3.7), drop-box disk limit comparison/recommendation in `docs/runbooks/backup.md`, and `tests/docs/systemd_units_test.go` + `tests/docs/runbooks_test.go`.
-- Owned files: `docs/runbooks/README.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/metrics.md`, `docs/runbooks/two-place-network.md`, `docs/runbooks/backup.md`, `deployments/systemd/minicloud-coordinator.service`, `deployments/systemd/minicloud-worker-local.service`, `internal/coordinator/metrics.go`, `docs/protocol.md`, `tests/docs/systemd_units_test.go`, `tests/docs/runbooks_test.go`, `docs/adr/0028-operations-backup-metrics.md` (Section 15/20.3 key-permission amendment), `docs/agents/TASKS.md` (END), `reports/gemini/V3-5d.md`.
-- Fix round 2 (`V3-5d-fix2`): E1 (`ca.key`/`server.key` `minicloud:minicloud 0400`, ADR-0028 Section 20.3 amended), E2 (`ca issue-server` via `systemd-run --uid=minicloud` into `0700` work dir with `/usr/bin/env` path overrides, chained with `&&`), E3 (defer `rm -f` of `ca.key`/`server.crt`/`server.key` until after `/readyz` + `sudo cmp -s`), E4–E7 (`coordinator.env` stale note, `mc.env` sourcing and `127.0.0.1` URL, `openssl x509 -ext subjectAltName` check before Section 4, `admin bootstrap` first-install-only), E8 (`worker-distrust.md` linked in `docs/runbooks/README.md`), plus `TestRunbooksKeyFilesHaveNoGroupOrOtherBits` in `tests/docs/runbooks_test.go`.
-
-### V3-5h2 — Ordered coordinator URLs in the worker and `mc` (ADR-0028 Section 18.2 RA-6, slice V3-5h part 2)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5h2`, from `origin/main` (`b73ae20`). Status: built, awaiting audit.
-- Goal: `MINICLOUD_COORDINATOR_URL` (and `mc submit --coordinator-url`) takes an ordered list of `https` URLs; one shared transport (`internal/pki/failover.go`) sends each request to the URL that last worked and moves on only before any request byte was sent; per-attempt connection limit 3 s [Proposed]; the V3-5j kill switch applies to every URL tried. V3-5h1 (RA-1, runbooks) is Gemini's.
-- Owned files: `internal/pki/failover.go`, `internal/pki/failover_test.go`, `internal/pki/pki.go`, `internal/pki/node.go`, `internal/pki/export_test.go`, `internal/config/config.go` (worker settings only), `internal/config/coordinator_urls_config_test.go`, `internal/worker/client.go`, `internal/worker/container.go`, `internal/worker/enroll.go`, `internal/worker/node.go`, `internal/worker/resource_check.go`, `internal/worker/failover_test.go`, `cmd/mc/main.go`, `cmd/mc/admin.go`, `cmd/mc/failover_test.go`, `tests/faultinject/url_failover_test.go`, `tests/security-tests.list` (one line), `docs/configuration.md` (one part, "Several coordinator URLs"), `docs/adr/0025-authentication-and-transport-security.md` (Section 3.5, AM-13 RA-6 part), `docs/agents/TASKS.md` (END), `reports/claude/V3-5h2.md`.
-- Fix round 1 (V3-5h2-fix1): K1 fixed (a second `GotConn` from net/http's own retry no longer closes the fresh connection), K2 confirmed and fixed (no `Close` on `GotConn` at all; a `GotConn` after the limit counts as sent, so a shared HTTP/2 connection is never cut and the request is never sent to a second URL), 3 s limit Decided, CONNECT proxy executed, `mcbench` refuses a list. Owned files added: `internal/pki/failover_fix1_test.go`, `cmd/mcbench/guard.go`, `cmd/mcbench/mcbench_test.go`, `docs/adr/0028-operations-backup-metrics.md` (Sections 17 and 18.1). Status: fix round 1 done, awaiting audit.
-
-### V3-5h1 — Several listen addresses (RA-1), remote-access runbook (RA-2, RA-4, RA-5), and doc fixes
-- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5h1`, from `origin/main` (`b73ae20`). Status: done, awaiting audit.
-- Goal: ADR-0028 slice V3-5h1 (split from V3-5h; V3-5h2 covers RA-6 later): `MINICLOUD_HTTP_ADDR` comma-separated list parsing/validation (`internal/config`), shared `ConnLimiter` across listeners (`internal/api/limits.go`, `flushOnce` in `internal/api/server.go`), bind-all-before-serving and shutdown across all listeners (`cmd/coordinator/main.go`), `ca init --force` check across all addresses (`cmd/coordinator/ca.go`), `docs/runbooks/remote-access.md` + `docs/runbooks/README.md`, `coordinator.md` (`sudo openssl x509` and `/var/lib/minicloud-issue` cleanup), `two-place-network.md` (`/var/lib/minicloud-issue` cleanup), `docs/configuration.md` + ADR-0025 AM-13, ADR-0028 Section 8 split and Section 14.3 router-reservation correction, end-to-end rehearsal, and mutation proofs.
-- Owned files: `internal/config/config.go`, `internal/config/http_addr_test.go`, `internal/api/limits.go`, `internal/api/server.go`, `cmd/coordinator/main.go`, `cmd/coordinator/ca.go`, `cmd/coordinator/ca_test.go`, `cmd/coordinator/multi_addr_test.go`, `docs/runbooks/remote-access.md`, `docs/runbooks/README.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/two-place-network.md`, `docs/configuration.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5h1.md`.
-
-### V3-5h1-audit — Audit V3-5h1 several listen addresses, shared cap and remote-access runbook
-- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5h1-audit`, from `origin/agent/gemini/V3-5h1` (`127acc4`) + `origin/main` (`b73ae20`, no-op). Status: done, verdict CHANGES REQUIRED. F1 (major: a listener failure called `Shutdown` with no limit, so one open request kept a coordinator that served nothing running) and F2 (major: the slot was taken before `Accept`, so an idle address held a slot; at `MINICLOUD_MAX_CONNS=1` with two addresses one address was locked out) are fixed on the audit branch, each with a test and mutation proofs. F3 (the 50 ms sleep in the cap test) and F5 (two runbook gaps) are fixed too. F4 (the single-address log line and bind message changed; exit codes did not) and F6 (nit: an empty port is accepted, and one address written two ways is only caught at bind) are for the builder.
-- After the audit (2026-12-23): the orchestrator accepted F1 to F3 as fixed and F4 as it is; F6 moves to V3-5k. `origin/main` (V3-5b) is merged in; with the owner's approval this branch also fixes the red gate of `main` (`tests/integration/restore_drill_audit_test.go` skip message, `tests/db-integration-tests.list`).
-- Owned files: `internal/api/limits.go` (F2), `cmd/coordinator/main.go` (F1), `cmd/coordinator/multi_addr_audit_test.go`, `cmd/coordinator/multi_addr_test.go` (F3), `internal/config/http_addr_audit_test.go`, `docs/runbooks/remote-access.md` (F5), `docs/agents/reviews/V3-5h1-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5h1-audit.md`.
-
-### V3-5b-audit — Audit V3-5b restore drill, backup snapshot, restore runbook, and README index
-- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5b-audit`, from `origin/agent/claude/V3-5b` (`0d6eb6f`) + `origin/main` (`b73ae20`). Status: fix round 2 done (V3-5b-fix2).
-- Owned files: `tests/integration/restore_drill_audit_test.go`, `docs/runbooks/restore.md`, `docs/runbooks/README.md`, `docs/agents/reviews/V3-5b-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5b-audit.md`.
-- Fix round 2 (`V3-5b-fix2`): H1 (`scripts/backup-counts.sql` `ORDER BY line COLLATE "C"`, `LC_ALL=C sort` in `scripts/restore-drill.sh` and `docs/runbooks/restore.md` Part B3), H2 (`scripts/backup-mover.sh` cross-FS atomic staging via `.tmp-move.*` + checksum + `sync` + `mv -n`, stale temp cleanup, and `repair_broken_archive_dump` without replacing valid archived dumps), H3 (`cp --reflink=never` real copy on same FS too for `archive/` and `quarantine/`, `set_archive_meta` failing on `chmod`/`touch` errors, `check_archive_ownership` alert, and one-time `chown`/`chmod` in `docs/runbooks/backup.md`), plus tests in `tests/integration/restore_drill_audit_test.go` with 5 mutation proofs.
-
-### V3-5k — Per-address limits at accept (RA-3)
-- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5k`, from `agent/claude/V3-5h1-audit` (`bf780e4`). Status: done; fix round 1 done (V3-5k-fix1); awaiting audit.
-- Goal: ADR-0028 slice V3-5k (Section 18.4, the two metrics of Section 5.2, AM-16): seven settings with validation and no hard-coded limits (`0` turns the connection limit or the ban off), the limits checked at accept and shared by all listen addresses, exempt addresses and loopback outside the table and the global cap, a full cap closes a connection at once; F6 of V3-5h1-audit.
-- Owned files: `internal/api/connlimit.go`, `internal/api/limits.go`, `internal/api/server.go`, `internal/api/metrics.go`, `internal/api/audit.go`, `internal/api/auth.go`, `internal/api/handlers.go` (one field, two comments), `internal/config/config.go`, `cmd/coordinator/main.go`, `cmd/coordinator/ca.go`, their tests, `tests/integration/addr_limits_e2e_pg_test.go`, `tests/db-integration-tests.list`, `internal/pki/node.go` and `internal/pki/expired_client_cert_test.go` (V3-5k-fix1), `docs/configuration.md`, `docs/protocol.md`, `docs/runbooks/remote-access.md`, `docs/runbooks/coordinator.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5k.md`.
-- Fix round 1 (`V3-5k-fix1`, 2026-12-23, before the audit): an expired client certificate signed by the MiniCloud CA no longer counts towards a ban (K-1, decided by the orchestrator); a full global cap counts `minicloud_address_limited_total{reason="cap"}`; `origin/main` (V3-5h1) merged in.
-
-### V3-5h2-audit — Audit V3-5h2 ordered coordinator URLs in the worker and `mc` (RA-6)
-- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5h2-audit`, from `origin/agent/claude/V3-5h2` (`e738088`) + `origin/main` (`b73ae20`..HEAD). Status: APPROVE (after V3-5h2-fix2).
-- Owned files: `internal/pki/failover_audit_test.go`, `internal/worker/failover_audit_test.go`, `tests/faultinject/url_failover_audit_test.go`, `tests/security-tests.list` (one line), `docs/agents/reviews/V3-5h2-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5h2-audit.md`, plus `internal/pki/failover.go` (V3-5h2-fix2).
-- Fix round 1 (`V3-5h2-fix2`): merged `origin/main` (`2b70d66`), fixed `F-V3-5h2-audit-1` in `ParseCoordinatorURLs` (default `:443` dedup normalization including IPv6, empty-port refusal, returned URLs unchanged), added opposite/empty-port cases to `TestFailover_Audit_DefaultPortDuplicate` with mutation proof, re-ran `make gate` (`GATE PASSED`), `make test-db`, `make test-security`, and `make test-docs`.
-
-### V3-5k-audit — Audit V3-5k per-address limits at accept (RA-3)
-- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5k-audit`, from `origin/agent/claude/V3-5k` (`6d02e0f`) + `origin/main` (`45d64bf`). Status: APPROVE.
-- Owned files: `internal/api/connlimit_internal_audit_test.go`, `internal/api/connlimit_audit_test.go`, `internal/config/address_limits_audit_test.go`, `tests/integration/addr_limits_audit_test.go`, `docs/agents/reviews/V3-5k-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5k-audit.md`.
-
-### V3-GATE-PLAN — What is missing for the V3 gate (docs only)
-- Builder: Claude Code (`claude`). Reviewer: orchestrator. Branch: `agent/claude/V3-gate-plan`, from `origin/main` (`15621e4`). Status: done, awaiting review.
-- Goal: one table row per V3 gate condition with its evidence and status, the amendments of ADR-0024 to ADR-0028 that are not applied, unmeasured numbers, known limits, the proposed gate run, the release preparation list, and the questions for the owner. The gate itself was not run.
-- Owned files: `docs/security/v3-gate.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-gate-plan.md`.
-- For the next V3-5k fix round (accepted, not done here): narrow the `docs/runbooks/remote-access.md` sentence about `ca init --force`, and add a [Proposed] TASKS item for a cap on exempt connections.
-
-### V3-GATE-DOCS — Documents tell the truth for V3 (docs only, B5, G-35)
-- Builder: Gemini (`gemini`). Reviewer: orchestrator. Branch: `agent/gemini/V3-gate-docs`, from `agent/gemini/V3-5k-audit` (`0fa2730`). Status: done, awaiting review.
-- Goal: apply `docs/security/v3-gate.md` Section 3 amendments (except AM-15, AM-8, AM-16) and Section 4 fixes (ADR-0025 5.3 & 8, `remote-worker.md` Step 17+), add missing known limits to `coordinator.md` and `backup.md`, update `README.md` (except "From a clean checkout" and release badge), update `OPEN_DECISIONS.md` (OD-06, OD-13, cross-ref), audit V1 test-plan rows and outdated claims across `docs/`, and update `v3-gate.md` statuses.
-- Owned files: `AGENTS.md` (section 2 SEC-004 line only), `README.md`, `docs/architecture.md`, `docs/protocol.md`, `docs/schema.md`, `docs/roadmap.md`, `docs/fault-injection-plan.md`, `docs/adr/0015-retry-policy-and-failure-classification.md`, `docs/adr/0022-node-capability-model.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0027-multi-machine.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/post-v1/ROADMAP.md`, `docs/runbooks/backup.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/remote-worker.md`, `docs/security/field-limits.md`, `docs/security/test-plan.md`, `docs/security/threat-model.md`, `docs/security/v3-gate.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-gate-docs.md`.
-
-### V3-GATE-G1 — Close three gate blockers (B2, B3, B4)
-- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V3-gate-g1`, from `origin/main` (`8970e7e`), merged with `c55d04d`. Status: fix round 1 done, awaiting orchestrator review (no second audit).
-- Goal: A. `docs/runbooks/coordinator-compromised.md` (ADR-0028 Section 20.4) with one SQL file that revokes every credential, tests, mutation proofs and a rehearsal with real binaries. B. `make test-compat COMPAT_TAG=v1.4.0` on schema 17, default tag updated. C. README "From a clean checkout" run word for word, fixed, and run again. The ten owner answers are in `docs/security/v3-gate.md` Section 8.
-- Owned files: `docs/runbooks/coordinator-compromised.md`, `scripts/revoke-all-credentials.sql`, `internal/storage/postgres/revoke_all_sql_test.go`, `docs/runs/2026-12-23-v3-gate-g1.md`, `README.md` ("Quick start", "From a clean checkout"), `Makefile` (`COMPAT_TAG`, `db-up` message), `scripts/test-compat.sh` (comment), `docs/release/RELEASE_CHECKLIST.md`, `docs/security/v3-gate.md`, `docs/security/threat-model.md` (one row), `docs/adr/0028-operations-backup-metrics.md` (build record), one link each in `docs/runbooks/README.md`, `docs/runbooks/restore.md`, `docs/runbooks/worker-distrust.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-gate-g1.md`.
-- Fix round 1 (V3-GATE-G1-fix1, 2026-12-23): merged the audit branch (`45f9bd5`); the SQL locks with `ACCESS EXCLUSIVE`, with deterministic tests for renewal, enrollment, token creation and bootstrap, late requests and a deadlock (F-V3-gate-g1-audit-1); question labels in `docs/security/v3-gate.md` replaced by the answers (F-V3-gate-g1-audit-2).
-- Whoever adds a migration must review `scripts/revoke-all-credentials.sql` for new credentials and raise its version; `TestRevokeAllSQL_MatchesSchema` fails until then.
+| V3-RELEASE-DOCS | Prepare v1.5.0: release notes, CHANGELOG, version, checklist, state documents, finished V3 tasks out of Active (docs and version string only) | Claude Code (claude) | Gemini | agent/claude/V3-release-docs | done, awaiting audit |
+| V3-RELEASE-DOCS-audit | Audit v1.5.0 release docs, apply R1-R3 fixes, verify behaviour changes, constants, CHANGELOG, TASKS.md, checklist, and live upgrade/auth-on | Gemini (gemini) | — | agent/gemini/V3-release-docs-audit | done |
+
+### V3-RELEASE-DOCS — Prepare v1.5.0 (docs and version string only)
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V3-release-docs`, from `agent/claude/V3-gate-g1` (`74e9196`). Status: done, awaiting audit.
+- Goal: `docs/security/v3-gate.md` Section 7: release notes for a v1.4.0 user, `CHANGELOG.md` `[1.5.0]`, `internal/version` at `v1.5.0`, release checklist, state documents. No tag, no release, no behaviour change. The V3 gate (B6) and the laptop upgrade are not part of it and have not been done.
+- Owned files: `docs/release/v1.5.0-notes.md`, `docs/release/RELEASE_CHECKLIST.md`, `CHANGELOG.md`, `internal/version/version.go`, `Makefile` (version fallback), `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `README.md` (Status), `AGENTS.md` (ADR range), `docs/agents/TASKS.md`, `reports/claude/V3-release-docs.md`.
+
+### V3-RELEASE-DOCS-audit — Audit v1.5.0 release docs and apply R1–R3
+- Builder/Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-release-docs-audit`, from `agent/claude/V3-release-docs` (`6099488`). Status: done (Verdict: APPROVE WITH FIXES APPLIED).
+- Goal: Apply R1 (`docs/release/v1.5.0-notes.md` open test-plan items), R2 (`docs/runbooks/coordinator.md` Section 6 stop-before-migrate order), and R3 (`docs/schema.md` correcting note for `000013`, `000016`, `000017`); verify every Behaviour changes row and constant against `v1.4.0`..`HEAD`, run live Upgrade + Turn authentication on on loopback (`minicloud_gemini_test`), verify CHANGELOG PRs/commits and `TASKS.md` sorted diff, and verify `RELEASE_CHECKLIST.md`.
+- Owned files: `docs/release/v1.5.0-notes.md`, `docs/runbooks/coordinator.md`, `docs/schema.md`, `docs/agents/TASKS.md`, `docs/agents/reviews/V3-release-docs-audit.md`, `reports/gemini/V3-release-docs-audit.md`.
 
 ## Done
 
@@ -715,6 +193,91 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-1r-audit | Security audit of the mcworker wrapper, sudoers template and runbook | merged into V3-1r (PR #137, merge commit 2e785ab); auditor: Claude Code (claude) |
 | V3-1a | Container payload schema, validation, joined limits, and OD-30 C guard | PR #138, merge commit 9a599ee; builder: Gemini; auditor: Claude Code (claude) (V3-1a-audit) |
 | V3-1a-audit | Audit of the container payload schema, validation, joined limits and OD-30 C guard | merged into V3-1a (PR #138, merge commit 9a599ee); auditor: Claude Code (claude) |
+| V3-1f | Worker memory reserve for container overhead (final memory check) | PR #150, merge commit 340e664; builder: Claude Code (claude); auditor: Gemini |
+| V3-1e | ADR-0024 record of what was built and measured, test-plan rows, gate evidence (docs only) | PR #149, merge commit 9b07890; builder: Gemini; auditor: orchestrator review |
+| V3-2-ADR | Authentication, authorization and transport security design, ADR-0025 Proposed (docs only) | PR #151, merge commit 1ef1d84; builder: Claude Code (claude); auditor: Gemini |
+| V3-2-ADR-audit | Audit ADR-0025 authentication, authorization and transport security design | PR #151, merge commit 1ef1d84; builder: Claude Code (claude); auditor: Gemini |
+| V3-2-ACCEPT | Record owner answers OD-37 to OD-46 in ADR-0025, Status Accepted (docs only) | PR #151, merge commit 1ef1d84; builder: Claude Code (claude); auditor: orchestrator review |
+| V3-1f-audit | Audit V3-1f worker memory reserve for container overhead | PR #150, merge commit 340e664; builder: Claude Code (claude); auditor: Gemini |
+| V3-2d | Lease-token-first order in CommitAttempt, RenewLease, DeclineAttempt (ADR-0025 Section 6.6, AM-1) | PR #153, merge commit 73c8d70; builder: Claude Code (claude); auditor: Gemini |
+| V3-2d-audit | Audit V3-2d lease-token-first order in CommitAttempt, RenewLease, DeclineAttempt | PR #153, merge commit 73c8d70; builder: Claude Code (claude); auditor: Gemini |
+| V3-2a | Auth mode switch, TLS 1.3 listener and client config, MiniCloud CA, startup refusals (ADR-0025 V3-2a) | PR #152, merge commit 8a1bb07; builder: Claude Code (claude); auditor: Gemini |
+| V3-2a-audit | Audit V3-2a auth mode switch, TLS 1.3, MiniCloud CA, key checks, and OD-40 A | PR #152, merge commit 8a1bb07; builder: Claude Code (claude); auditor: Gemini |
+| V3-2b | Clients, tokens, scopes, token middleware, admin routes, job ownership, migration 000013 (ADR-0025 V3-2b) | PR #154, merge commit 3d900a4; builder: Claude Code (claude); auditor: Gemini |
+| V3-2b-audit | Audit V3-2b clients, tokens, scopes, middleware, ownership, migration 000013, and bootstrap | PR #154, merge commit 3d900a4; builder: Claude Code (claude); auditor: Gemini |
+| V3-2c | Node enrollment, node mTLS identity, approval, revocation, SEC-070 bindings, migration 000014 (ADR-0025 V3-2c) | PR #155, merge commit 35709ca; builder: Claude Code (claude); auditor: Gemini |
+| V3-2c-audit | Audit V3-2c node enrollment, mTLS identity, approval, revocation, SEC-070, renewal, and migration 000014 | PR #155, merge commit 35709ca; builder: Claude Code (claude); auditor: Gemini |
+| V3-2e | Rate, open-job and connection limits with measured defaults (ADR-0025 Section 8, V3-2e) | PR #156, merge commit f334c32; builder: Gemini; auditor: Claude Code (claude) |
+| V3-2e-audit | Audit V3-2e rate, open-job, connection and enrollment node limits and measured defaults | PR #156, merge commit f334c32; builder: Gemini; auditor: Claude Code (claude) |
+| V3-2f | Audit events, job_events actor, retention, sampled auth-failure log, migration 000017 (ADR-0025 V3-2f) | PR #157, merge commit 6d61d90; builder: Claude Code (claude); auditor: Gemini |
+| V3-2f-audit | Audit V3-2f audit events, atomicity, leak scan, sampled auth-failure log, retention, job_events actor, and migration 000015 | PR #157, merge commit 6d61d90; builder: Claude Code (claude); auditor: Gemini |
+| V3-2g | Container jobs behind auth: settings, container:submit scope, decline restriction, guard replacement, Docker end to end and real SIGKILL (ADR-0025 Section 7.4) | PR #159, merge commit 10ac846; builder: Claude Code (claude); auditor: Gemini |
+| V3-2h | V3-2 docs, test plan, findings register, ADR-0025/0014 notes (docs only) | PR #158, merge commit 06a5e69; builder: Gemini; auditor: orchestrator review |
+| V3-2g-audit | Audit V3-2g container jobs behind auth, scope, decline restriction, guard replacement, and e2e Docker/SIGKILL | PR #159, merge commit 10ac846; builder: Claude Code (claude); auditor: Gemini |
+| V3-2-DOCS-ADDENDUM | Record V3-2g in ADR-0025, ADR-0024, test-plan, configuration, CHANGELOG, PROJECT_STATE, roadmap, and retire old OD-30 C guard citation (docs only) | PR #160, merge commit fe78eba; builder: Gemini; auditor: orchestrator review |
+| FLAKY-6 | Fix flaky TestAudit_V23g_CoordinatorRepeatsAndDrain and TestWorker_RenewsAtTwoThirds (F-V3-2g-1, F-V3-2g-2) | PR #161, merge commit e881a2b; builder: Claude Code (claude); auditor: Gemini |
+| V3-3-ADR | Node Agent evolution design, ADR-0026 Proposed (docs only) | PR #162, merge commit a5d2533; builder: Claude Code (claude); auditor: Gemini |
+| V3-3-ADR-audit | Audit ADR-0026 Node Agent evolution design (docs only) | PR #162, merge commit a5d2533; builder: Claude Code (claude); auditor: Gemini |
+| V3-3a | Version stamping (G1), worker-ID flock lock (G4), G9 log fix, startup-stop test | PR #164, merge commit adfbc60; builder: Gemini; auditor: Claude Code |
+| V3-3a-audit | Audit V3-3a (version stamping, worker-ID lock, G9, startup-stop test); findings only | PR #164, merge commit adfbc60; builder: Claude Code (claude); auditor: orchestrator review |
+| V3-3b | Coordinator drain (storage both repositories, poll 204, heartbeat draining, admin drain/undrain routes, audit, mc admin worker drain/undrain), OD-48 B old-worker diagnostic (ADR-0026 V3-3b) | PR #163, merge commit c7b5e42; builder: Claude Code (claude); auditor: Gemini |
+| V3-3b-audit | Audit V3-3b coordinator drain and old-worker diagnostic | PR #163, merge commit c7b5e42; builder: Gemini (gemini); auditor: — |
+| V3-3c | Agent drain awareness: heartbeat `draining` stops polling, logs once, resumes on undrain (ADR-0026 V3-3c) | PR #165, merge commit 6e2f6c2; builder: Claude Code (claude); auditor: Gemini |
+| V3-3c-audit | Audit V3-3c agent drain awareness | PR #165, merge commit 6e2f6c2; builder: Gemini (gemini); auditor: — |
+| V3-3c2 | Capability refresh: `container` added or withdrawn without restart, `task_withdrawn` revoke (ADR-0026 Section 8a) | PR #166, merge commit 24cb3e3; builder: Claude Code (claude); auditor: Gemini |
+| V3-3c2-audit | Audit V3-3c2 capability refresh and `task_withdrawn` revoke | PR #166, merge commit 24cb3e3; builder: Gemini (gemini); auditor: — |
+| V3-3d | Mixed-fleet test: v1.4.0 and V3-2 workers with the new agent, auth off and on (ADR-0026 Section 11, V3-3 exit criterion) | PR #167, merge commit 3698389; builder: Claude Code (claude); auditor: Gemini |
+| V3-3d-audit | Audit V3-3d mixed-fleet test | PR #167, merge commit 3698389; builder: Gemini (gemini); auditor: — |
+| V3-3e | V3-3 docs: AM-1 to AM-7, drain/upgrade runbook, ADR-0026 build record, state/roadmap/changelog (docs only) | PR #168, merge commit a6c4461; builder: Gemini; auditor: orchestrator review |
+| V3-3d-fix1 | `make test-mixed-fleet`: full cleanup on SIGTERM, SIGINT and SIGHUP to the script's PID (F-V3-3d-audit-1) | PR #169, merge commit 690879b; builder: Claude Code (claude); auditor: Gemini |
+| V3-4-ADR | Multi-machine networking and network fault tests design, ADR-0027 Proposed (docs only) | PR #170, merge commit 415e83c; builder: Claude Code (claude); auditor: Gemini |
+| V3-4-ADR-audit | Audit ADR-0027 multi-machine networking and network fault tests design (docs only) | PR #170, merge commit 415e83c; builder: Claude Code (claude); auditor: Gemini |
+| V3-4c | Static worker build target (`build-worker-static`) and remote-worker runbook (`docs/runbooks/remote-worker.md`, AM-4) | PR #172, merge commit ca494c6; builder: Gemini (gemini); auditor: Claude |
+| V3-4a | Certificate renewal survives suspend and clock skew (ADR-0027 G1, G2) | PR #171, merge commit 50c24bc; builder: Claude Code (claude); auditor: Gemini |
+| V3-4c-audit | Audit V3-4c static worker build and remote-worker runbook (findings only) | PR #172, merge commit ca494c6; builder: Claude Code (claude); auditor: orchestrator |
+| V3-4a-audit | Audit V3-4a certificate renewal (ADR-0027 G1, G2) | PR #171, merge commit 50c24bc; builder: Claude Code (claude); auditor: Gemini |
+| V3-4c-fix1 | Fix the remote-worker runbook and static worker output name (F-1 to F-9 of V3-4c-audit) | PR #172, merge commit ca494c6; builder: Claude Code (claude); auditor: orchestrator |
+| V3-4d | Two-machine test script `scripts/test-two-machine.sh` (ADR-0027 Section 9.2, T0 to T9); the run on machine 2 follows with the owner | PR #173, merge commit 41bfb9f; builder: Claude Code (claude); auditor: Gemini |
+| V3-4d-audit | Audit V3-4d two-machine test script `scripts/test-two-machine.sh` (findings only) | PR #173, merge commit 41bfb9f; builder: Claude Code (claude); auditor: Gemini |
+| V3-4e2 | ADR-0027 amendments (AM-3, AM-5, AM-6, AM-7, AM-8), Section 3.3 wording, build record, and AGENTS.md DB rules (docs only) | PR #175, merge commit eb0d064; builder: Gemini (gemini); auditor: Claude Code |
+| V3-4-close | Record the Part 6 systemd checks on machine 2 and close V3-4 (docs only) | PR #176, merge commit a8a46b1; builder: Gemini (gemini); auditor: Claude Code |
+| V3-5i | Off-machine audit pull: `audit:read` scope, `after_id` oldest-first on `GET /v1/admin/audit`, `mc admin audit --after-id --json`, `scripts/audit-pull.sh` with anchor check and `--reset-cursor`, systemd units, `docs/runbooks/audit-pull.md`, AM-14 (ADR-0028 Section 20.2) | PR #180, merge commit 106ce58; builder: Gemini (gemini); auditor: Claude Code |
+| V3-5i-audit | Audit V3-5i off-machine audit pull (`audit:read`, `after_id`, puller, units, runbook, AM-14) | PR #180, merge commit 106ce58; builder: Gemini (gemini); auditor: Claude Code |
+| V3-5j | `worker distrust`, the worker-side kill switch (ADR-0028 Section 21): marker, `distrusted-cas`, startup check and once-per-second check with exit 78, enroll refuses a distrusted CA, `RestartPreventExitStatus=78`, runbook; Section 21.5 tests with mutation proofs | PR #183, merge commit d198a5a; builder: Claude Code (claude); auditor: Gemini |
+| V3-5c | `/metrics` (ADR-0028 Section 5): `internal/metrics`, the Section 5.2 series with closed labels, `metrics:read` scope, pool and query timing, cardinality, leak, scope, no-block and auth off/on tests with mutation proofs, AM-2 to AM-5 | PR #182, merge commit 99ebdaf; builder: Claude Code (claude); auditor: Gemini |
+| V3-5j-audit | Audit V3-5j `worker distrust` kill switch (ADR-0028 Section 21) | PR #183, merge commit d198a5a; builder: Gemini (gemini); auditor: Claude Code |
+| V3-5b | Restore drill `scripts/restore-drill.sh` and restore runbook (drill, real restore, G1 break-glass), rehearsed on the own test database dump (ADR-0028 Section 4) | PR #185, merge commit 8a49a38; builder: Claude Code (claude); auditor: Gemini |
+| V3-5d | Runbook index (`docs/runbooks/README.md`), coordinator runbook + `minicloud-coordinator.service`, `minicloud-worker-local.service`, metrics runbook, two-place network runbook, `F-V3-5c-audit-1` (`minicloud_attempts_finished_total` HELP + `protocol.md`), drop-box disk limit in `backup.md`, `systemd_units_test.go`, `runbooks_test.go` | PR #184, merge commit b73ae20; builder: Gemini (gemini); auditor: Claude Code |
+| V3-5h1 | RA-1 several listen addresses (`internal/config`, `internal/api`, `cmd/coordinator`), `docs/runbooks/remote-access.md` (RA-2, RA-4, RA-5), doc fixes (`coordinator.md`, `two-place-network.md`, `configuration.md`, ADR-0028 8/14.3, ADR-0025 AM-13) | PR #186, merge commit 2b70d66; builder: Gemini (gemini); auditor: Claude Code |
+| V3-5h1-audit | Audit V3-5h1 several listen addresses (RA-1), shared cap, remote-access runbook | PR #186, merge commit 2b70d66; builder: Claude Code (claude); auditor: Gemini |
+| V3-5b-audit | Audit V3-5b restore drill, backup snapshot, restore runbook, and README index | PR #185, merge commit 8a49a38; builder: Claude Code (claude); auditor: Gemini |
+| V3-5k | Per-address limits (RA-3, ADR-0028 Section 18.4): connection limit, ban after failed authentications, allowlist, IPv6 prefix, bounded table, two metrics, AM-16, runbook "choosing the limits"; V3-5h1-audit F6 (fixed ports) | PR #190, merge commit c4bb9d5; builder: Claude Code (claude); auditor: Gemini |
+| V3-GATE-PLAN | What the V3 gate must prove and what is open: `docs/security/v3-gate.md` (docs only) | PR #189, merge commit 8970e7e; builder: Claude Code (claude); auditor: orchestrator review |
+| V3-GATE-DOCS | Apply V3 gate doc amendments, known limits, README, OPEN_DECISIONS, V1 test-plan audit (docs only) | PR #191, merge commit c55d04d; builder: Gemini (gemini); auditor: orchestrator review |
+| V3-4-ADR-fix1 | Owner answers OD-52 to OD-56 and audit finding F-1 (docs only) | PR #170, merge commit 415e83c; builder: Claude Code (`claude`); auditor: — |
+| V3-4b | One-machine network fault tests over mTLS (ADR-0027 F1–F6) | PR #174, merge commit 4f18290; builder: Gemini (`gemini`); auditor: Claude Code (`claude`) |
+| V3-4b-audit | Audit of the one-machine mTLS network fault tests | PR #174, merge commit 4f18290; builder: Gemini (`gemini`); auditor: Claude Code (`claude`) |
+| V3-4b-fix1 | Fix round 1 for V3-4b one-machine mTLS network fault tests | PR #174, merge commit 4f18290; builder: Gemini (`gemini`); auditor: Claude Code (`claude`) |
+| V3-4e1 | Two-machine run record, run fixes, worker systemd unit | PR #175, merge commit eb0d064; builder: Claude Code (`claude`); auditor: Gemini |
+| V3-4e1-audit | Audit V3-4e1 (two-machine run record, run fixes, worker systemd unit) | PR #175, merge commit eb0d064; builder: —; auditor: Gemini (`gemini`) |
+| V3-5-ADR | Operations, metrics, reproducible release, backup and restore design, ADR-0028 Accepted (docs only) | PR #177, merge commit 813def1; builder: Claude Code (`claude`); auditor: Gemini |
+| V3-5-ADR-audit | Audit ADR-0028 (Revisions 1–4) and V3-5-ADR handoff (docs only) | PR #177, merge commit 813def1; builder: —; auditor: Gemini (`gemini`) |
+| V3-5e | Reproducible release from a clean checkout | PR #179, merge commit 6167ff2; builder: Gemini (`gemini`); auditor: Claude Code |
+| V3-5e-audit | Audit V3-5e reproducible release | PR #179, merge commit 6167ff2; builder: —; auditor: Claude Code (`claude`) |
+| V3-5a | Backup script, backup and copy timers, backup runbook (ADR-0028 slice V3-5a) | PR #178, merge commit 2e8e35b; builder: Claude Code (`claude`); auditor: Gemini |
+| V3-5a-audit | Audit V3-5a backup script, systemd templates, and backup runbook | PR #178, merge commit 2e8e35b; builder: —; auditor: Gemini (`gemini`) |
+| V3-5a2 | Mint backup mover + V3-5a minor fixes (ADR-0028 Section 20.1, OD-65) | PR #181, merge commit 4ec5f13; builder: Gemini (`gemini`); auditor: Claude Code |
+| V3-5e-fix1 | Fix round 1 for V3-5e reproducible release | PR #179, merge commit 6167ff2; builder: Gemini (`gemini`); auditor: Claude Code |
+| V3-5a2-audit | Audit V3-5a2 Mint backup mover + V3-5a minor fixes | PR #181, merge commit 4ec5f13; builder: —; auditor: Claude Code (`claude`) |
+| V3-5i-fix1 | Fix round 1 for V3-5i off-machine audit pull | PR #180, merge commit 106ce58; builder: Gemini (`gemini`); auditor: Claude Code |
+| V3-5a2-fix1 | Fix round 1 for V3-5a2 Mint backup mover | PR #181, merge commit 4ec5f13; builder: Gemini (`gemini`); auditor: Claude Code |
+| V3-5a2-fix2 | Fix round 2 for V3-5a2 Mint backup mover | PR #181, merge commit 4ec5f13; builder: Gemini (`gemini`); auditor: Claude Code |
+| V3-5c-audit | Audit V3-5c `/metrics` endpoint | PR #182, merge commit 99ebdaf; builder: —; auditor: Gemini (`gemini`) |
+| V3-5h2 | Ordered coordinator URLs in the worker and `mc` (ADR-0028 Section 18.2 RA-6, slice V3-5h part 2) | PR #187, merge commit 45d64bf; builder: Claude Code (`claude`); auditor: Gemini |
+| V3-5h2-audit | Audit V3-5h2 ordered coordinator URLs in the worker and `mc` (RA-6) | PR #187, merge commit 45d64bf; builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
+| V3-5k-audit | Audit V3-5k per-address limits at accept (RA-3) | PR #190, merge commit c4bb9d5; builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
+| V3-GATE-G1 | Close three gate blockers (B2, B3, B4) | PR #192, merge commit 541286e (includes V3-GATE-G1-audit `45f9bd5`); builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
+| V3-GATE-G1-audit | Independent audit of V3-GATE-G1 | PR #192, merge commit 541286e (merged into V3-GATE-G1 as `45f9bd5`); builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
 
 Rows from PR #31 onward were added from `git log --merges`.
 
@@ -1268,6 +831,477 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - Goal: check every ADR-0024 Section 4.2 rule on both sides of each boundary, attack the strict decoder (nulls, duplicate and case-variant keys, number forms, invalid UTF-8, trailing data, 64 KiB cap), absent-vs-zero limits, the `Execute` stub, the OD-30 C guard (configuration coverage, positive control, import check), error mapping, and re-run plus extend the mutation proofs. Probes in a throwaway worktree only; no Docker, no `sudo`.
 - Owned files: `reports/claude/V3-1a-audit.md`, `docs/agents/TASKS.md` (this row and entry).
 
+### Moved from Active by V3-RELEASE-DOCS (2026-12-23)
+- Text unchanged; the Status lines below are as written while the task ran. The merge of each task is in the Done table.
+
+### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
+- Goal: record WORKER-REPOLL (PR #130 `7d50f83`, audit PR #131 `8c2bc4d`), TEST-HYGIENE-2 (PR #132 `1a96345`, audit PR #133 `bf5c537`), ADR-0024 Docker executor accepted (PRs #134 `f35ffe5`, #135 `ddf9688`, #136 `c37ee4c`; OD-30 to OD-36 answered), V3-1r (PR #137 `2e785ab`), and V3-1a (PR #138 `9a599ee`) in `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `AGENTS.md` (section 5 Docker apt `docker-ce` 29.10.1), and `docs/agents/TASKS.md` (mark OD-36 answered A in V3-1-ACCEPT, move finished tasks to Done, add DOC-SYNC-20).
+- Owned files: `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `AGENTS.md`, `docs/agents/TASKS.md`, `reports/gemini/DOC-SYNC-20.md`.
+
+### V3-1b — Docker CLI runner, executor and worker changes, self-check, decline reason container_unavailable
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1b`, based on `origin/main` at `9a599ee`. Status: in progress.
+- Goal: ADR-0024 Sections 6.1, 6.3, 6.4, 7.2, 7.3, 7.5 (runner, flag builder, verify after create, output caps, exit mapping), 7.7 (executor `ExitError`, `DeclineError`, `WithMemoryMB`; `ExecuteAndReport`), 8.1 and 4.4 (self-check and advertisement functions, called by tests only), 8.2 / AM-1 (decline reason `container_unavailable`). Tests use a fake `docker` program only: no real daemon before V3-1r; the Section 1.3 probe repeat moves to a later task. Owner decisions in this task: migration 000012 (decline_reason column and CHECK) and `executor.WithAttempt` (attempt identity for the container name and labels).
+- Owned files: `internal/executor/container/`, `internal/executor/` (exit.go, executor.go, classify.go, tests), `internal/worker/client.go` (`ExecuteAndReport` only) and `internal/worker/task_decline_test.go`, `internal/domain` decline reason and tests, `internal/api/handlers.go` (decline reason message), `internal/storage/postgres/migrations/000012_decline_container_unavailable.sql` and its test, `internal/storage/storagetest/decline.go` plus the two decline wrappers, `tests/integration/decline_container_unavailable_pg_test.go`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1b.md`.
+
+### V3-1b-audit — Audit V3-1b Docker CLI runner, executor/worker changes, self-check, and migration 000012
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1b-audit`, based on `origin/agent/claude/V3-1b` at `3c72f98`. Status: in progress.
+- Goal: audit `V3-1b` against ADR-0024 and ADR-0023: verify `docker create` flags and flag-smuggling resistance, verify-after-create checks (mutating every check), exit mapping order, executor/worker `DeclineError`/`ExitError`/context values, migration 000012 and lock impact, decline endpoint scope for `container_unavailable`, early-end container/process cleanup, OD-30 C guards and `cmd/` isolation, and Claude's report questions. No production edits; mutation proofs and attack tests in a throwaway worktree.
+- Owned files: `reports/gemini/V3-1b-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1-MEASURE — Fix verify for rootless, re-run probes P1 to P12 under mcworker, record facts
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1-MEASURE`, based on `origin/main` at `bc29e22`. Status: in progress.
+- Goal: `verifyMismatches` accepts an absent `HostConfig.Mounts` (Docker omits it when empty; every other path stays missing = mismatch), the fake omits it too; first `docker`-tag test of the real runner (`internal/executor/container/docker_test.go`, not in `make gate`) through the T1 wrapper; ADR-0024 Section 1.3 probes P1 to P12 repeated under `mcworker`; ADR-0024 Sections 1.3, 6.1, 6.3, 8.1, 10.3 and new 13.1 (deviations) record the owner's 2026-12-14 runbook run and the probe results; runbook Steps 1, 4, 6 and 7 fixed. Real Docker only through `mc-test-as-mcworker`.
+- Owned files: `internal/executor/container/`, `docs/adr/0024-docker-executor.md`, `docs/runbooks/mcworker-rootless-docker.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1-MEASURE.md`.
+
+### V3-1-MEASURE-audit — Audit V3-1-MEASURE rootless verify fix, real-daemon tests, ADR-0024, and runbook
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1-MEASURE-audit`, based on `origin/agent/claude/V3-1-MEASURE` at `24e1029`. Status: in progress.
+- Goal: audit `V3-1-MEASURE`: verify `verifyMismatches` relaxes only `HostConfig.Mounts` (mutation-prove both directions), re-run Claude's `docker`-tag tests and old-rule failure through the T1 wrapper, attack the real `mcworker` daemon with 5+ weakened flags (including bind mount via `--mount` and `-v`) in a throwaway worktree, spot-check P3/P7/P11, verify ADR-0024 Sections 1.3/6.3/10.3/13.1 and runbook Steps 1/4/6/7 against `136b`, review `deb6c6f`, and answer Claude's open questions.
+- Owned files: `reports/gemini/V3-1-MEASURE-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1c — Container stop path (ADR-0024 7.4) and orphan reapers (7.6), not enabled
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1c`, based on `origin/main` at `ea28977`. Status: in progress.
+- Goal: replace V3-1b's interim early-end `rm -f` with the full ADR-0024 Section 7.4 stop path (cancel attached start, `docker stop --time <grace>` under `grace + 5 s`, conditional `docker kill`, `docker rm -f`, one 20 s budget); add the Section 7.6 startup and deadline reapers as functions; a code-only test label `io.minicloud.test_run` that `Execute` and both reapers respect (orchestrator decision, Proposed). `cmd/worker` calls none of it (OD-30 C guards unchanged). Fake-docker tests for every step and filter, `docker`-tag tests through the T1 wrapper, mutation proofs.
+- Owned files: `internal/executor/container/`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1c.md`.
+
+### V3-1c-audit — Audit V3-1c stop path, orphan reapers, test_run label, and self-check order
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1c-audit`, based on `origin/agent/claude/V3-1c` at `34393f5`. Status: in progress.
+- Goal: audit `V3-1c`: verify ADR-0024 Section 7.4 stop path (step order, conditional kill, 20 s budget from ctx end, `grace + 5 s` stop, `WaitDelay`, no outliving child/goroutine, mutation-prove each step), re-run Claude's `docker`-tag tests via T1 wrapper plus throwaway child-forking `trap "" TERM` and `pgrep` check, verify Section 7.6 reapers (deadlines, missing/invalid timeout label, inspect label re-check, 64-hex ID parsing, `io.minicloud.test_run` isolation on real daemon, startup reaper worker ID scope), verify code-only test run label validation, verify `9519a10` self-check order, verify OD-30 C guards and `cmd/` isolation, and review Claude's open questions.
+- Owned files: `reports/gemini/V3-1c-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1d1 — make test-docker, escape probes, limit tests (first half of ADR-0024 V3-1d)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1d1`, based on `origin/main` at `c967c95`. Status: in progress.
+- Goal: `make test-docker` (ADR-0024 Section 11.1: docker-tag test binary run as `mcworker` through the T1 wrapper under the heavy lock, preflight FAILs for a missing wrapper, daemon or image, a random per-run `io.minicloud.test_run` label with an end check, two-run isolation proven); every Section 11.2 escape probe with its positive control and every Section 11.3 limit test, through the real `Execute`; F-V3-1c-audit-1 (elapsed bound in `TestExecute_CancelRunsStopPath`, mutation-proven). No production code, `cmd/`, ADR or `AGENTS.md` change.
+- Owned files: `Makefile` (`test-docker` target only), `internal/executor/container/` (tests and test helpers), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1d1.md`.
+
+### V3-1d1-audit — Audit V3-1d1 make test-docker, escape probes, limit tests, and F-V3-1c-audit-1
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1d1-audit`, based on `origin/agent/claude/V3-1d1` at `241bbfb`. Status: in progress.
+- Goal: audit `V3-1d1`: re-run `make test-docker` and the two failure demos (`DOCKER_TEST_WRAPPER=/nonexistent`, `DOCKER_TEST_IMAGE=<bogus>`), verify wrapper/daemon isolation and `sudo -n`, verify per-run label and `TestDocker_OtherRunUntouched`, audit Section 11.2 escape probes and Section 11.3 limit tests, verify F-V3-1c-audit-1 with `WithoutCancel` mutation, and review `/dev/shm` and Claude's 7 ADR differences for V3-1e.
+- Owned files: `reports/gemini/V3-1d1-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1d2 — Lifecycle tests, setuid probe, /dev/shm and overhead measurement (second half of ADR-0024 V3-1d)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1d2`, based on `origin/main` at `c4dcfd0`. Status: in progress.
+- Goal: every ADR-0024 Section 11.4 lifecycle case at worker level with the test-only coordinator path of Section 11.1 (an `httptest` fake coordinator under the `docker` tag); the Section 11.2 setuid row on the pinned `debian:stable-slim` digest (owner decision 2026-12-14, option A), with no skip left; `/dev/shm` against the memory limit and the Section 4.3 per-attempt overhead, measured and reported only; F-V3-1d1-audit-1 (the disk checks measure only the `containers` part of the mcworker Docker data directory), mutation-proven. No production code, `cmd/` or ADR change.
+- Owned files: `internal/executor/container/` (docker-tag tests), `internal/worker/` (docker-tag tests), `Makefile` (`DOCKER_TEST_PACKAGES` only), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1d2.md`.
+
+### V3-1d2-audit — Audit V3-1d2 lifecycle tests, setuid probe, /dev/shm, overhead, and F-V3-1d1-audit-1
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1d2-audit`, based on `origin/agent/claude/V3-1d2` at `e95e861`. Status: in progress.
+- Goal: audit `V3-1d2`: run `make test-docker`, verify the test-only coordinator path and OD-30 C guards, audit every Section 11.4 lifecycle case and re-run at least three mutation proofs, confirm blocked renewal behaviour against ADR-0014 and worker code, verify the setuid probe and `no-new-privileges` mutation, reproduce the 16 MiB stand-in proof for `F-V3-1d1-audit-1`, review `/dev/shm` and overhead measurements (including shared-page fairness), and review Claude's 8 ADR differences for V3-1e.
+- Owned files: `reports/gemini/V3-1d2-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-1f — Worker memory reserve for container overhead (final memory check)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-1f`, based on `origin/main` at `8b36b64` (contains V3-1d2 `e95e861`). Status: in progress.
+- Goal: measure the marginal host memory of 1, 2 and 4 concurrent containers (docker CLI and containerd shim, `smaps_rollup` PSS and anonymous, host `MemAvailable`); the worker's ADR-0023 final memory check adds a named `ContainerOverheadMB` to a `container` job's `memory_mb`, so a worker without that headroom declines `memory`. Coordinator, API, reservations and other task types unchanged; code only, no setting (OD-30 C).
+- Owned files: `internal/worker/` (final check and tests), `internal/executor/container/` (constant and docker-tag test), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-1f.md`.
+
+### V3-1e — ADR-0024 record of what was built and measured, test-plan rows, gate evidence (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V3-1e`, based on `origin/main` at `8b36b64`. Status: in progress.
+- Goal: update `docs/adr/0024-docker-executor.md` with every agreed difference from `V3-1c`, `V3-1d1`, and `V3-1d2` (including Section 7.4/7.6/8.1/11.1–11.5/4.3/13.1 and `/dev/shm` decision), update `docs/security/test-plan.md` section 3.1, `AGENTS.md` section 5 (AM-3), `CHANGELOG.md` [Unreleased], `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md`.
+- Owned files: `docs/adr/0024-docker-executor.md`, `docs/security/test-plan.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md`, `reports/gemini/V3-1e.md`.
+
+### V3-2-ADR — Authentication, authorization and transport security design, ADR-0025 Proposed (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2-ADR`, based on `origin/main` at `9b07890`. Status: in progress.
+- Goal: write `docs/adr/0025-authentication-and-transport-security.md` (Status Proposed): scope and threat model, TLS and mTLS, CA, API tokens, node enrollment and identity binding, lease-token-first checks (SEC-024, SEC-025, SEC-027), scopes and job ownership (SEC-069 part 2), container jobs after V3-2 (ADR-0024 OD-30 C), limits (SEC-047, SEC-063), audit events, storage, rollout, testing plan, slices V3-2a to V3-2h, owner questions OD-37 to OD-46. Design only: no code, migration, key or certificate, no change to any other ADR (amendments listed as AM-n).
+- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2-ADR.md`.
+
+### V3-2-ADR-audit — Audit ADR-0025 authentication, authorization and transport security design
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2-ADR-audit`, based on `origin/agent/claude/V3-2-ADR` at `bc766be`. Status: in progress.
+- Goal: design review of `docs/adr/0025-authentication-and-transport-security.md` and `reports/claude/V3-2-ADR.md`: verify `[Decided: ...]` citations, revocation timing, Section 6.6 behaviour changes and SEC-022 safety, enrollment and CSR checks, CA/key file rules and TLS 1.3 client support, mode transitions, scope/route mapping, limits/audit/migrations, testing/slicing/V3 gate coverage, OD-37..OD-46, and AM-7 test-plan conflicts.
+- Owned files: `reports/gemini/V3-2-ADR-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-2-ACCEPT — Record owner answers OD-37 to OD-46 in ADR-0025, Status Accepted (docs only)
+- Builder: Claude Code (`claude`). Reviewer: orchestrator review. Branch: `agent/claude/V3-2-ADR`, at `79264eb`. Status: in progress.
+- Goal: ADR-0025 Status Accepted (2026-12-14) with the owner answers (OD-37 A, OD-38 C, OD-39 D, OD-40 A, OD-41 B, OD-42 A, OD-43 A, OD-44 C, OD-45 A, OD-46 A); labels become `[Decided: owner OD-n]`; design the OD-39 D pending-node and approval consequences and the OD-44 C retention setting (`MINICLOUD_AUDIT_RETENTION`) as Proposed; confirm OD-46 A in AM-7 and Section 7.2. No other ADR, no test-plan edit.
+- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2-ACCEPT.md`.
+
+### V3-1f-audit — Audit V3-1f worker memory reserve for container overhead
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-1f-audit`, based on `origin/agent/claude/V3-1f` (`4c9bdbd`) with `origin/main` (`9b07890`) merged. Status: in progress.
+- Goal: audit `V3-1f`: verify production diff scope, interface-based overhead lookup, OD-30 C guard, saturation and non-positive overhead handling; run `TestDocker_Measure_ConcurrentOverhead` via `make test-docker` and compare PSS/anonymous numbers and 48 MiB justification; verify decline path and re-run 2+ mutation proofs; evaluate surviving mutant M5 (`o > 0` vs `o != 0`) and orchestrator decisions.
+- Owned files: `reports/gemini/V3-1f-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-2d — Lease-token-first order in CommitAttempt, RenewLease, DeclineAttempt (ADR-0025 Section 6.6, AM-1)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2d`, based on `origin/main` at `1ef1d84`. Status: in progress.
+- Goal: ADR-0025 Section 6.6 in both repositories (SEC-024, SEC-025, SEC-027): an unlocked read of the job and the named attempt of that job, then the attempt, token (constant time) and worker checks before the job row lock; every answer of the changed-answers table changes as written, a valid request keeps today's answer in every state; the named tests changed with a Section 6.6 comment; conformance rows, cross-job, valid-request table, SEC-022 sweep and PostgreSQL lock check; CHANGELOG "Behaviour change" (AM-1 part).
+- Owned files: `internal/storage/` (both repositories and storagetest conformance), `CHANGELOG.md` ("Behaviour change" entry), `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2d.md`.
+
+### V3-2d-audit — Audit V3-2d lease-token-first order in CommitAttempt, RenewLease, DeclineAttempt
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2d-audit`, based on `origin/agent/claude/V3-2d` (`29f6527`) with `origin/main` (`1ef1d84`) merged (already up to date). Status: in progress.
+- Goal: audit `V3-2d`: verify pre-lock evaluation order, TOCTOU safety, constant-time token comparison, ADR-0025 Section 6.6 changed-answers table and valid-request parity on `origin/main`, the two extra changed subtests and `git grep` for stale assertions, `TestLeaseTokenFirst_WrongCredentialsTakeNoJobLock` (`-count=20`), SEC-022 slot release by sweeper, `CHANGELOG.md` entry, ADR-0014 amendment text, and re-run both mutation proofs (M1, M2).
+- Owned files: `reports/gemini/V3-2d-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-2a — Auth mode switch, TLS 1.3 listener and client config, MiniCloud CA, startup refusals (ADR-0025 V3-2a)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2a`, based on `origin/main` at `1ef1d84`. Status: in progress.
+- Goal: ADR-0025 Section 13 row V3-2a: `MINICLOUD_AUTH_MODE` (`off` default, `on`); OD-40 A refusal of a non-loopback address with `off`; TLS 1.3 listener with `on` (`MINICLOUD_TLS_CERT_FILE`, `MINICLOUD_TLS_KEY_FILE`, `MINICLOUD_TLS_CLIENT_CA_FILE`, `MINICLOUD_CA_KEY_FILE`); key-file mode and owner checks; `coordinator ca init` and `ca issue-server` (OD-38 C); client TLS config and redirect refusal for worker, `mc`, `mcbench` (`MINICLOUD_CA_FILE`); throwaway certificate test helper. No credentials (V3-2b/c). Also removes a stray merge marker from this file.
+- Owned files: `internal/config`, `cmd/coordinator`, `cmd/worker`, `cmd/mc`, `cmd/mcbench` (client TLS config only), `internal/pki` (new), `docs/agents/TASKS.md` (marker fix, this row and entry), `reports/claude/V3-2a.md`.
+
+### V3-2a-audit — Audit V3-2a auth mode switch, TLS 1.3, MiniCloud CA, key checks, and OD-40 A
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2a-audit`, based on `origin/agent/claude/V3-2a` at `7706b88`. Status: in progress.
+- Goal: audit `V3-2a` against ADR-0025 Sections 3.3, 4.1 to 4.5, 11, 12, 13: verify `off` unchanged on loopback and OD-40 A non-loopback refusals across address forms, `on` loopback-only with WARN and TLS 1.3, TLS 1.3 minimum and client verification/redirect refusal across worker/mc/mcbench, P-256 key files/0600/owner UID/`ca init --force` guard/no secrets in logs, worker transport shortcut, Q1 (`MINICLOUD_CA_KEY_FILE` required with `on`), and re-run 4 mutation proofs.
+- Owned files: `reports/gemini/V3-2a-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-2b — Clients, tokens, scopes, token middleware, admin routes, job ownership, migration 000013 (ADR-0025 V3-2b)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2b`, based on `origin/main` at `73c8d70`. Status: in progress.
+- Goal: ADR-0025 Section 13 row V3-2b: migration `000013` (`api_clients`, `api_tokens`, `jobs.owner_client_id`, open-job partial index); scopes (Section 7.1, OD-41 B `container:submit` only by explicit grant); bearer-token middleware (Section 5.3: one fixed 401, own deadline, 403 for a missing scope, every route mapped); `coordinator admin bootstrap`; admin client and token routes and `mc admin client|token`; token expiry 90 days default, 1 year maximum (OD-42 A); `mc` and `mcbench` send the token from `MINICLOUD_TOKEN_FILE` or `MINICLOUD_TOKEN`; job ownership with 404 for cross-owner reads and cancels (Section 7.2, OD-46 A, SEC-069 part 2). Worker and node routes stay without credentials until V3-2c, so `on` keeps the loopback rule.
+- Owned files: `internal/storage/` (both repositories, migration `000013`, conformance), `internal/api`, `internal/coordinator` (ownership only), `cmd/coordinator`, `cmd/mc`, `cmd/mcbench`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2b.md`.
+
+### V3-2b-audit — Audit V3-2b clients, tokens, scopes, middleware, ownership, migration 000013, and bootstrap
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2b-audit`, based on `origin/agent/claude/V3-2b` at `2196ed2`. Status: in progress.
+- Goal: audit `V3-2b` against ADR-0004, ADR-0025 (clients, tokens, scopes, Section 7.2, Section 10, Section 11 V3-2b rows), and `reports/claude/V3-2b.md`: verify `off` unchanged, token generation/hashing/expiry/redaction/file-mode/https-only/source-order, route-to-scope table and middleware 401/403/503, cross-owner 404 body/headers/timing-class, migration `000013` locks/FK/planner proof, bootstrap/recovery/`on`-with-memory refusal, and re-run 4 mutation proofs.
+- Owned files: `reports/gemini/V3-2b-audit.md`, `docs/agents/TASKS.md` (this row and entry).
+
+### V3-2c — Node enrollment, node mTLS identity, approval, revocation, SEC-070 bindings, migration 000014 (ADR-0025 V3-2c)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2c`, based on `origin/main` at `3d900a4`. Status: in progress.
+- Goal: ADR-0025 Section 13 row V3-2c: migration `000014` (`enrollment_tokens`, `node_credentials`); single-use hashed enrollment tokens with expiry, `POST /v1/enroll`, `POST /v1/enroll/renew`; pending state, `GET /v1/enroll/status`, `POST /v1/admin/nodes/{node_id}/approve` with the shown fingerprint; `mc admin enroll-token` and `mc admin node list|approve|revoke`; worker status loop while pending (OD-39 D); per-request node credential check; `worker enroll` and the worker mTLS client (moved from the `http.DefaultTransport` swap into the agent); Section 6.5 bindings (SEC-070); with `on` every route checks a credential, so the V3-2a loopback-only rule is removed. Also F-V3-2b-audit-1 (`on` with the memory driver refused in config, tested) and F-V3-2b-audit-2 (`coordinator admin bootstrap --name` validated like the API). Not in scope: limits (V3-2e), audit table (V3-2f), container wiring (V3-2g), ADR edits (V3-2h).
+- Owned files: `internal/pki`, `internal/storage/` (both repositories, migration `000014`, conformance), `internal/api`, `internal/worker`, `internal/config`, `cmd/coordinator`, `cmd/worker`, `cmd/mc`, `tests/integration/enroll_e2e_pg_test.go`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (this row and entry), `reports/claude/V3-2c.md`.
+
+### V3-2c-audit — Audit V3-2c node enrollment, mTLS identity, approval, revocation, SEC-070, renewal, and migration 000014
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2c-audit`, based on `origin/agent/claude/V3-2c` (`5a5f6bd`). Status: in progress.
+- Goal: verify enrollment tokens (single-use PG race, SHA-256 at rest, 24h cap, expiry, never logged), CSR checks and coordinator-only subject/SANs, pending/approval/rejection gate (OD-39 D), SEC-070 cross-node bindings and immediate revocation, 2/3-lifetime renewal and crash-between-writes failure mode, `on` on any address / `off` loopback / memory refusal / bootstrap name validation, worker TLS transport isolation, migration `000014`, E2E test with real binaries, and re-run 5 mutation proofs.
+- Owned files: `reports/gemini/V3-2c-audit.md`, `docs/agents/TASKS.md` (END only, plus the merge).
+
+### V3-2e — Rate, open-job and connection limits with measured defaults (ADR-0025 Section 8, V3-2e)
+- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-2e`, based on `origin/main` (`35709ca`). Status: in progress.
+- Goal: ADR-0025 Section 8 (per-client submit rate limit 429 `RATE_LIMITED` with `Retry-After`, per-client open-job limit 429 `QUEUE_LIMIT` and global open-job limit 503 `QUEUE_FULL` with `Retry-After`, `LimitListener` connection limit, `writeError` `Retry-After` extension, enrollment node cap against `MINICLOUD_NODE_MAX_COUNT`, validated settings with measured defaults from `mcbench` `s2` `on` vs `off` against PostgreSQL).
+- Owned files: `internal/api`, `internal/config`, `internal/coordinator`, `internal/storage`, `cmd/coordinator`, `cmd/mcbench`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-2e.md`.
+
+### V3-2e-audit — Audit V3-2e rate, open-job, connection and enrollment node limits and measured defaults
+- Builder: Gemini. Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-2e-audit`, based on `origin/agent/gemini/V3-2e` (`c2cc0aa`) with `origin/main` merged (already up to date). Status: in progress.
+- Goal: verify open-job limit atomicity (ADR-0025 Section 8.1, concurrent test on PostgreSQL and in memory), token bucket, `Retry-After`, per-client isolation, map growth, route scope, connection limit order and handshake timeout, enrollment node cap and its PostgreSQL race, defaults against measurements with one `mcbench s2` pair re-run, and re-run 3 mutation proofs.
+- Owned files: `reports/claude/V3-2e-audit.md`, `docs/agents/TASKS.md` (END only, plus the merge).
+
+### V3-2f — Audit events, job_events actor, retention, sampled auth-failure log, migration 000017 (ADR-0025 V3-2f)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2f`, based on `origin/main` at `35709ca`. Status: in progress.
+- Goal: ADR-0025 Section 13 row V3-2f: migration `000017` (renumbered from `000015` in merge and fix round 1) (`audit_events`, index on `at`); every Section 9.1 event written in the same transaction as its change (replacing the V3-2c log hook), `container.submitted` hook for V3-2g; `job_events` submit and cancel carry `details.actor_client_id`; authentication failures in the log only, one line per cause per 10 s with a count (OD-43 A); `MINICLOUD_AUDIT_RETENTION` (unset or 0 keeps forever; below 24h, negative or unparsable refused) and the bounded retention step in the lease sweeper (OD-44 C); `GET /v1/admin/audit` and `mc admin audit`; log and audit leak scan across the V3-2 flow. Not in scope: limits (V3-2e), container wiring (V3-2g), ADR and design-document edits (V3-2h).
+- Owned files: `internal/storage` (both repositories, migration `000017`, conformance), `internal/api`, `internal/coordinator`, `internal/config` (retention setting only), `cmd/mc`, `tests/db-integration-tests.list`, `docs/agents/TASKS.md` (END: this row and entry), `reports/claude/V3-2f.md`.
+
+### V3-2f-audit — Audit V3-2f audit events, atomicity, leak scan, sampled auth-failure log, retention, job_events actor, and migration 000015
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2f-audit`, based on `origin/agent/claude/V3-2f` (`48fe53d`). Status: in progress.
+- Goal: verify audit event coverage and transactional atomicity (both repositories + fault injection), leak-scan coverage (15 planted secrets), sampled auth-failure logging (OD-43 A, F-V3-2f-2), retention (OD-44 C, 100k-row cost), `job_events` actor, `GET /v1/admin/audit` and `mc admin audit`, migration `000015`, F-V3-2f-1 acceptance, and re-run 4 mutation proofs.
+- Owned files: `reports/gemini/V3-2f-audit.md`, `docs/agents/TASKS.md` (END only).
+
+### V3-2g — Container jobs behind auth (ADR-0025 Section 7.4)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-2g`, based on `origin/main` at `6d61d90`. Status: in progress.
+- Goal: ADR-0025 Section 7.4 and Section 13 row V3-2g: the coordinator registers `container` only with `MINICLOUD_AUTH_MODE=on` and `MINICLOUD_CONTAINER_JOBS_ENABLED=true` (refused with `off`); submit needs `container:submit` (OD-41 B), checked after authentication and before validation, with the `container.submitted` audit row; the worker builds the task only with mTLS and `MINICLOUD_WORKER_CONTAINER_ENABLED=true`, its Docker settings validated at startup, the self-check deciding advertisement; `ValidateDecline` takes the task type (`container_unavailable` on a non-container attempt is 409 `DECLINE_NOT_ALLOWED`); the OD-30 C import guard replaced; Docker end-to-end and real `cmd/worker` SIGKILL tests under `make test-docker` (ADR-0024 Section 13.1 item 15). Not in scope: ADR and design-document edits (V3-2h).
+- Owned files: `internal/config`, `cmd/coordinator`, `cmd/worker`, `internal/api` (scope check, decline), `internal/domain` (decline validation), `internal/coordinator` (registry wiring), `internal/worker` (task build), `internal/executor/container` (settings plumbing only), `tests/review/container_disabled_guard_test.go`, docker-tag tests, `Makefile` (`DOCKER_TEST_PACKAGES` only), `docs/agents/TASKS.md` (END: this row and entry), `reports/claude/V3-2g.md`.
+
+### V3-2h — V3-2 docs, test plan, findings register, ADR-0025/0014 notes (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V3-2h`, based on `origin/main` at `6d61d90`. Status: in progress.
+- Goal: update ADR-0025 ("Built and measured" section), ADR-0014 (AM-1 amendment), `docs/security/test-plan.md` section 3.2 (AM-7 wording + executed V3-2 rows), `docs/security/findings.md` (SEC-004, SEC-024, SEC-025, SEC-027, SEC-047, SEC-063, SEC-068, SEC-069, SEC-070), `docs/protocol.md`, `docs/configuration.md`, `CHANGELOG.md` [Unreleased] (including OD-40 A AM-10), `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md` (END row and entry only).
+- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0014-lease-model-and-expiry.md`, `docs/security/test-plan.md`, `docs/security/findings.md`, `docs/protocol.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md` (END row and entry only), `reports/gemini/V3-2h.md`.
+
+### V3-2g-audit — Audit V3-2g container jobs behind auth (ADR-0025 Section 7.4)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-2g-audit`, based on `origin/agent/claude/V3-2g` (`53f4035`) with `origin/main` (`06a5e69`) merged. Status: in progress.
+- Goal: verify coordinator gate, `container:submit` scope before validation, worker mTLS gate and Docker settings, `ValidateDecline` task-type check, guard replacement, `make test-docker` end-to-end and real `cmd/worker` SIGKILL, settings names, and re-run 4 mutation proofs.
+- Owned files: `reports/gemini/V3-2g-audit.md`, `docs/agents/TASKS.md` (END only, plus the merge).
+
+### V3-2-DOCS-ADDENDUM — Record V3-2g and retire old OD-30 C guard citation (docs only)
+- Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/V3-2-DOCS-ADDENDUM`, based on `origin/main` at `10ac846`. Status: in progress.
+- Goal: update ADR-0025 (replace the old OD-30 C import guard citation with `TestGuard_OD30C_WorkerBuildsContainerTaskOnlyWithMTLSAndSetting`, add V3-2g to Section 18), ADR-0024 (Section 11.1 in-memory e2e note, close Section 13.1 items 6 and 15), `tests/docs/citation_allowlist.txt` (remove the retired guard entry), `docs/security/test-plan.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `docs/agents/TASKS.md` (END row and entry only).
+- Owned files: `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0024-docker-executor.md`, `tests/docs/citation_allowlist.txt`, `docs/security/test-plan.md`, `docs/configuration.md`, `CHANGELOG.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `docs/agents/TASKS.md` (END row and entry only), `reports/gemini/V3-2-DOCS-ADDENDUM.md`.
+
+### FLAKY-6 — Fix flaky TestAudit_V23g_CoordinatorRepeatsAndDrain and TestWorker_RenewsAtTwoThirds (F-V3-2g-1, F-V3-2g-2)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/FLAKY-6`, based on `origin/main` at `06a5e69`. Status: in progress.
+- Goal: reproduce each failure, find the root cause with evidence, fix it in the test or the code under test (no retries, longer sleeps or larger timeouts), then show 50+ consecutive passes in the failing conditions.
+- Owned files: `internal/storage/postgres/zz_audit_v23g_test.go`, `internal/worker/enroll_test.go`, `internal/worker/enroll.go` and the storage code test 1 exercises (only if the root cause is there), `docs/agents/TASKS.md` (END only), `reports/claude/FLAKY-6.md`. Fix round 1 (orchestrator decision): `internal/worker/client.go` (F-FLAKY-6-1, cancelled registration) and `internal/worker/container_wiring_test.go`.
+
+### V3-3-ADR — Node Agent evolution design, ADR-0026 Proposed (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3-ADR`, based on `origin/main` at `e881a2b`. Status: done (PR #162 `a5d2533`).
+- Goal: design V3-3 (extend the worker runtime, no second daemon, V1 worker protocol compatible; exit: old and new workers coexist): baseline and gaps, agent responsibilities, protocol compatibility, mixed-fleet test plan, identity, lifecycle and drain, telemetry, security, storage, testing, slicing; owner questions OD-20 and OD-47 onward; answer the FLAKY-6 open question on `startNode`. No code, no migration, no other ADR edited.
+- Owned files: `docs/adr/0026-node-agent-evolution.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3-ADR.md`.
+- Fix round 1 (V3-3-ADR-fix1): owner answers of 2026-12-16 recorded (OD-20 A, OD-47 B, OD-48 B, OD-49 A, OD-50 B, OD-51 A), ADR-0026 Accepted; capability refresh designed (Section 8a, slice V3-3c2); V3-3f removed; audit F-1 and F-2 fixed. Merged `origin/agent/gemini/V3-3-ADR-audit` (`046aeea`) and `origin/main` (up to date). Same owned files.
+
+### V3-3-ADR-audit — Audit ADR-0026 Node Agent evolution design (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3-ADR-audit`, based on `origin/agent/claude/V3-3-ADR` (`df07c80`) with `origin/main` (`e881a2b`) merged (already up to date). Status: done (PR #162 `a5d2533`).
+- Goal: docs-only audit of ADR-0026 (`docs/adr/0026-node-agent-evolution.md`): verify Sections 1–4 facts and G1–G11 against code (heartbeat reset, startup container reaper, `version.go`, `DRAINING` CHECK, `docs/protocol.md:607`, FLAKY-6 `startNode`), `v1.4.0` worker compatibility (`git show v1.4.0:internal/worker/...`), security/scope/audit (N2), no-migration claim for both repositories, owner questions OD-20 and OD-47..OD-51, slicing, and `make test-docs` / `make gate`.
+- Owned files: `docs/agents/reviews/V3-3-ADR-audit.md`, `docs/agents/TASKS.md` (END only), `reports/gemini/V3-3-ADR-audit.md`.
+
+### V3-3a — Version stamping (G1), worker-ID flock lock (G4), G9 log fix, startup-stop test
+- Builder: Gemini. Auditor: Claude Code. Branch: `agent/gemini/V3-3a`, based on `origin/main` at `a5d2533`. Status: done (PR #164 `adfbc60`).
+- Goal: implement ADR-0026 Sections 2.3, 5.3, 6.3, 11 (rows 2 and 3), 12 (row V3-3a): stamp `internal/version.Version` in `make build`, acquire exclusive non-blocking `flock` on `<state dir>/worker-<worker_id>.lock` before the container startup reaper when a state directory is in use, skip container self-check quietly on cancelled startup (G9), and add startup-stop, lock, and G9 tests with mutation proofs.
+- Owned files: `Makefile`, `internal/version`, `internal/platform`, `internal/worker`, `cmd/worker` (only if needed), their tests, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3a.md`. No migration.
+
+### V3-3a-audit — Audit V3-3a (findings only)
+- Auditor: Claude Code. Branch: `agent/claude/V3-3a-audit`, from `origin/agent/gemini/V3-3a` at `fe0ae97`, `origin/main` merged (already up to date). Status: done (PR #164 `adfbc60`).
+- Goal: re-check lock placement, `usesStateDir` vs `nodeStateDir`, `acquireWorkerLock`, the G9 early return, Makefile stamping, the new tests (100x `-race`, mutants), and the gates. No code fixes.
+- Owned files: `docs/agents/reviews/V3-3a-audit.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3a-audit.md`.
+
+### V3-3b — Coordinator drain and old-worker diagnostic (ADR-0026 V3-3b)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3b`, based on `origin/main` at `a5d2533`. Status: done (PR #163 `c7b5e42`).
+- Goal: ADR-0026 Sections 5.2, 7.2, 9, 11, 12 (row V3-3b), owner answers OD-48 B, OD-49 A, OD-50 B: drain and undrain in both repositories (heartbeat and `UpsertWorker` keep `DRAINING`), drained poll 204, heartbeat `draining: true` only while drained, admin routes `POST /v1/admin/workers/{id}/drain|undrain` (auth on only, audited, idempotent), `mc admin worker drain|undrain [--wait [--timeout]]`, the sampled old-worker diagnostic line; no migration. Runs in parallel with V3-3a (Gemini).
+- Owned files: `internal/storage/**`, `internal/api/**`, `internal/domain` (only if needed), `cmd/mc/**`, `docs/protocol.md`, `docs/configuration.md`, tests, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3b.md`. Also touched: `internal/coordinator/service.go` (poll 204 mapping, `HeartbeatDraining`) and `internal/coordinator/drain_test.go`, see the report.
+
+### V3-3b-audit — Audit V3-3b coordinator drain and old-worker diagnostic
+- Builder: Gemini (`gemini`). Branch: `agent/gemini/V3-3b-audit`, from `origin/agent/claude/V3-3b` (`75a5d0f`), merged with `origin/main`. Status: done (PR #163 `c7b5e42`).
+- Goal: audit Claude's V3-3b against ADR-0026 Sections 5.2, 7.2, 9, 11, 12 (OD-48 B, OD-49 A, OD-50 B); re-run `TestDrainRacingClaims` 50×, reproduce ≥ 3 mutants (including M19), run `make gate` and `make test-db`.
+- Owned files: `docs/agents/reviews/V3-3b-audit.md`, `docs/agents/TASKS.md` (END only), `reports/gemini/V3-3b-audit.md`.
+
+### V3-3c — Agent drain awareness (ADR-0026 V3-3c)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3c`, based on `origin/main` at `c7b5e42`. Status: done (PR #165 `6e2f6c2`).
+- Goal: ADR-0026 Sections 7.3, 7.4, 7.5, 11, 12 (row V3-3c): the worker reads the heartbeat's optional `draining` field; while drained the slot loop waits instead of polling, logs "worker drained by the coordinator; running attempts continue" once and "worker drained and idle; safe to stop" once nothing runs; undrain resumes polling. Running attempts and SIGINT/SIGTERM unchanged. The `docs/configuration.md` upgrade runbook stays with V3-3e (ADR Section 12).
+- Owned files: `internal/worker/**` (not the `Run` lock block), tests, `docs/agents/TASKS.md` (END only), `reports/claude/V3-3c.md`.
+
+### V3-3c-audit — Audit V3-3c agent drain awareness
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3c-audit`, from `origin/agent/claude/V3-3c` (`21281ea`), merged `origin/main` (`fdb6e70`). Status: done (PR #165 `6e2f6c2`).
+- Goal: audit V3-3c against ADR-0026 Sections 7.3, 7.4, 11, 12: `sendHeartbeat` decoding, `waitUndrained` deadlock/SIGTERM safety, log lines, running attempts untouched, restart-while-drained window, `TestDocker_Lifecycle_AgentDrain`, 2+ mutants, count explanation (`1195` vs `414`, `65` vs `41`), and full gates. Findings only, no code fixes.
+- Owned files: `docs/agents/reviews/V3-3c-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3c-audit.md`.
+
+### V3-3c2 — Capability refresh without restart (ADR-0026 V3-3c2)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3c2`, stacked on `origin/agent/claude/V3-3c` at `21281ea` (merge main after V3-3a and V3-3c merge). Status: done (PR #166 `24cb3e3`).
+- Goal: ADR-0026 Section 8a, Section 11 capability-refresh rows, Section 12 row V3-3c2 (owner OD-47 B): refresh check without the startup reaper (except the never-advertised first pass), `MINICLOUD_WORKER_CONTAINER_RECHECK_INTERVAL` (5 min, 30 s to 1 h, placeholders), `advertised` state with hysteresis (add after one pass, withdraw after two failures, placeholder), re-registration only on change, revoke predicate `task_withdrawn` without a lapse in both repositories. No migration, no audit row; ADR amendments (AM-7) and the rest of `docs/configuration.md` stay with V3-3e.
+- Owned files: `internal/executor/container/**`, `internal/worker/**` (not the `Run` lock block), `internal/config/**`, `internal/storage/**` (revoke predicate and conformance cases), tests, `docs/configuration.md` (one setting row), `docs/agents/TASKS.md` (END only), `reports/claude/V3-3c2.md`.
+- Fix round 1 (V3-3c2-fix1): F-V3-3c2-audit-1 fixed (conformance case: a non-HEALTHY worker without the reserved task is revoked `worker_unhealthy`, no lapse, both repositories; order-swap mutant fails in both). Test only, no production change. Merged `origin/agent/gemini/V3-3c2-audit` (`e3323a2`, includes `origin/main` `adfbc60`). The audit doc citation `715-790` was corrected to `715-789` so that `TestCitations` passes. Same owned files.
+
+### V3-3c2-audit — Audit V3-3c2 capability refresh and `task_withdrawn` revoke
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3c2-audit`, from `origin/agent/claude/V3-3c2` (`424afec`), merged `origin/main` (`302ac86`). Status: done (PR #166 `24cb3e3`).
+- Goal: audit V3-3c2 (`git diff origin/agent/claude/V3-3c...origin/agent/claude/V3-3c2`) against ADR-0026 Section 8a and Section 11 capability rows: reaper safety, registry/reaper lifecycle, hysteresis and `accepted` tracking, goroutine lifecycle, config validation, revoke predicate in both repositories, Docker test deviation, renamed log line, `AdvertisedTasks` note, 3+ mutants, and full gates. Findings only, no code fixes.
+- Owned files: `docs/agents/reviews/V3-3c2-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3c2-audit.md`.
+
+### V3-3d — Mixed-fleet test, the V3-3 exit criterion (ADR-0026 V3-3d)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d`, based on `origin/main` at `24cb3e3`. Status: done (PR #167 `3698389`).
+- Goal: ADR-0026 Section 11 "Mixed-fleet test" (steps 1 to 5), Section 5.4, Section 12 row V3-3d, owner OD-48 B: `scripts/test-mixed-fleet.sh` and `make test-mixed-fleet` with real binaries. Auth off: `v1.4.0` worker with the new agent, SIGKILL and retry. Auth on: V3-2 worker (`e881a2b`) with the new agent, drain and undrain, `v1.4.0` worker refused with the diagnostic line. Positive controls: `go version -m` revisions, and a coordinator with a deliberate heartbeat break that must fail the run. No Go production code change; ADR amendments stay with V3-3e.
+- Owned files: `scripts/test-mixed-fleet.sh`, `Makefile` (new target only), `docs/testing-postgres.md` (one section), `docs/agents/TASKS.md` (END only), `reports/claude/V3-3d.md`.
+
+### V3-3d-audit — Audit V3-3d mixed-fleet test
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-3d-audit`, from `origin/agent/claude/V3-3d` (`dd03cab`). Status: done (PR #167 `3698389`).
+- Goal: audit V3-3d (`scripts/test-mixed-fleet.sh`, `Makefile`, `docs/testing-postgres.md`) against ADR-0026 Section 11 "Mixed-fleet test" and Section 5.4: two full `make test-mixed-fleet` runs, control (a) and control (b), soundness of `stays_healthy`, deviations, safety/cleanup/input checks, database-role note, and `make gate`. Findings only, no code fixes.
+- Owned files: `docs/agents/reviews/V3-3d-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-3d-audit.md`.
+
+### V3-3e — V3-3 docs (ADR-0026 Section 12 row V3-3e, Section 14 AM-1 to AM-7)
+- Builder: Gemini (`gemini`). Reviewer: orchestrator review. Branch: `agent/gemini/V3-3e`, based on `origin/main` at `3698389`. Status: in progress.
+- Goal: apply remaining amendments AM-1 to AM-7, add the drain and upgrade runbook to `docs/configuration.md`, add `make test-mixed-fleet` to `AGENTS.md`, record V3-3a–V3-3d PRs and build decisions in ADR-0026, update `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, and `CHANGELOG.md`.
+- Owned files: `docs/protocol.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/adr/0017-assignment-round-robin.md`, `docs/adr/0024-docker-executor.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0026-node-agent-evolution.md`, `docs/security/test-plan.md`, `docs/configuration.md`, `AGENTS.md`, `docs/agents/TASKS.md`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `CHANGELOG.md`, `reports/gemini/V3-3e.md`.
+
+### V3-3d-fix1 — SIGTERM cleanup in `make test-mixed-fleet`
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-3d-fix1`, based on `origin/main` at `3698389`. Status: in progress.
+- Goal: fix F-V3-3d-audit-1 (`docs/agents/reviews/V3-3d-audit.md`): SIGTERM, SIGINT or SIGHUP to the PID that `make test-mixed-fleet` started runs the full cleanup, and the coordinator and worker processes still do not inherit the heavy lock. No other behaviour change.
+- Owned files: `scripts/test-mixed-fleet.sh`, `docs/testing-postgres.md` (if the text changes), `docs/agents/TASKS.md` (END), `reports/claude/V3-3d-fix1.md`.
+
+### V3-4-ADR — Multi-machine networking and network fault tests design, ADR-0027 Proposed (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4-ADR`, based on `origin/main` at `690879b`. Status: in progress.
+- Goal: design V3-4 (exit: partitions and reconnects tested): baseline and gaps, topology, security, clocks, network faults, fault injection, machine 2 operations, testing plan, slicing; owner questions OD-52 to OD-56. Steps that need the second laptop are marked "needs machine 2". No code, no migration, no other document edited.
+- Owned files: `docs/adr/0027-multi-machine.md`, `docs/agents/TASKS.md` (END only), `reports/claude/V3-4-ADR.md`.
+
+### V3-4-ADR-audit — Audit ADR-0027 multi-machine networking and network fault tests design (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-4-ADR-audit`, from `origin/agent/claude/V3-4-ADR` (`15d5fd5`), merged `origin/main` (`690879b`). Status: done.
+- Goal: docs-only audit of ADR-0027 (`docs/adr/0027-multi-machine.md`): verify baseline and G-list (G1/G2 cert renewal, G8/G9 static vs cgo build, G5 2 s TLS handshake, OD-40 A `off` refusal), security/SANs, faults T0–T9 and one-machine `FaultProxy` (G4), OD-52 to OD-56 and "machine 2 never ready" question, slicing, and `make gate` / `make test-docs`. Findings only, no ADR edits.
+- Owned files: `docs/agents/reviews/V3-4-ADR-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4-ADR-audit.md`.
+
+### V3-4-ADR-fix1 — Owner answers OD-52 to OD-56 and audit finding F-1 (docs only)
+- Builder: Claude Code (`claude`). Branch: `agent/claude/V3-4-ADR`, merged `origin/agent/gemini/V3-4-ADR-audit` (`30f8067`). Status: done; ADR-0027 Accepted (2026-12-17). Owned files: `docs/adr/0027-multi-machine.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4-ADR.md` (section "Fix round 1").
+
+### V3-4c — Static worker build + remote-worker runbook
+- Builder: Gemini (`gemini`). Auditor: Claude. Branch: `agent/gemini/V3-4c`, based on `origin/main` at `415e83c`. Status: done.
+- Goal: add `build-worker-static` (`CGO_ENABLED=0 GOOS=linux GOARCH=amd64`) to `Makefile`, write `docs/runbooks/remote-worker.md` (ADR-0027 Sections 3, 4.3, 5.3 item 2, 8; OD-52 A+B, OD-53 A, OD-56 C), and apply AM-4 in `docs/configuration.md`.
+- Owned files: `Makefile` (`build-worker-static`), `docs/runbooks/remote-worker.md`, `docs/configuration.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4c.md`.
+
+### V3-4a — Certificate renewal survives suspend and clock skew (ADR-0027 G1, G2)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4a`, based on `origin/main` at `415e83c`. Status: in progress.
+- Goal: the renewal loop checks the due time against the wall clock at least every hour and waits at least one hour after a successful renewal (ADR-0027 Section 5.3); an expired certificate is logged with what the owner must do. No protocol, setting or migration change.
+- Owned files: `internal/worker/**` (renewal code and its tests), `docs/agents/TASKS.md` (END only), `reports/claude/V3-4a.md`.
+
+### V3-4c-audit — Audit of the static worker build and remote-worker runbook
+- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-4c-audit`, based on `origin/agent/gemini/V3-4c` at `6880373`. Status: done; CHANGES REQUIRED (2 major, both in runbook Step 6; 7 minor).
+- Owned files: `docs/agents/reviews/V3-4c-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4c-audit.md`.
+
+### V3-4a-audit — Audit V3-4a certificate renewal (ADR-0027 G1, G2)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-4a-audit`, from `origin/agent/claude/V3-4a` (`ae1d7eb`). Status: done (Verdict: APPROVE).
+- Owned files: `docs/agents/reviews/V3-4a-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4a-audit.md`.
+
+### V3-4b — One-machine network fault tests over mTLS (ADR-0027 F1–F6)
+- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4b`, from `origin/main` (`50c24bc`). Status: in progress (ready for audit).
+- Goal: implement the seven mTLS network fault tests (ADR-0027 Section 6 F1–F6, Section 9.1) with real coordinator and worker binaries, `MINICLOUD_AUTH_MODE=on`, node certificates, `sectest.FaultProxy`, `minicloud_gemini_test`, 3 s lease, proxy traffic checks, positive controls / mutants, 20× run, and `tests/security-tests.list` updates. No production Go code change.
+- Owned files: `tests/faultinject/tls_realproc_test.go`, `tests/internal/sectest/proxy.go`, `tests/security-tests.list`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4b.md`.
+
+### V3-4c-fix1 — Remote-worker runbook fixes
+- Builder: Claude Code (`claude`). Reviewer: orchestrator. Branch: `agent/claude/V3-4c-fix1`, based on `origin/agent/claude/V3-4c-audit` at `b19da47`. Status: done; F-1 to F-9 fixed, static worker is now `bin/worker-static`.
+- Owned files: `docs/runbooks/remote-worker.md`, `Makefile` (F-9 only), `docs/agents/TASKS.md` (END), `reports/claude/V3-4c-fix1.md`.
+
+### V3-4b-audit — Audit of the one-machine mTLS network fault tests
+- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-4b-audit`, from `origin/agent/gemini/V3-4b` (`d32c2a7`), merged `origin/main` (`ca494c6`). Status: done; CHANGES REQUIRED (2 major, 7 minor; tests only, no production bug).
+- Owned files: `docs/agents/reviews/V3-4b-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4b-audit.md`.
+
+### V3-4d — Two-machine test script
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4d`, based on `origin/main` at `ca494c6`. Status: in progress: script written, **not yet run against machine 2**; V3-4 stays open until that run passes.
+- Goal: ADR-0027 Section 9.2 steps T0 to T9 as a guided script on machine 1 (faults by hand, OD-54 A; in-process tasks, OD-53 A), with `--dry-run`, a positive control for every check (`--self-test`) and a log under `~/minicloud-runs/`. The output of the real run is added in a follow-up commit. No Go, protocol or migration change.
+- Owned files: `scripts/test-two-machine.sh`, `docs/runbooks/remote-worker.md` (section "Run the Two-Machine Test" only), `docs/agents/TASKS.md` (END), `reports/claude/V3-4d.md`.
+
+### V3-4d-audit — Audit V3-4d two-machine test script `scripts/test-two-machine.sh` (findings only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/gemini/V3-4d-audit`, from `origin/agent/claude/V3-4d` (`d79787e`), merged `origin/main` (`ca494c6`). Status: done (Verdict: APPROVE, 2 minor findings).
+- Goal: audit `scripts/test-two-machine.sh` before the owner runs it on real laptops: safety, owner instructions, `--dry-run` / `--self-test` / `bash -n`, 5 meaningfulness checks, timing consistency, signal cleanup, and `make gate`.
+- Owned files: `docs/agents/reviews/V3-4d-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4d-audit.md`.
+
+### V3-4b-fix1 — Fix round 1 for V3-4b one-machine mTLS network fault tests
+- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4b`, merged `origin/agent/claude/V3-4b-audit` (`d67bb45`) and `origin/main` (`41bfb9f`). Status: done; F-1 to F-9 fixed, 20x `-race` pass, 6 mutant proofs pass, `make test-security` and `make gate` pass.
+- Owned files: `tests/faultinject/tls_realproc_test.go`, `tests/faultinject/realproc_test.go`, `docs/fault-injection-plan.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4b-fix1.md`.
+
+### V3-4e2 — ADR-0027 amendments and V3-4 records (docs only)
+- Builder: Gemini (`gemini`). Auditor: Claude Code (`claude`). Branch: `agent/gemini/V3-4e2`, from `origin/main` (`4f18290`). Status: done.
+- Goal: apply ADR-0027 Section 13 amendments (AM-3 in ADR-0025 Section 4.5, AM-5 in `docs/security/findings.md` SEC-065, AM-6 in ADR-0024 Section 5, AM-7 in `docs/security/threat-model.md`, AM-8 in `docs/roadmap.md` and `docs/PROJECT_STATE.md`), update ADR-0027 Section 3.3 wording and add Section 16 build record (V3-4a to V3-4d PRs and the 2026-12-18 two-machine run with Owner decision 2026-12-18 (A)), and add DB URL/database rules to `AGENTS.md`.
+- Owned files: `docs/adr/0027-multi-machine.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0024-docker-executor.md`, `docs/security/findings.md`, `docs/security/threat-model.md`, `docs/roadmap.md`, `docs/PROJECT_STATE.md`, `AGENTS.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4e2.md`.
+
+### V3-4e1 — Two-machine run record, run fixes, worker systemd unit
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-4e1`, based on `origin/main` at `4f18290`. Runs in parallel with V3-4e2 (Gemini). Status: done, awaiting audit; run of 2026-12-18 recorded (accepted by the owner, T6a a hardware limit of machine 2), F-V3-4a-1 fixed, cancelled requests logged at INFO, script fixes (F-V3-4d-audit-1, F-V3-4d-audit-2, T4 keep-off, T7 `nmcli`), unit file and runbook Part 6. The unit test on machine 2 is not run.
+- Owned files: `docs/runs/2026-12-18-two-machine.md`, `scripts/test-two-machine.sh`, `deployments/systemd/minicloud-worker.service`, `docs/runbooks/remote-worker.md`, `internal/worker/enroll.go`, `internal/worker/client.go`, `internal/worker/enroll_test.go`, `internal/api/handlers.go`, `internal/api/cancel_log_internal_test.go`, `docs/agents/TASKS.md` (END), `reports/claude/V3-4e1.md`.
+
+### V3-4e1-audit — Audit V3-4e1 (two-machine run record, run fixes, worker systemd unit)
+- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-4e1-audit`, from `origin/agent/claude/V3-4e1` (`a59adee`), merged `origin/main` (`4f18290`). Status: done, verdict APPROVE; 2 mutants on `renewPending` caught, `context.Canceled` test verified, unit/runbook/script/run-record checked, `make gate` and `make test-security` pass.
+- Owned files: `docs/agents/reviews/V3-4e1-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4e1-audit.md`.
+
+### V3-4-close — Record the Part 6 systemd checks on machine 2 and close V3-4 (docs only)
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-4-close`, from `origin/main` (`eb0d064`). Status: done.
+- Goal: record the 2026-12-18 owner-run, orchestrator-recorded Part 6 systemd service checks (`main` `eb0d064`) in `docs/runs/2026-12-18-two-machine.md`, update `docs/runbooks/remote-worker.md` (Steps 10–16 and Part 6), update ADR-0027 Section 16 (V3-4e PR #175 `eb0d064`, unit restart policy, Part 6 results, remove "in progress"), and mark V3-4 complete (next V3-5) in `docs/roadmap.md` and `docs/PROJECT_STATE.md`.
+- Owned files: `docs/runs/2026-12-18-two-machine.md`, `docs/runbooks/remote-worker.md`, `docs/adr/0027-multi-machine.md`, `docs/roadmap.md`, `docs/PROJECT_STATE.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-4-close.md`.
+
+### V3-5-ADR — Operations, metrics, reproducible release, backup and restore design, ADR-0028 Accepted (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5-ADR`, from `origin/main` (`a8a46b1`). Status: Revision 2 done (owner answers OD-57 to OD-63, two places, remote developer access, Zorin alone); Revision 3 done (hacked-coordinator plan, Section 20); Revision 4 done (`worker distrust`, Section 21; OD-64 to OD-66 answered: per-address limits V3-5k, retention settings, recovery time per deployment); audit done (APPROVE WITH FINDINGS); fix round 1 done (F-1 to F-10, V3-5-ADR-fix1); ADR-0028 Accepted by the owner (answer A, 2026-12-18). Done.
+- Goal: ADR-0028 (backup to the OD-26 RPO of 6 hours, restore drill for C8, `/metrics` for C9, ops docs, reproducible release and README clean-checkout setup, slices V3-5a to V3-5f, owner questions); record the OD-26 RPO answer and the new questions in `docs/post-v1/OPEN_DECISIONS.md`. Design only: no Go code, migration or script.
+- Owned files: `docs/adr/0028-operations-backup-metrics.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5-ADR.md`.
+
+### V3-5-ADR-audit — Audit ADR-0028 (Revisions 1–4) and V3-5-ADR handoff (docs only)
+- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5-ADR-audit`, from `origin/agent/claude/V3-5-ADR` (`f62d5ba`). Status: done, verdict APPROVE WITH FINDINGS (4 major, 5 minor; 17 code/stdlib citations verified; `make test-docs` pass).
+- Owned files: `docs/agents/reviews/V3-5-ADR-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5-ADR-audit.md`.
+
+### V3-5e — Reproducible release from a clean checkout
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5e`, from `origin/main` (`813def1`). Status: done.
+- Goal: implement ADR-0028 slice V3-5e (`make build` with `-trimpath`, `make release`, `make verify-release`, README "From a clean checkout", AM-6 in `docs/release/RELEASE_CHECKLIST.md`) and record a clean-clone run with two `make release` runs and identical checksums.
+- Owned files: `Makefile`, `README.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
+
+### V3-5e-audit — Audit V3-5e reproducible release
+- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5e-audit`, from `origin/agent/gemini/V3-5e` (`aad0ad9`), `origin/main` merged (up to date). Status: done, verdict CHANGES REQUESTED (2 major, 3 minor, 1 nit; F2 has an owner question).
+- Owned files: `docs/agents/reviews/V3-5e-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5e-audit.md`.
+
+### V3-5a — Backup script, backup and copy timers, backup runbook (ADR-0028 slice V3-5a)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5a`, from `origin/main` (`813def1`, ADR-0028 merged). Status: built, awaiting audit.
+- Goal: ADR-0028 Sections 3.2 to 3.7 and the Zorin side of 20.1: `scripts/backup-db.sh` (`dump`, `copy`), the four unit templates, the runbook part (CIFS `fstab` lines, credentials file, marker file as owner setup); the ten tests of the slice row with mutation proofs. Not the Mint mover (later slice).
+- Owned files: `scripts/backup-db.sh`, `deployments/systemd/minicloud-backup.service`, `deployments/systemd/minicloud-backup.timer`, `deployments/systemd/minicloud-backup-copy.service`, `deployments/systemd/minicloud-backup-copy.timer`, `docs/runbooks/backup.md`, `tests/integration/backup_script_test.go`, `tests/db-integration-tests.list` (one line), `docs/agents/TASKS.md` (END), `reports/claude/V3-5a.md`.
+
+### V3-5a-audit — Audit V3-5a backup script, systemd templates, and backup runbook
+- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5a-audit`, from `origin/agent/claude/V3-5a` (`7999dd3`) + `origin/main` (`813def1`). Status: done, verdict APPROVE (0 blocker, 0 major, 2 minor notes; 10 fake-docker + 1 real-DB tests pass, 5 new mutants caught).
+- Owned files: `docs/agents/reviews/V3-5a-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a-audit.md`.
+
+### V3-5a2 — Mint backup mover + V3-5a minor fixes (ADR-0028 Section 20.1, OD-65)
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, from `origin/main` (`2e8e35b`). Status: built, awaiting audit.
+- Goal: `scripts/backup-mover.sh`, `deployments/systemd/minicloud-backup-mover.{service,timer}`, runbook Part 8 in `docs/runbooks/backup.md`, V3-5a minor fixes (`F-V3-5a-1` mode assertions on `.sha256`/`.counts`, `F-V3-5a-2` no duplicate lines in `held.list`), and 7 mover tests with mutation proofs.
+- Owned files: `scripts/backup-mover.sh`, `deployments/systemd/minicloud-backup-mover.service`, `deployments/systemd/minicloud-backup-mover.timer`, `scripts/backup-db.sh`, `tests/integration/backup_script_test.go`, `tests/integration/backup_mover_test.go`, `docs/runbooks/backup.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
+
+### V3-5i-audit — Audit V3-5i off-machine audit pull
+- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5i-audit`, from `origin/agent/gemini/V3-5i` (`9d2c678`) + `origin/main` (`2e8e35b`). Status: done, verdict CHANGES REQUESTED (2 major, 4 minor, 2 nit; 8 auditor mutants caught; added tests: 4 pass, 1 fails as F1 evidence).
+- Owned files: `docs/agents/reviews/V3-5i-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5i-audit.md`, `internal/storage/postgres/audit_after_commit_order_test.go`, `internal/storage/postgres/audit_export_test.go`, `internal/api/audit_scope_internal_test.go`, `internal/api/audit_after_id_values_test.go`, `cmd/mc/audit_pull_modes_test.go`.
+
+### V3-5e-fix1 — Fix round 1 for V3-5e reproducible release
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5e`, merged `origin/agent/claude/V3-5e-audit` (`21d0d33`) and `origin/main` (`2e8e35b`). Status: done, awaiting re-audit.
+- Goal: fix F1–F5 from `docs/agents/reviews/V3-5e-audit.md` (`verify-release` compares current tree and `DIST_DIR` against fresh clones and `release` refuses `v2+`/non-reproducible tags, `deployments/docker-compose.yml` parameterizes container/volume/port, README loads `.env` + warns/shows isolated setup + checks postgres job, ADR-0028 Section 7.2/7.3 updated, `verify-release` traps `INT TERM HUP`, `build-worker-static` adds `-trimpath`).
+- Owned files: `Makefile`, `deployments/docker-compose.yml`, `README.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/release/RELEASE_CHECKLIST.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5e.md`.
+
+### V3-5a2-audit — Audit V3-5a2 Mint backup mover + V3-5a minor fixes
+- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5a2-audit`, from `origin/agent/gemini/V3-5a2` (`5000922`) + `origin/main` (`6167ff2`). Status: done, verdict CHANGES REQUESTED (2 major, 4 minor, 1 nit; 10 auditor mutants, 1 survived everything; added tests: 4 pass, 4 fail as F1 to F4 evidence).
+- Owned files: `docs/agents/reviews/V3-5a2-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5a2-audit.md`, `tests/integration/backup_mover_audit_test.go`.
+
+### V3-5i-fix1 — Fix round 1 for V3-5i off-machine audit pull
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5i`, merged `origin/agent/claude/V3-5i-audit` (`66ed2a9`) and `origin/main` (`6167ff2`). Status: done, awaiting re-audit.
+- Goal: fix F1–F7 from `docs/agents/reviews/V3-5i-audit.md` (`pg_advisory_xact_lock` in `insertAudit` + ADR-0028 Section 20.2 AM note, `TimeoutStartSec=2min` + `MINICLOUD_HTTP_TIMEOUT` in `mc`, `/usr/bin/python3 -I`, `flock` run lock + atomic `state.json`, runbook env/timer/expiry/transfer, AM-14 in ADR-0025 & `docs/protocol.md`, tests and mutation proofs).
+- Owned files: `internal/storage/postgres/audit.go`, `cmd/mc/main.go`, `cmd/mc/audit_pull_test.go`, `cmd/mc/audit_pull_modes_test.go`, `deployments/systemd/minicloud-audit-pull.service`, `scripts/audit-pull.sh`, `docs/runbooks/audit-pull.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/protocol.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5i.md`.
+
+### V3-5c — `/metrics` endpoint
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5c`, from `origin/main` at `106ce58`. Status: done, awaiting audit.
+- Goal: ADR-0028 slice V3-5c and Section 5: `GET /metrics` (text format 0.0.4, standard library only), every Section 5.2 series with closed label sets (including the Section 18.4 names, F-6), `metrics:read` (admin implies it) reaching only `/metrics`, pgxpool and per-method query timing, job and worker counts cached 15 s; tests for cardinality under many IDs, leaks, scope, no-block under load and auth `off`/`on`, each with a mutation proof; AM-2 to AM-5. The Prometheus server is V3-5d.
+- Owned files: `internal/metrics/*`, `internal/api/metrics.go`, `internal/api/metrics_test.go`, `internal/api/metrics_scope_internal_test.go`, `internal/api/server.go`, `internal/api/handlers.go`, `internal/api/auth.go`, `internal/api/audit.go`, `internal/api/enroll.go`, `internal/api/enroll_test.go` (variadic options on `newMTLSEnv`), `internal/coordinator/metrics.go`, `internal/coordinator/metrics_test.go`, `internal/coordinator/service.go`, `internal/coordinator/placement.go`, `internal/coordinator/sweeper.go`, `internal/coordinator/assignment_loop.go`, `internal/storage/auth.go`, `internal/storage/repository.go`, `internal/storage/inmemory.go`, `internal/storage/postgres/*.go` (one `observe` line per exported method; `WithQueryObserver`; `CountJobsByState`), `internal/storage/postgres/metrics_test.go`, `cmd/coordinator/main.go`, `cmd/coordinator/metrics.go`, `cmd/coordinator/metrics_test.go`, `tests/architecture/boundaries_test.go`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/protocol.md`, `docs/configuration.md`, `docs/security/threat-model.md`, `docs/security/test-plan.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5c.md`.
+
+### V3-5a2-fix1 — Fix round 1 for V3-5a2 Mint backup mover
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, merged `origin/agent/claude/V3-5a2-audit` (`8f611d3`) and `origin/main` (`6167ff2`). Status: done, awaiting re-audit.
+- Goal: fix F1–F7 from `docs/agents/reviews/V3-5a2-audit.md` (arrival-order flood guard without head-of-line blocking + quarantine oversized single dumps, arrival-record retention via `archive/.index` + refuse >1d future names, `.sha256`-first move + bidirectional crash repair, refuse symlinks/non-regular files, quarantine on post-move checksum mismatch, `--quarantine-max-bytes`/`--quarantine-max-days` with alerts and never deleting younger items, lone `.sha256` waits `--orphan-hours`), catch surviving `mv -n -> mv -f` mutant, update ADR-0028 Section 20.1 & `docs/runbooks/backup.md` Part 8.
+- Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `tests/integration/backup_mover_audit_test.go`, `docs/adr/0028-operations-backup-metrics.md`, `docs/runbooks/backup.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
+
+### V3-5a2-fix2 — Fix round 2 for V3-5a2 Mint backup mover
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5a2`, from `19f1d16`. Status: done, awaiting re-audit.
+- Goal: fix G1 (no single file may abort the run under `set -euo pipefail`: guard `dump_name_epoch`, `sha_of`, `stat`, `validate_sha_file`, `mv -n`, vanished files; handle `.sha256`-only in `archive/` by checksum without relying on `mv -n` exit code) and G2 (set quarantined file mtime to now, never through a symlink, so quarantine age counts from quarantine time).
+- Owned files: `scripts/backup-mover.sh`, `tests/integration/backup_mover_test.go`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5a2.md`.
+
+### V3-5b — Restore drill and restore runbook (ADR-0028 Section 4, slice V3-5b)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5b`, from `origin/main` (`4ec5f13`). Status: built, awaiting audit.
+- Goal: `scripts/restore-drill.sh` (checksum, throwaway `minicloud-restore-drill` container with tmpfs data and an `--env-file` password, `pg_restore`, counts against `.counts`, schema version against the name and the checkout, optional `--serve` with migrate, coordinator, worker and one job, one timed PASS/FAIL line, cleanup on every exit and Ctrl-C, refuses the live container and names without the drill prefix); restore runbook with the drill, the real restore as a separate procedure, and the G1 break-glass step; tests with mutation proofs; rehearsal on a dump of `minicloud_claude_test`.
+- Owned files: `scripts/restore-drill.sh`, `scripts/backup-counts.sql`, `scripts/backup-db.sh` (counts query moved to the shared file), `tests/integration/restore_drill_test.go`, `tests/db-integration-tests.list`, `docs/runbooks/restore.md`, `docs/runbooks/backup.md` (one link), `docs/agents/TASKS.md` (END), `reports/claude/V3-5b.md`.
+- Fix round 1 (V3-5b-fix1, before the audit): B1 `restore-drill.sh --no-counts` for a dump from the archive host (only the count comparison skipped, said in the PASS line; runbook A1, B1, B3 fixed). B2 `backup-db.sh` reads the counts and runs `pg_dump --snapshot` in one repeatable-read transaction (busy-writer test fails 3 of 3 on the old script). B3 runbook Part D, new disk or new machine. ADR-0028 Sections 4.2 and 4.3 amended (rename swap accepted). Merged `origin/main` (`d198a5a`). Owned files added: `tests/integration/backup_script_test.go`, `docs/adr/0028-operations-backup-metrics.md` (Sections 4.2, 4.3), `docs/runbooks/backup.md` (two sentences).
+
+### V3-5j — `worker distrust`, the worker-side kill switch (ADR-0028 Section 21, slice V3-5j)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5j`, from `origin/main` (`4ec5f13`). Status: built, awaiting audit.
+- Goal: `worker distrust` (Section 21.2 steps 0 to 4), startup check before any network call and the running marker check (exit 78, nothing more sent), `worker enroll` refusing a distrusted CA and clearing the marker after a new-CA enrollment, `RestartPreventExitStatus=78` in the worker unit template, runbook (generic first, owner setup marked); every Section 21.5 test with a mutation proof, plus sends-nothing-more with a result ready, renewal during distrust, crash between steps, and the container cancel path.
+- Owned files: `cmd/worker/main.go`, `cmd/worker/distrust_main_test.go`, `internal/worker/distrust.go`, `internal/worker/distrust_test.go`, `internal/worker/client.go`, `internal/worker/enroll.go`, `internal/worker/export_test.go`, `deployments/systemd/minicloud-worker.service`, `tests/docs/systemd_worker_test.go`, `tests/review/worker_clock_source_test.go` (one allowlist entry, see report), `docs/runbooks/worker-distrust.md`, `docs/runbooks/remote-worker.md`, `docs/configuration.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5j.md`.
+- Fix round 1 (V3-5j-fix1): F-V3-5j-audit-1 fixed (distrust runs every step on a failed write, empty marker fallback, key always removed, one retry after the removals, exit 1 naming each failed step and what to do; step 0 also accepts `distrusted-cas`, and `node.crt` is kept when nothing could be written so the second run finishes; a half-written list line is ended before the next append). F-V3-5j-audit-2 fixed (`Enroll` re-checks the list before removing the marker). Merged `origin/agent/gemini/V3-5j-audit` (`f1520b2`, includes `origin/main` `99ebdaf`). Owned files added: `internal/worker/distrust_audit_test.go`, `docs/adr/0028-operations-backup-metrics.md` (Sections 21.2, 21.4), `docs/agents/reviews/V3-5j-audit.md` (citation of the renamed test only).
+
+### V3-5c-audit — Audit V3-5c `/metrics` endpoint
+- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5c-audit`, from `origin/agent/claude/V3-5c` (`c4598f7`) + `origin/main` (`4ec5f13`). Status: done, verdict APPROVE (1 minor finding: `F-V3-5c-audit-1` on `CANCELLED` attempts in HELP text and `docs/protocol.md`).
+- Owned files: `internal/api/metrics_audit_test.go`, `docs/agents/reviews/V3-5c-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5c-audit.md`.
+
+### V3-5j-audit — Audit V3-5j `worker distrust` kill switch
+- Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5j-audit`, from `origin/agent/claude/V3-5j` (`d8b8218`) + `origin/main` (`99ebdaf`). Status: done, verdict CHANGES REQUIRED (`F-V3-5j-audit-1` major: full disk / failed write aborts `Distrust` before deleting key or writing empty marker; `F-V3-5j-audit-2` minor: `Enroll` removes `DISTRUSTED` without re-checking `distrustedCA`).
+- Owned files: `internal/worker/distrust_audit_test.go`, `docs/adr/0028-operations-backup-metrics.md` (Section 21.4), `docs/agents/reviews/V3-5j-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5j-audit.md`.
+
+### V3-5d — Runbooks, coordinator and local worker systemd units, F-V3-5c-audit-1, drop-box limit
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5d`, from `origin/main` (`99ebdaf`). Status: fix2 done, awaiting re-audit.
+- Goal: ADR-0028 slice V3-5d (Sections 14, 15, 16, 19): `docs/runbooks/README.md`, `docs/runbooks/coordinator.md`, `deployments/systemd/minicloud-coordinator.service`, `deployments/systemd/minicloud-worker-local.service` (with `RestartPreventExitStatus=78`), `docs/runbooks/metrics.md`, `docs/runbooks/two-place-network.md`, plus `F-V3-5c-audit-1` (`internal/coordinator/metrics.go` HELP text and `docs/protocol.md` Section 3.7), drop-box disk limit comparison/recommendation in `docs/runbooks/backup.md`, and `tests/docs/systemd_units_test.go` + `tests/docs/runbooks_test.go`.
+- Owned files: `docs/runbooks/README.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/metrics.md`, `docs/runbooks/two-place-network.md`, `docs/runbooks/backup.md`, `deployments/systemd/minicloud-coordinator.service`, `deployments/systemd/minicloud-worker-local.service`, `internal/coordinator/metrics.go`, `docs/protocol.md`, `tests/docs/systemd_units_test.go`, `tests/docs/runbooks_test.go`, `docs/adr/0028-operations-backup-metrics.md` (Section 15/20.3 key-permission amendment), `docs/agents/TASKS.md` (END), `reports/gemini/V3-5d.md`.
+- Fix round 2 (`V3-5d-fix2`): E1 (`ca.key`/`server.key` `minicloud:minicloud 0400`, ADR-0028 Section 20.3 amended), E2 (`ca issue-server` via `systemd-run --uid=minicloud` into `0700` work dir with `/usr/bin/env` path overrides, chained with `&&`), E3 (defer `rm -f` of `ca.key`/`server.crt`/`server.key` until after `/readyz` + `sudo cmp -s`), E4–E7 (`coordinator.env` stale note, `mc.env` sourcing and `127.0.0.1` URL, `openssl x509 -ext subjectAltName` check before Section 4, `admin bootstrap` first-install-only), E8 (`worker-distrust.md` linked in `docs/runbooks/README.md`), plus `TestRunbooksKeyFilesHaveNoGroupOrOtherBits` in `tests/docs/runbooks_test.go`.
+
+### V3-5h2 — Ordered coordinator URLs in the worker and `mc` (ADR-0028 Section 18.2 RA-6, slice V3-5h part 2)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5h2`, from `origin/main` (`b73ae20`). Status: built, awaiting audit.
+- Goal: `MINICLOUD_COORDINATOR_URL` (and `mc submit --coordinator-url`) takes an ordered list of `https` URLs; one shared transport (`internal/pki/failover.go`) sends each request to the URL that last worked and moves on only before any request byte was sent; per-attempt connection limit 3 s [Proposed]; the V3-5j kill switch applies to every URL tried. V3-5h1 (RA-1, runbooks) is Gemini's.
+- Owned files: `internal/pki/failover.go`, `internal/pki/failover_test.go`, `internal/pki/pki.go`, `internal/pki/node.go`, `internal/pki/export_test.go`, `internal/config/config.go` (worker settings only), `internal/config/coordinator_urls_config_test.go`, `internal/worker/client.go`, `internal/worker/container.go`, `internal/worker/enroll.go`, `internal/worker/node.go`, `internal/worker/resource_check.go`, `internal/worker/failover_test.go`, `cmd/mc/main.go`, `cmd/mc/admin.go`, `cmd/mc/failover_test.go`, `tests/faultinject/url_failover_test.go`, `tests/security-tests.list` (one line), `docs/configuration.md` (one part, "Several coordinator URLs"), `docs/adr/0025-authentication-and-transport-security.md` (Section 3.5, AM-13 RA-6 part), `docs/agents/TASKS.md` (END), `reports/claude/V3-5h2.md`.
+- Fix round 1 (V3-5h2-fix1): K1 fixed (a second `GotConn` from net/http's own retry no longer closes the fresh connection), K2 confirmed and fixed (no `Close` on `GotConn` at all; a `GotConn` after the limit counts as sent, so a shared HTTP/2 connection is never cut and the request is never sent to a second URL), 3 s limit Decided, CONNECT proxy executed, `mcbench` refuses a list. Owned files added: `internal/pki/failover_fix1_test.go`, `cmd/mcbench/guard.go`, `cmd/mcbench/mcbench_test.go`, `docs/adr/0028-operations-backup-metrics.md` (Sections 17 and 18.1). Status: fix round 1 done, awaiting audit.
+
+### V3-5h1 — Several listen addresses (RA-1), remote-access runbook (RA-2, RA-4, RA-5), and doc fixes
+- Builder: Gemini (`gemini`). Auditor: Claude Code. Branch: `agent/gemini/V3-5h1`, from `origin/main` (`b73ae20`). Status: done, awaiting audit.
+- Goal: ADR-0028 slice V3-5h1 (split from V3-5h; V3-5h2 covers RA-6 later): `MINICLOUD_HTTP_ADDR` comma-separated list parsing/validation (`internal/config`), shared `ConnLimiter` across listeners (`internal/api/limits.go`, `flushOnce` in `internal/api/server.go`), bind-all-before-serving and shutdown across all listeners (`cmd/coordinator/main.go`), `ca init --force` check across all addresses (`cmd/coordinator/ca.go`), `docs/runbooks/remote-access.md` + `docs/runbooks/README.md`, `coordinator.md` (`sudo openssl x509` and `/var/lib/minicloud-issue` cleanup), `two-place-network.md` (`/var/lib/minicloud-issue` cleanup), `docs/configuration.md` + ADR-0025 AM-13, ADR-0028 Section 8 split and Section 14.3 router-reservation correction, end-to-end rehearsal, and mutation proofs.
+- Owned files: `internal/config/config.go`, `internal/config/http_addr_test.go`, `internal/api/limits.go`, `internal/api/server.go`, `cmd/coordinator/main.go`, `cmd/coordinator/ca.go`, `cmd/coordinator/ca_test.go`, `cmd/coordinator/multi_addr_test.go`, `docs/runbooks/remote-access.md`, `docs/runbooks/README.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/two-place-network.md`, `docs/configuration.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5h1.md`.
+
+### V3-5h1-audit — Audit V3-5h1 several listen addresses, shared cap and remote-access runbook
+- Auditor: Claude Code (`claude`). Branch: `agent/claude/V3-5h1-audit`, from `origin/agent/gemini/V3-5h1` (`127acc4`) + `origin/main` (`b73ae20`, no-op). Status: done, verdict CHANGES REQUIRED. F1 (major: a listener failure called `Shutdown` with no limit, so one open request kept a coordinator that served nothing running) and F2 (major: the slot was taken before `Accept`, so an idle address held a slot; at `MINICLOUD_MAX_CONNS=1` with two addresses one address was locked out) are fixed on the audit branch, each with a test and mutation proofs. F3 (the 50 ms sleep in the cap test) and F5 (two runbook gaps) are fixed too. F4 (the single-address log line and bind message changed; exit codes did not) and F6 (nit: an empty port is accepted, and one address written two ways is only caught at bind) are for the builder.
+- After the audit (2026-12-23): the orchestrator accepted F1 to F3 as fixed and F4 as it is; F6 moves to V3-5k. `origin/main` (V3-5b) is merged in; with the owner's approval this branch also fixes the red gate of `main` (`tests/integration/restore_drill_audit_test.go` skip message, `tests/db-integration-tests.list`).
+- Owned files: `internal/api/limits.go` (F2), `cmd/coordinator/main.go` (F1), `cmd/coordinator/multi_addr_audit_test.go`, `cmd/coordinator/multi_addr_test.go` (F3), `internal/config/http_addr_audit_test.go`, `docs/runbooks/remote-access.md` (F5), `docs/agents/reviews/V3-5h1-audit.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5h1-audit.md`.
+
+### V3-5b-audit — Audit V3-5b restore drill, backup snapshot, restore runbook, and README index
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5b-audit`, from `origin/agent/claude/V3-5b` (`0d6eb6f`) + `origin/main` (`b73ae20`). Status: fix round 2 done (V3-5b-fix2).
+- Owned files: `tests/integration/restore_drill_audit_test.go`, `docs/runbooks/restore.md`, `docs/runbooks/README.md`, `docs/agents/reviews/V3-5b-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5b-audit.md`.
+- Fix round 2 (`V3-5b-fix2`): H1 (`scripts/backup-counts.sql` `ORDER BY line COLLATE "C"`, `LC_ALL=C sort` in `scripts/restore-drill.sh` and `docs/runbooks/restore.md` Part B3), H2 (`scripts/backup-mover.sh` cross-FS atomic staging via `.tmp-move.*` + checksum + `sync` + `mv -n`, stale temp cleanup, and `repair_broken_archive_dump` without replacing valid archived dumps), H3 (`cp --reflink=never` real copy on same FS too for `archive/` and `quarantine/`, `set_archive_meta` failing on `chmod`/`touch` errors, `check_archive_ownership` alert, and one-time `chown`/`chmod` in `docs/runbooks/backup.md`), plus tests in `tests/integration/restore_drill_audit_test.go` with 5 mutation proofs.
+
+### V3-5k — Per-address limits at accept (RA-3)
+- Builder: Claude Code (`claude`). Auditor: Gemini. Branch: `agent/claude/V3-5k`, from `agent/claude/V3-5h1-audit` (`bf780e4`). Status: done; fix round 1 done (V3-5k-fix1); awaiting audit.
+- Goal: ADR-0028 slice V3-5k (Section 18.4, the two metrics of Section 5.2, AM-16): seven settings with validation and no hard-coded limits (`0` turns the connection limit or the ban off), the limits checked at accept and shared by all listen addresses, exempt addresses and loopback outside the table and the global cap, a full cap closes a connection at once; F6 of V3-5h1-audit.
+- Owned files: `internal/api/connlimit.go`, `internal/api/limits.go`, `internal/api/server.go`, `internal/api/metrics.go`, `internal/api/audit.go`, `internal/api/auth.go`, `internal/api/handlers.go` (one field, two comments), `internal/config/config.go`, `cmd/coordinator/main.go`, `cmd/coordinator/ca.go`, their tests, `tests/integration/addr_limits_e2e_pg_test.go`, `tests/db-integration-tests.list`, `internal/pki/node.go` and `internal/pki/expired_client_cert_test.go` (V3-5k-fix1), `docs/configuration.md`, `docs/protocol.md`, `docs/runbooks/remote-access.md`, `docs/runbooks/coordinator.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-5k.md`.
+- Fix round 1 (`V3-5k-fix1`, 2026-12-23, before the audit): an expired client certificate signed by the MiniCloud CA no longer counts towards a ban (K-1, decided by the orchestrator); a full global cap counts `minicloud_address_limited_total{reason="cap"}`; `origin/main` (V3-5h1) merged in.
+
+### V3-5h2-audit — Audit V3-5h2 ordered coordinator URLs in the worker and `mc` (RA-6)
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5h2-audit`, from `origin/agent/claude/V3-5h2` (`e738088`) + `origin/main` (`b73ae20`..HEAD). Status: APPROVE (after V3-5h2-fix2).
+- Owned files: `internal/pki/failover_audit_test.go`, `internal/worker/failover_audit_test.go`, `tests/faultinject/url_failover_audit_test.go`, `tests/security-tests.list` (one line), `docs/agents/reviews/V3-5h2-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5h2-audit.md`, plus `internal/pki/failover.go` (V3-5h2-fix2).
+- Fix round 1 (`V3-5h2-fix2`): merged `origin/main` (`2b70d66`), fixed `F-V3-5h2-audit-1` in `ParseCoordinatorURLs` (default `:443` dedup normalization including IPv6, empty-port refusal, returned URLs unchanged), added opposite/empty-port cases to `TestFailover_Audit_DefaultPortDuplicate` with mutation proof, re-ran `make gate` (`GATE PASSED`), `make test-db`, `make test-security`, and `make test-docs`.
+
+### V3-5k-audit — Audit V3-5k per-address limits at accept (RA-3)
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5k-audit`, from `origin/agent/claude/V3-5k` (`6d02e0f`) + `origin/main` (`45d64bf`). Status: APPROVE.
+- Owned files: `internal/api/connlimit_internal_audit_test.go`, `internal/api/connlimit_audit_test.go`, `internal/config/address_limits_audit_test.go`, `tests/integration/addr_limits_audit_test.go`, `docs/agents/reviews/V3-5k-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5k-audit.md`.
+
+### V3-GATE-PLAN — What is missing for the V3 gate (docs only)
+- Builder: Claude Code (`claude`). Reviewer: orchestrator. Branch: `agent/claude/V3-gate-plan`, from `origin/main` (`15621e4`). Status: done, awaiting review.
+- Goal: one table row per V3 gate condition with its evidence and status, the amendments of ADR-0024 to ADR-0028 that are not applied, unmeasured numbers, known limits, the proposed gate run, the release preparation list, and the questions for the owner. The gate itself was not run.
+- Owned files: `docs/security/v3-gate.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-gate-plan.md`.
+- For the next V3-5k fix round (accepted, not done here): narrow the `docs/runbooks/remote-access.md` sentence about `ca init --force`, and add a [Proposed] TASKS item for a cap on exempt connections.
+
+### V3-GATE-DOCS — Documents tell the truth for V3 (docs only, B5, G-35)
+- Builder: Gemini (`gemini`). Reviewer: orchestrator. Branch: `agent/gemini/V3-gate-docs`, from `agent/gemini/V3-5k-audit` (`0fa2730`). Status: done, awaiting review.
+- Goal: apply `docs/security/v3-gate.md` Section 3 amendments (except AM-15, AM-8, AM-16) and Section 4 fixes (ADR-0025 5.3 & 8, `remote-worker.md` Step 17+), add missing known limits to `coordinator.md` and `backup.md`, update `README.md` (except "From a clean checkout" and release badge), update `OPEN_DECISIONS.md` (OD-06, OD-13, cross-ref), audit V1 test-plan rows and outdated claims across `docs/`, and update `v3-gate.md` statuses.
+- Owned files: `AGENTS.md` (section 2 SEC-004 line only), `README.md`, `docs/architecture.md`, `docs/protocol.md`, `docs/schema.md`, `docs/roadmap.md`, `docs/fault-injection-plan.md`, `docs/adr/0015-retry-policy-and-failure-classification.md`, `docs/adr/0022-node-capability-model.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0027-multi-machine.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/post-v1/ROADMAP.md`, `docs/runbooks/backup.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/remote-worker.md`, `docs/security/field-limits.md`, `docs/security/test-plan.md`, `docs/security/threat-model.md`, `docs/security/v3-gate.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-gate-docs.md`.
+
+### V3-GATE-G1 — Close three gate blockers (B2, B3, B4)
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V3-gate-g1`, from `origin/main` (`8970e7e`), merged with `c55d04d`. Status: done: PR #192, merge commit 541286e.
+- Goal: A. `docs/runbooks/coordinator-compromised.md` (ADR-0028 Section 20.4) with one SQL file that revokes every credential, tests, mutation proofs and a rehearsal with real binaries. B. `make test-compat COMPAT_TAG=v1.4.0` on schema 17, default tag updated. C. README "From a clean checkout" run word for word, fixed, and run again. The ten owner answers are in `docs/security/v3-gate.md` Section 8.
+- Owned files: `docs/runbooks/coordinator-compromised.md`, `scripts/revoke-all-credentials.sql`, `internal/storage/postgres/revoke_all_sql_test.go`, `docs/runs/2026-12-23-v3-gate-g1.md`, `README.md` ("Quick start", "From a clean checkout"), `Makefile` (`COMPAT_TAG`, `db-up` message), `scripts/test-compat.sh` (comment), `docs/release/RELEASE_CHECKLIST.md`, `docs/security/v3-gate.md`, `docs/security/threat-model.md` (one row), `docs/adr/0028-operations-backup-metrics.md` (build record), one link each in `docs/runbooks/README.md`, `docs/runbooks/restore.md`, `docs/runbooks/worker-distrust.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-gate-g1.md`.
+- Fix round 1 (V3-GATE-G1-fix1, 2026-12-23): merged the audit branch (`45f9bd5`); the SQL locks with `ACCESS EXCLUSIVE`, with deterministic tests for renewal, enrollment, token creation and bootstrap, late requests and a deadlock (F-V3-gate-g1-audit-1); question labels in `docs/security/v3-gate.md` replaced by the answers (F-V3-gate-g1-audit-2).
+- Whoever adds a migration must review `scripts/revoke-all-credentials.sql` for new credentials and raise its version; `TestRevokeAllSQL_MatchesSchema` fails until then.
+
+### V3-GATE-G1-audit — Independent audit of V3-GATE-G1
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-gate-g1-audit`, from `agent/claude/V3-gate-g1` (`74e9196`). Status: done: merged into V3-GATE-G1 (`45f9bd5`), PR #192, merge commit 541286e.
+- Goal: Fix O1 (check GitHub and verify untagged/unsigned release commit before cloning) and O2 (remove Zorin's SSH key from Mint's `~/.ssh/authorized_keys` in Step 1) in `docs/runbooks/coordinator-compromised.md`; independently audit `scripts/revoke-all-credentials.sql` and all 16 migrations, concurrent races, expired rows, and `psql` without `ON_ERROR_STOP`; kill 6+ new mutants; audit runbook commands/flags/units/anchors; run README "From a clean checkout" in a new clone with an isolated second instance; run `make test-compat COMPAT_TAG=v1.4.0` and verify `v1.4.0` ignores `MINICLOUD_AUTH_MODE`; audit `docs/security/v3-gate.md`.
+- Owned files: `docs/runbooks/coordinator-compromised.md` (O1, O2 text fixes), `internal/storage/postgres/zz_audit_v3_gate_g1_test.go`, `docs/agents/reviews/V3-gate-g1-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-gate-g1-audit.md`.
+
 ## Not started, not approved
 
 - [Owner-approved 2026-12-03, next] V2-3a: migration 000009 (ADR-0023 §9, §15 slice 1).
@@ -1311,8 +1345,3 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - Builder: Gemini (`gemini`). Branch: `agent/gemini/V3-5-run-records`, from `origin/main` (`2b70d66`). Status: done.
 - Goal: Record the owner's 2026-12-23 runs (`docs/runs/2026-12-23-two-places.md`, `docs/runs/2026-12-23-restore-drill.md`), replace `[Not run: V3-5g]` / `[Not run: V3-5f]` only for executed steps (keeping Durgapur, Tailscale-route job, and restore Parts B–D), apply the 7 real-run corrections to `metrics.md`, `audit-pull.md`, `backup.md`, `coordinator.md`, and `restore.md`, and add dated build-record lines to ADR-0028.
 - Owned files: `docs/runs/2026-12-23-two-places.md`, `docs/runs/2026-12-23-restore-drill.md`, `docs/runbooks/two-place-network.md`, `docs/runbooks/metrics.md`, `docs/runbooks/audit-pull.md`, `docs/runbooks/backup.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/restore.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5-run-records.md`.
-
-### V3-GATE-G1-audit — Independent audit of V3-GATE-G1
-- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-gate-g1-audit`, from `agent/claude/V3-gate-g1` (`74e9196`). Status: done (CHANGES REQUIRED).
-- Goal: Fix O1 (check GitHub and verify untagged/unsigned release commit before cloning) and O2 (remove Zorin's SSH key from Mint's `~/.ssh/authorized_keys` in Step 1) in `docs/runbooks/coordinator-compromised.md`; independently audit `scripts/revoke-all-credentials.sql` and all 16 migrations, concurrent races, expired rows, and `psql` without `ON_ERROR_STOP`; kill 6+ new mutants; audit runbook commands/flags/units/anchors; run README "From a clean checkout" in a new clone with an isolated second instance; run `make test-compat COMPAT_TAG=v1.4.0` and verify `v1.4.0` ignores `MINICLOUD_AUTH_MODE`; audit `docs/security/v3-gate.md`.
-- Owned files: `docs/runbooks/coordinator-compromised.md` (O1, O2 text fixes), `internal/storage/postgres/zz_audit_v3_gate_g1_test.go`, `docs/agents/reviews/V3-gate-g1-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-gate-g1-audit.md`.

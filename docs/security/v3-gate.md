@@ -96,7 +96,7 @@ Sources: `docs/roadmap.md` V3-5 and gate rows; the gate sentence in ADR-0028 Sec
 
 | ID | Condition | Evidence today | Status |
 |---|---|---|---|
-| G-33 | No unfixed High or Critical finding | `docs/security/findings.md`: every entry that is not fixed is Low or Informational. SEC-004 (Medium) stays an accepted risk for `off` on loopback only | met; check again after the V3-5k audit |
+| G-33 | No unfixed High or Critical finding | `docs/security/findings.md`: every entry that is not fixed is Low or Informational. SEC-004 (Medium) stays an accepted risk for `off` on loopback only; V3-5k and its audit are merged (PR #190) | met |
 | G-34 | The latest release still runs on the new schema (rollback) | `make test-compat COMPAT_TAG=v1.4.0` passed, schema 11 to 17, 4 s (`docs/runs/2026-12-23-v3-gate-g1.md`). It tests with authentication off. `v1.4.0` ignores `MINICLOUD_AUTH_MODE=on` and serves plain HTTP without authentication, so a rollback must first bind to loopback (`docs/release/RELEASE_CHECKLIST.md` Step 1) | run again, disclose |
 | G-35 | Documents state the truth | Updated in V3-GATE-DOCS and V3-GATE-G1 (2026-12-23) | met |
 | G-36 | No invented numbers | Unmeasured numbers are labelled in the ADRs; Section 4 lists them | met once Section 4 is disclosed |
@@ -161,7 +161,7 @@ Rows of the test plan that belong to no amendment but still say "designed, not e
 | No failover coordinator: if it is off, nothing is scheduled. Two coordinators on one database are not supported (SEC-028) | `docs/runbooks/coordinator.md` Section 7 (added 2026-12-23, V3-GATE-DOCS) and release notes of `v1.1.0`–`v1.3.0` | written in `coordinator.md`; repeat in release notes |
 | A lost CA key means a new CA and enrolling every worker again | `docs/runbooks/restore.md` step D7 | written; repeat in the release notes |
 | A stolen second machine holds readable backups (jobs, output, token digests). They are not encrypted, by the owner's choice (OD-60). A stolen Zorin also holds `ca.key` and the live database | `docs/runbooks/backup.md` ("Known limit: unencrypted backups on a stolen machine", added 2026-12-23, V3-GATE-DOCS) and ADR-0028 Sections 3.6, 20.6 | written in `backup.md`; repeat in release notes |
-| A public address and a botnet: per-address limits do not stop many addresses, or an attacker behind a developer's address | On `main`, `docs/runbooks/remote-access.md` says a public address is not ready. The full text is on the V3-5k branch | written when V3-5k merges |
+| A public address and a botnet: per-address limits do not stop many addresses, or an attacker behind a developer's address | `docs/runbooks/remote-access.md` (merged with V3-5k, PR #190) | written in `remote-access.md`; repeat in release notes |
 | T6a: Mint restarts instead of waking from sleep | `docs/runbooks/remote-worker.md` (section on the two-machine test) and the run record | written; one line in the release notes |
 | Durgapur not run | `docs/runbooks/two-place-network.md`, `docs/runbooks/metrics.md`, the run record | written; one line in the release notes |
 
@@ -192,9 +192,11 @@ The restore drill does not have to run again if no migration is added after `000
 
 **Record the result** in a new file under `docs/runs/`, with the commit, the counts, the skips and the time of every step.
 
-## 7. Release preparation (for the release task; nothing is changed here)
+## 7. Release preparation (done by V3-RELEASE-DOCS and V3-RELEASE-DOCS-audit)
 
-**CHANGELOG.** `[Unreleased]` ends at V3-3. Missing:
+**Status:** `V3-RELEASE-DOCS` and `V3-RELEASE-DOCS-audit` (2026-12-23) completed the items below (`CHANGELOG.md` `[1.5.0]`, `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `README.md`, `internal/version/version.go`, `Makefile`, `docs/release/v1.5.0-notes.md`, `docs/release/RELEASE_CHECKLIST.md`, `AGENTS.md`, `docs/agents/TASKS.md`). **B6 (the gate run), the laptop upgrade and short check, and the owner's tag remain open.**
+
+**CHANGELOG.** `[Unreleased]` ends at V3-3. Missing (added to `[1.5.0]`):
 
 - V3-1f: a container job needs 48 MiB more free memory than its `memory_mb`. **Behaviour change.**
 - V3-4: certificate renewal survives sleep and clock jumps (V3-4a), fault tests over mTLS (V3-4b), `make build-worker-static` and the remote-worker runbook (V3-4c), the two-machine script (V3-4d), the worker systemd unit (V3-4e).
@@ -206,7 +208,7 @@ The restore drill does not have to run again if no migration is added after `000
 - V3-5h2: `MINICLOUD_COORDINATOR_URL` takes an ordered list of `https` URLs, with 3 s per connection attempt; `mcbench` refuses a list.
 - V3-5i: scope `audit:read`, `after_id` on the audit route, the audit puller.
 - V3-5j: `worker distrust`; a distrusted worker exits with 78 and does not restart.
-- V3-5k, once merged: **behaviour changes.** Per-address connection limit and ban, on by default with `on`; a full `MINICLOUD_MAX_CONNS` closes new connections instead of making them wait; loopback and exempt addresses no longer count; an empty port, or port 0 in a list, refuses startup; an allowlist range with host bits set is refused; `MINICLOUD_MAX_CONNS` of 100000 or more needs a larger `MINICLOUD_LIMIT_TABLE_MAX`.
+- V3-5k (merged, PR #190): **behaviour changes.** Per-address connection limit and ban, on by default with `on`; a full `MINICLOUD_MAX_CONNS` closes new connections instead of making them wait; loopback and exempt addresses no longer count; an empty port, or port 0 in a list, refuses startup; an allowlist range with host bits set is refused; `MINICLOUD_MAX_CONNS` of 100000 or more needs a larger `MINICLOUD_LIMIT_TABLE_MAX`.
 
 **`docs/PROJECT_STATE.md`.** Current task (still "next V3-5"), current baseline (still `6d61d90`), release entry, V3-5 record.
 

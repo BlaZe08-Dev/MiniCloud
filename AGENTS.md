@@ -140,7 +140,7 @@ Evidence labels, used in every report and in `docs/security/findings.md`:
 | HTTP protocol, payload limits, status codes | `docs/protocol.md` |
 | Database schema and locking | `docs/schema.md` (lock order: jobs, workers, attempts, results, job_events) |
 | Local Postgres, test guardrails | `docs/testing-postgres.md`, section 9 below |
-| Decisions | `docs/adr/` (0001–0022; 0014 leases, 0015 retries, 0016 cancellation, 0017 round-robin, 0018 post-V1 direction) |
+| Decisions | `docs/adr/` (0001–0028; 0014 leases, 0015 retries, 0016 cancellation, 0017 round-robin, 0018 post-V1 direction) |
 | Post-V1 direction (V2 partly implemented; V2-3+, V3, V4 design only) | `docs/post-v1/README.md`, ADR-0018 |
 | Phase 4 plan and slices | `docs/phase4-plan.md` |
 | Security | `docs/security/` (threat model, findings register, field limits, test plan, testing workflow), ADR-0012 |

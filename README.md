@@ -106,8 +106,8 @@ Every change passes formatting, vet, build, docs checks, race-detector and per-a
 
 ## Status
 
-- **Release:** v1.4.0 released (tag `v1.4.0`, 2026-12-08; commit `3a8b91b`): [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.4.0-notes.md](docs/release/v1.4.0-notes.md).
-- **Living status & roadmap:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/roadmap.md](docs/roadmap.md) (V1 and V2 released in `v1.4.0` except V2-4 [Redis, deferred]; V3 implemented and in gate verification; V4 design only).
+- **Release:** v1.4.0 released (tag `v1.4.0`, 2026-12-08; commit `3a8b91b`): [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.4.0-notes.md](docs/release/v1.4.0-notes.md). `v1.5.0` (V3) is being prepared and is not released: V3 is implemented, its gate is pending ([draft notes](docs/release/v1.5.0-notes.md)).
+- **Living status & roadmap:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/roadmap.md](docs/roadmap.md) (V1 and V2 released in `v1.4.0` except V2-4 [Redis, deferred]; V3 implemented, gate pending; V4 design only).
 - **Operations:** [Runbook Index](docs/runbooks/README.md) · [Coordinator](docs/runbooks/coordinator.md) · [Remote Worker](docs/runbooks/remote-worker.md) · [Remote Access](docs/runbooks/remote-access.md) · [Backup](docs/runbooks/backup.md) · [Restore](docs/runbooks/restore.md) · [Metrics](docs/runbooks/metrics.md) · [Two-Place Network](docs/runbooks/two-place-network.md)
 
 ## Documentation
