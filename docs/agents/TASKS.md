@@ -94,6 +94,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-5h1-audit | Audit V3-5h1 several listen addresses (RA-1), shared cap, remote-access runbook | Claude Code (claude) | Gemini | agent/claude/V3-5h1-audit | done; F1 to F3 fixed on the audit branch, F4 accepted, F6 in V3-5k; ready to merge |
 | V3-5b-audit | Audit V3-5b restore drill, backup snapshot, restore runbook, and README index | Claude Code (claude) | Gemini | agent/gemini/V3-5b-audit | fix round 2 done (V3-5b-fix2: H1, H2, H3) |
 | V3-5k | Per-address limits (RA-3, ADR-0028 Section 18.4): connection limit, ban after failed authentications, allowlist, IPv6 prefix, bounded table, two metrics, AM-16, runbook "choosing the limits"; V3-5h1-audit F6 (fixed ports) | Claude Code (claude) | Gemini | agent/claude/V3-5k | done, fix round 1 done (V3-5k-fix1), awaiting audit |
+| V3-GATE-PLAN | What the V3 gate must prove and what is open: `docs/security/v3-gate.md` (docs only) | Claude Code (claude) | orchestrator review | agent/claude/V3-gate-plan | done, awaiting review |
 
 ### DOC-SYNC-20 — Record WORKER-REPOLL, TEST-HYGIENE-2, ADR-0024 acceptance, V3-1r, V3-1a, and Docker apt note (docs only)
 - Builder: Gemini. Reviewer: orchestrator review. Branch: `agent/gemini/DOC-SYNC-20`, based on `origin/main` at `9a599ee`. Status: in progress.
@@ -536,6 +537,12 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 ### V3-5k-audit — Audit V3-5k per-address limits at accept (RA-3)
 - Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-5k-audit`, from `origin/agent/claude/V3-5k` (`6d02e0f`) + `origin/main` (`45d64bf`). Status: APPROVE.
 - Owned files: `internal/api/connlimit_internal_audit_test.go`, `internal/api/connlimit_audit_test.go`, `internal/config/address_limits_audit_test.go`, `tests/integration/addr_limits_audit_test.go`, `docs/agents/reviews/V3-5k-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5k-audit.md`.
+
+### V3-GATE-PLAN — What is missing for the V3 gate (docs only)
+- Builder: Claude Code (`claude`). Reviewer: orchestrator. Branch: `agent/claude/V3-gate-plan`, from `origin/main` (`15621e4`). Status: done, awaiting review.
+- Goal: one table row per V3 gate condition with its evidence and status, the amendments of ADR-0024 to ADR-0028 that are not applied, unmeasured numbers, known limits, the proposed gate run, the release preparation list, and the questions for the owner. The gate itself was not run.
+- Owned files: `docs/security/v3-gate.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-gate-plan.md`.
+- For the next V3-5k fix round (accepted, not done here): narrow the `docs/runbooks/remote-access.md` sentence about `ca init --force`, and add a [Proposed] TASKS item for a cap on exempt connections.
 
 ## Done
 
@@ -1271,6 +1278,7 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - [Proposed] V4 design line: design a validation step before an attempt is accepted as successful; currently success is decided solely by exit code and error field (`domain.IsFailedOutcome` in `internal/domain/failure.go:7`). Source: ARCH-REVIEW-1 scenario 10.
 - [Proposed, measurement approved in principle 2026-12-01] C4 (V2-2b): Measurement only, no production behaviour change: per operation (submit, empty poll, poll with work, commit, cancel, register) queries per operation, transaction duration, pool acquire wait, and for the coordinator service mutex (SEC-036) three separately labelled quantities: **measured wait time** (time from requesting the lock to acquiring it), **measured hold time** (time from acquiring to releasing it), and **derived estimates** (for example, latency at concurrency 1), never presented as measurements. Acquisition and release are instrumented separately if practical. If that needs a build-tagged hook inside a production package, the hook needs its own owner approval first. Every run checks the job and attempt invariants. Part 1 done (merge commit `36e0c84`, Done table); part 2 queued (Not started list above). C5: Narrow the service mutex only if C4 measures material contention and correctness-preserving concurrency tests exist for each invariant the mutex protects. [Conditional] Not started. (The V2-2 results in `docs/benchmarks/` are the first measurement; SEC-036 and SEC-037 are Informational. Source: ARCH-REVIEW-1, SEC-036, SEC-037.)
 - [Proposed] A worker whose node certificate has expired should say so clearly and slow down its retries. Today it polls again every few seconds forever, because the TLS handshake refuses it and it never gets the 401 that stops a revoked worker. Source: V3-5k K-1, `reports/claude/V3-5k.md`.
+- [Proposed] Cap for exempt connections (`MINICLOUD_LIMIT_EXEMPT_ADDRESSES` and loopback): a runaway local program or a proxy on the coordinator machine can use up file descriptors. Source: V3-5k-audit.
 
 ## Follow-ups
 
@@ -1283,3 +1291,8 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - **Per-worktree test database note**: `make test-security` must be run from a worktree configured with its own `minicloud_<agent>_test` database (e.g. `minicloud_gemini_test` or `minicloud_claude_test`). `make test-db` is the appropriate suite for the shared database.
 - **Next Slices (Post-Phase 4)**: Phase 4 core is complete. Next milestone is the Post-Phase 4 Assignment-Based Round-Robin Slice (Candidate A pre-assignment with bounded accept window) required before V1 release tagging.
 - **Post-V1 (PV-01)**: V1 is released (`v1.0.0` on 166c719). The next work is V2-0 (worker concurrency semantics), then V2-1 (node and capability model, migration 000007 since V2-0b took 000006); sequence in `docs/roadmap.md` and `docs/post-v1/ROADMAP.md`.
+
+### V3-5-run-records — Owner-run records (V3-5g Kolkata, V3-5f restore drill) and runbook corrections
+- Builder: Gemini (`gemini`). Branch: `agent/gemini/V3-5-run-records`, from `origin/main` (`2b70d66`). Status: done.
+- Goal: Record the owner's 2026-12-23 runs (`docs/runs/2026-12-23-two-places.md`, `docs/runs/2026-12-23-restore-drill.md`), replace `[Not run: V3-5g]` / `[Not run: V3-5f]` only for executed steps (keeping Durgapur, Tailscale-route job, and restore Parts B–D), apply the 7 real-run corrections to `metrics.md`, `audit-pull.md`, `backup.md`, `coordinator.md`, and `restore.md`, and add dated build-record lines to ADR-0028.
+- Owned files: `docs/runs/2026-12-23-two-places.md`, `docs/runs/2026-12-23-restore-drill.md`, `docs/runbooks/two-place-network.md`, `docs/runbooks/metrics.md`, `docs/runbooks/audit-pull.md`, `docs/runbooks/backup.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/restore.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5-run-records.md`.

@@ -10,30 +10,29 @@ Steps marked **Generic** apply to any deployment. Steps marked **Owner setup** u
 
 ```bash
 mc admin client create mint-audit --scopes audit:read
-mc admin token create --client mint-audit --expires 2160h
+(umask 077; mc admin token create --client mint-audit --expires 2160h > "$HOME/.config/minicloud-tls/audit-pull.token")
 ```
 
 `mc admin token create` defaults to `--expires 2160h` (90 days; maximum `8760h` / 365 days). When the token expires, Mint's pulls fail with `401` until you rotate it (Section 5).
 
-**Transferring the token safely to Mint:** leave the printed `mct_...` token in your terminal on Zorin (or copy it over an interactive SSH session directly into the `cat > /etc/minicloud/audit-pull.token` command on Mint in step 2.3). Never write it to a shared folder, email, chat, systemd unit, or command-line argument.
+**Transferring the token safely to Mint:** `mc admin token create` prints the `mct_...` token on stdout and the rest on stderr, so redirect stdout straight into a `0600` file on Zorin (no token on a screen), copy it over SSH (`scp`) to Mint, install it into `/etc/minicloud/audit-pull.token` in step 2.3, and delete the temporary copies on both machines (`rm -f`). Never write it to a shared folder, email, chat, systemd unit, or command-line argument.
 
 ## 2. Install the puller and units on Mint
 
 **Owner setup.** On Mint (replace `blazeee` and `/srv/minicloud/audit` if your layout differs):
 
-1. Copy `bin/mc`, `scripts/audit-pull.sh`, and `ca.crt` to `/home/blazeee/minicloud/`. Ensure `audit-pull.sh` is executable (`chmod 700 /home/blazeee/minicloud/audit-pull.sh`).
+1. Build `mc` for Mint with `CGO_ENABLED=0` (so it runs on another distribution and uses Go's resolver for the two `mc-coord` lines in `/etc/hosts`), and copy `mc`, `scripts/audit-pull.sh`, and `ca.crt` to `/home/blazeee/minicloud/`. Ensure `audit-pull.sh` is executable (`chmod 700 /home/blazeee/minicloud/audit-pull.sh`).
 2. Create the audit directory outside every Samba share:
    ```bash
    sudo mkdir -p /srv/minicloud/audit
    sudo chown blazeee:blazeee /srv/minicloud/audit
    sudo chmod 700 /srv/minicloud/audit
    ```
-3. Store the `audit:read` token (`blazeee:blazeee 0600`) and environment file (`root:blazeee 0640`, readable by `blazeee` for manual `--reset-cursor` runs):
+3. Store the `audit:read` token (`blazeee:blazeee 0600`) copied from Zorin, remove the temporary copy, and create the environment file (`root:blazeee 0640`, readable by `blazeee` for manual `--reset-cursor` runs):
    ```bash
    sudo install -d -m 755 /etc/minicloud
-   sudo sh -c 'umask 077; cat > /etc/minicloud/audit-pull.token'   # paste the mct_... token from Zorin over SSH, then Ctrl-D
-   sudo chown blazeee:blazeee /etc/minicloud/audit-pull.token
-   sudo chmod 600 /etc/minicloud/audit-pull.token
+   sudo install -m 0600 -o blazeee -g blazeee /home/blazeee/minicloud/audit-pull.token /etc/minicloud/audit-pull.token
+   rm -f /home/blazeee/minicloud/audit-pull.token
    ```
    Create `/etc/minicloud/audit-pull.env` (`root:blazeee 0640`):
    ```ini

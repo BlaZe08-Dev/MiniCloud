@@ -24,6 +24,9 @@ The principle behind all three: **"the coordinator controls the workers, but the
 
 The owner then accepted the ADR (answer A, 2026-12-18).
 
+- **Build record (2026-12-23, V3-5f):** owner restore drill on `minicloud-20261223T130427Z-schema17.dump` (55338 bytes) from Mint's `archive/` passed (`--serve --no-counts`, total 4.176 s; `docs/runs/2026-12-23-restore-drill.md`). Parts B to D remain `[Not run]`.
+- **Build record (2026-12-23, V3-5g, Kolkata):** owner ran the Kolkata setup and checks on Zorin and Mint (`docs/runs/2026-12-23-two-places.md`): coordinator service (`minicloud`, `0.0.0.0:8443`), reissued server cert, per-interface `ufw` + `ts-input` check, `zorin-1` enrolled/approved, `mint-1` drained/upgraded/undrained, CIFS automounts + backup mover, `mint-audit` puller, Prometheus 2.45.3 (`up == 1`), and Wi-Fi-off recovery. Durgapur checks and a job over the Tailscale route remain `[Not run]`.
+
 Design only. No Go code, no migration, no script and no unit file ships with this ADR. Apart from the OD-26 row and the OD rows in `docs/post-v1/OPEN_DECISIONS.md`, it edits no other document: every other change is listed as AM-n (Section 11) and applied by the slice that implements it. Owner questions are OD-57 to OD-66 (Section 12); all are answered.
 
 Builds on [ADR 0009](0009-postgres-persistence-and-driver.md) (PostgreSQL 16, pgx v5, image pinning), [ADR 0010](0010-migrations-policy.md) (forward-only migrations), [ADR 0012](0012-security-and-adversarial-testing-workflow.md) (gates, no invented numbers), [ADR 0025](0025-authentication-and-transport-security.md) (`on` mode, tokens, scopes) and [ADR 0027](0027-multi-machine.md) (the two-machine setup).
@@ -603,7 +606,7 @@ Why this gives "Wi-Fi first, then Tailscale" with no MiniCloud code:
 - Go returns every address listed for the name and sorts them by RFC 6724 with a **stable** sort. The rule that could reorder two IPv4 addresses (rule 9, longest matching prefix) is applied only to IPv6. Two IPv4 addresses therefore keep the file order [Decided: go1.27.4 `net/hosts.go:129`, `net/dnsclient_unix.go:617-628`, `net/addrselect.go:35,183-207`, code reading].
 - Go dials the addresses one after the other and gives each a share of the remaining deadline (`net/dial.go:754-788`, code reading). The worker's HTTP client allows 15 s per request (`internal/worker/client.go:242`), so the home address gets about half of that [Inferred].
 - At home the first address answers. In Durgapur nothing on the home LAN has `192.168.1.25`, because the router reserves it for Zorin [Decided: OD-52 A, ADR-0027 Section 3.3]. *(Correction, 2026-12-23, V3-5h1: Zorin's home router has no DHCP reservation for `192.168.1.25` — no router login. Usually DHCP renews the same lease, so `192.168.1.25` works, but if another home device takes `192.168.1.25`, failure modes F2 and F3 in Section 14.6 apply.)* The connect attempt fails within a few seconds (no ARP answer) [Inferred], and Go tries `100.80.20.31` over Tailscale. Open connections are reused, so this delay is paid only on a new connection.
-- Not run: V3-5g runs both cases on Mint and records how long the fallback takes (planned check).
+- Kolkata Wi-Fi `/readyz` over both addresses and Wi-Fi-off recovery ran on 2026-12-23 (`docs/runs/2026-12-23-two-places.md`). Not run: Durgapur fallback timing and a job over the Tailscale route (planned check).
 
 ### 14.4 Zorin firewall
 
