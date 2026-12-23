@@ -205,17 +205,23 @@ curl --cacert "$HOME/.config/minicloud-tls/ca.crt" https://127.0.0.1:8443/readyz
    ```bash
    MINICLOUD_BACKUP_DIR=~/minicloud-backups/pre-migrate ~/MiniCloud/scripts/backup-db.sh dump
    ```
-2. Build and run forward-only migrations (`./bin/migrate` needs `MINICLOUD_DATABASE_URL` in its environment; read it from `/etc/minicloud/coordinator.service.env` via `systemd-run` so it never appears on a command line):
+2. Build the new binaries:
    ```bash
    cd ~/MiniCloud
    make build
+   ```
+3. Stop the services before running `migrate` (`migrate` locks `jobs` and `attempts` while it runs; queued jobs wait in PostgreSQL during the stop and nothing is lost):
+   ```bash
+   sudo systemctl stop minicloud-worker-local minicloud-coordinator
+   ```
+4. Run forward-only migrations (`./bin/migrate` needs `MINICLOUD_DATABASE_URL` in its environment; read it from `/etc/minicloud/coordinator.service.env` via `systemd-run` so it never appears on a command line):
+   ```bash
    sudo systemd-run --pipe --wait --quiet \
      --property=EnvironmentFile=/etc/minicloud/coordinator.service.env \
      "$PWD/bin/migrate"
    ```
-3. Stop the services, install the new binaries, and start them again:
+5. Install the new binaries and start the services again:
    ```bash
-   sudo systemctl stop minicloud-worker-local minicloud-coordinator
    sudo install -m 0755 -o root -g root bin/coordinator bin/worker /usr/local/lib/minicloud/
    sudo systemctl start minicloud-coordinator minicloud-worker-local
    ```

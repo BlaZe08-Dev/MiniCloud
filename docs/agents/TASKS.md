@@ -26,6 +26,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|---|---|---|
 | V3-GATE-G1 | Close three V3 gate blockers: "coordinator compromised" runbook with `scripts/revoke-all-credentials.sql` (B4), `v1.4.0` rollback run (B3), README from a clean clone (B2) | Claude Code (claude) | Gemini | agent/claude/V3-gate-g1 | done, awaiting audit |
 | V3-RELEASE-DOCS | Prepare v1.5.0: release notes, CHANGELOG, version, checklist, state documents, finished V3 tasks out of Active (docs and version string only) | Claude Code (claude) | Gemini | agent/claude/V3-release-docs | done, awaiting audit |
+| V3-RELEASE-DOCS-audit | Audit v1.5.0 release docs, apply R1-R3 fixes, verify behaviour changes, constants, CHANGELOG, TASKS.md, checklist, and live upgrade/auth-on | Gemini (gemini) | — | agent/gemini/V3-release-docs-audit | done |
 
 ### V3-GATE-G1 — Close three gate blockers (B2, B3, B4)
 - Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V3-gate-g1`, from `origin/main` (`8970e7e`), merged with `c55d04d`. Status: done, awaiting audit.
@@ -37,6 +38,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V3-release-docs`, from `agent/claude/V3-gate-g1` (`74e9196`). Status: done, awaiting audit.
 - Goal: `docs/security/v3-gate.md` Section 7: release notes for a v1.4.0 user, `CHANGELOG.md` `[1.5.0]`, `internal/version` at `v1.5.0`, release checklist, state documents. No tag, no release, no behaviour change. The V3 gate (B6) and the laptop upgrade are not part of it and have not been done.
 - Owned files: `docs/release/v1.5.0-notes.md`, `docs/release/RELEASE_CHECKLIST.md`, `CHANGELOG.md`, `internal/version/version.go`, `Makefile` (version fallback), `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `README.md` (Status), `AGENTS.md` (ADR range), `docs/agents/TASKS.md`, `reports/claude/V3-release-docs.md`.
+
+### V3-RELEASE-DOCS-audit — Audit v1.5.0 release docs and apply R1–R3
+- Builder/Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-release-docs-audit`, from `agent/claude/V3-release-docs` (`6099488`). Status: done (Verdict: APPROVE WITH FIXES APPLIED).
+- Goal: Apply R1 (`docs/release/v1.5.0-notes.md` open test-plan items), R2 (`docs/runbooks/coordinator.md` Section 6 stop-before-migrate order), and R3 (`docs/schema.md` correcting note for `000013`, `000016`, `000017`); verify every Behaviour changes row and constant against `v1.4.0`..`HEAD`, run live Upgrade + Turn authentication on on loopback (`minicloud_gemini_test`), verify CHANGELOG PRs/commits and `TASKS.md` sorted diff, and verify `RELEASE_CHECKLIST.md`.
+- Owned files: `docs/release/v1.5.0-notes.md`, `docs/runbooks/coordinator.md`, `docs/schema.md`, `docs/agents/TASKS.md`, `docs/agents/reviews/V3-release-docs-audit.md`, `reports/gemini/V3-release-docs-audit.md`.
 
 ## Done
 

@@ -568,4 +568,6 @@ Forward-only (`ADR-0010`). Adds partial index `idx_jobs_open ON jobs (id) WHERE 
 
 Forward-only (`ADR-0010`). Adds `audit_events` (`id BIGSERIAL PRIMARY KEY`, `at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()`, `actor_kind TEXT NOT NULL`, `actor_id TEXT NOT NULL`, `event TEXT NOT NULL`, `target TEXT NOT NULL`, `details JSONB NOT NULL DEFAULT '{}'`), with `idx_audit_events_at ON audit_events (at)` for `GET /v1/admin/audit` (newest first) and retention sweeps (oldest first).
 
+*(Note on migrations `000013`, `000016`, and `000017`: their header comments say migrations run at coordinator startup; in fact the coordinator never runs migrations and exits if the schema is behind — run `cmd/migrate` instead. The migration files are left unchanged so existing database checksums stay valid.)*
+
 **Lock order (updated for V2-3c / V3, ADR-0022 Section 7.4, ADR-0025 Section 10 / AM-6):** `jobs -> nodes -> workers -> attempts -> results -> job_events -> audit_events` (`nodes` is locked `FOR NO KEY UPDATE` only for jobs with memory demand, `internal/storage/postgres/admission.go`). Auth/enrollment tables (`api_clients`, `api_tokens`, `enrollment_tokens`, `node_credentials`) are read without locks on the request path; enrollment locks only `enrollment_tokens` and `nodes`, never `jobs` or `attempts`.
