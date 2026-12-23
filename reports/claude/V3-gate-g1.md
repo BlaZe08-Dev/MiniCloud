@@ -84,3 +84,65 @@ Open questions for the orchestrator: none.
 - **Not tested:** a dump that the attacker changed before machine 2 received it. The runbook handles it only by choosing an older dump [designed, not executed].
 - **Finding, Medium, rollback only:** `v1.4.0` ignores `MINICLOUD_AUTH_MODE=on` [executed]. It cannot be fixed in a released version; it is documented in the checklist and disclosed in G-34.
 - **Accepted:** the SQL's audit events carry the actor `cli`, like other local commands. Anyone with database access can write such rows [confirmed by code reading].
+
+# Fix round 1 (V3-GATE-G1-fix1)
+
+Work tip (last commit before this section): `b262fcb`. Date: 2026-12-23. First merged `origin/agent/gemini/V3-gate-g1-audit` (`45f9bd5`).
+
+**Both findings are fixed. The orchestrator reviews; no second audit.**
+
+## F-V3-gate-g1-audit-1 (Blocker): fixed in `d702574`
+
+`scripts/revoke-all-credentials.sql` now locks `IN ACCESS EXCLUSIVE MODE`, and the comment above the lock says what it does and does not cover. Under the old mode the production function `RenewNodeCredential` got a valid new certificate while the SQL was running, 5 of 5 runs [executed].
+
+Which lock protects each path when its transaction has made its check but not yet inserted. All four are tested in `TestRevokeAllSQL_WaitsForCheckedTransaction`, which proves the wait through `pg_locks`, then inserts, commits and expects nothing valid [executed]:
+
+| Path | First lock it takes | The SQL waits on | Safe with the old `EXCLUSIVE`? |
+|---|---|---|---|
+| `RenewNodeCredential` | `ACCESS SHARE` on `node_credentials` (plain `SELECT`) | `node_credentials` | **no** |
+| `Enroll` | `ROW EXCLUSIVE` on `enrollment_tokens` (`UPDATE`) | `enrollment_tokens` | yes |
+| `CreateToken` | `ROW SHARE` on `api_clients` (`FOR SHARE`) | `api_clients` | yes |
+| `BootstrapAdmin` | `SHARE ROW EXCLUSIVE` on `api_clients` | `api_clients` | yes |
+
+`CreateClient`, `CreateEnrollToken` and `ApproveNodeCredential` write in their first statement, so they hold `ROW EXCLUSIVE` from the start [confirmed by code reading].
+
+The test uses the statements of these functions, not the functions, because they cannot be paused between check and insert. `TestRevokeAllSQL_LateRequestsRefused` calls the real `CreateToken`, `Enroll` and `RenewNodeCredential` while the SQL holds its locks: each waits, then is refused [executed].
+
+**Deadlocks.** The repository functions take the audit lock after their credential tables, so they do not form a cycle through it [confirmed by code reading]. `TestRevokeAllSQL_DeadlockAllOrNothing` forces that cycle: PostgreSQL aborted the SQL (`40P01`) and no table changed [executed]. The test also accepts the other side as the victim, but that outcome was not seen. Two real cycles are possible, both resolved the same way [inferred]:
+- `CreateEnrollToken` locks `enrollment_tokens`, then `api_clients` through its foreign key. This was already possible with `EXCLUSIVE`.
+- `AuthenticateToken` reads `api_tokens`, then `api_clients`. This is new with `ACCESS EXCLUSIVE`, and the window is one statement.
+
+The runbook now names `deadlock detected` next to the lock timeout, and says that a running backup also blocks the SQL.
+
+**Limit that no table lock can close.** `CreateEnrollToken` and `CreateClient` do not check again that the admin who asked is still enabled. A request authenticated before the SQL that first touches these tables after it leaves a valid enrollment token or client. Called after the SQL, both succeeded and 2 credentials were valid [executed, temporary test, not committed]. An enrolled node would still need an approval, and a new client has no token. Stopping the coordinator first, as the runbook requires, closes this; the SQL comment and the runbook now give this reason.
+
+**Tests**
+
+- Mutants, in a throwaway worktree (removed); the unchanged file passed before and after:
+
+| Mutant | Result |
+|---|---|
+| back to `EXCLUSIVE`, 5 runs | killed 5 of 5 by `TestRevokeAllSQL_WaitsForCheckedTransaction` (renewal case) |
+| `api_clients` not locked | killed |
+| `enrollment_tokens` not locked | killed |
+| `node_credentials` not locked | killed |
+| `api_tokens` not locked | survived, as in the audit (M1): every new token locks `api_clients` first, so the result is the same |
+
+- Gemini's timing test `TestAudit_RevokeAllSQL_ConcurrentOpsAndExpiredRows`, `-race -count=20`: 20 PASS, 0 FAIL.
+- Gemini's schema 16 test now reads the lock line from the SQL file, so the two cannot differ.
+
+## F-V3-gate-g1-audit-2 (Minor): fixed in `b262fcb`
+
+In `docs/security/v3-gate.md`, G-24 says that V3-5k is merged, and every "question n" label (G-24, G-30, G-32, two rows in Section 4, step 11 in Section 6, answer 3) is replaced by its answer.
+
+Not changed, because the finding does not name them: G-33 ("check again after the V3-5k audit"), the botnet row in Section 5 and the V3-5k line in Section 7 also still speak of V3-5k as not merged.
+
+## Commands run
+
+| Command | Result |
+|---|---|
+| `make gate` (on `b262fcb`) | `PASS 1233 SKIP 277 FAIL 0`, `DB COVERAGE OK`, `GATE PASSED` |
+| `flock ~/.minicloud-heavy.lock make test-db` (on `b262fcb`) | PASS 431, SKIP 0, FAIL 0, exit 0 |
+| `make test-docs` | ok on `b262fcb`; run again after this section, before the push |
+
+Not run: the runbook rehearsal with the changed lock, and nothing on Zorin's real database or Mint.

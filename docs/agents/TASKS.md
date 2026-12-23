@@ -24,15 +24,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| V3-GATE-G1 | Close three V3 gate blockers: "coordinator compromised" runbook with `scripts/revoke-all-credentials.sql` (B4), `v1.4.0` rollback run (B3), README from a clean clone (B2) | Claude Code (claude) | Gemini | agent/claude/V3-gate-g1 | done, awaiting audit |
 | V3-RELEASE-DOCS | Prepare v1.5.0: release notes, CHANGELOG, version, checklist, state documents, finished V3 tasks out of Active (docs and version string only) | Claude Code (claude) | Gemini | agent/claude/V3-release-docs | done, awaiting audit |
 | V3-RELEASE-DOCS-audit | Audit v1.5.0 release docs, apply R1-R3 fixes, verify behaviour changes, constants, CHANGELOG, TASKS.md, checklist, and live upgrade/auth-on | Gemini (gemini) | — | agent/gemini/V3-release-docs-audit | done |
-
-### V3-GATE-G1 — Close three gate blockers (B2, B3, B4)
-- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V3-gate-g1`, from `origin/main` (`8970e7e`), merged with `c55d04d`. Status: done, awaiting audit.
-- Goal: A. `docs/runbooks/coordinator-compromised.md` (ADR-0028 Section 20.4) with one SQL file that revokes every credential, tests, mutation proofs and a rehearsal with real binaries. B. `make test-compat COMPAT_TAG=v1.4.0` on schema 17, default tag updated. C. README "From a clean checkout" run word for word, fixed, and run again. The ten owner answers are in `docs/security/v3-gate.md` Section 8.
-- Owned files: `docs/runbooks/coordinator-compromised.md`, `scripts/revoke-all-credentials.sql`, `internal/storage/postgres/revoke_all_sql_test.go`, `docs/runs/2026-12-23-v3-gate-g1.md`, `README.md` ("Quick start", "From a clean checkout"), `Makefile` (`COMPAT_TAG`, `db-up` message), `scripts/test-compat.sh` (comment), `docs/release/RELEASE_CHECKLIST.md`, `docs/security/v3-gate.md`, `docs/security/threat-model.md` (one row), `docs/adr/0028-operations-backup-metrics.md` (build record), one link each in `docs/runbooks/README.md`, `docs/runbooks/restore.md`, `docs/runbooks/worker-distrust.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-gate-g1.md`.
-- Whoever adds a migration must review `scripts/revoke-all-credentials.sql` for new credentials and raise its version; `TestRevokeAllSQL_MatchesSchema` fails until then.
 
 ### V3-RELEASE-DOCS — Prepare v1.5.0 (docs and version string only)
 - Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V3-release-docs`, from `agent/claude/V3-gate-g1` (`74e9196`). Status: done, awaiting audit.
@@ -283,6 +276,8 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-5h2 | Ordered coordinator URLs in the worker and `mc` (ADR-0028 Section 18.2 RA-6, slice V3-5h part 2) | PR #187, merge commit 45d64bf; builder: Claude Code (`claude`); auditor: Gemini |
 | V3-5h2-audit | Audit V3-5h2 ordered coordinator URLs in the worker and `mc` (RA-6) | PR #187, merge commit 45d64bf; builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
 | V3-5k-audit | Audit V3-5k per-address limits at accept (RA-3) | PR #190, merge commit c4bb9d5; builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
+| V3-GATE-G1 | Close three gate blockers (B2, B3, B4) | PR #192, merge commit 541286e (includes V3-GATE-G1-audit `45f9bd5`); builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
+| V3-GATE-G1-audit | Independent audit of V3-GATE-G1 | PR #192, merge commit 541286e (merged into V3-GATE-G1 as `45f9bd5`); builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
 
 Rows from PR #31 onward were added from `git log --merges`.
 
@@ -1294,6 +1289,18 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - Builder: Gemini (`gemini`). Reviewer: orchestrator. Branch: `agent/gemini/V3-gate-docs`, from `agent/gemini/V3-5k-audit` (`0fa2730`). Status: done, awaiting review.
 - Goal: apply `docs/security/v3-gate.md` Section 3 amendments (except AM-15, AM-8, AM-16) and Section 4 fixes (ADR-0025 5.3 & 8, `remote-worker.md` Step 17+), add missing known limits to `coordinator.md` and `backup.md`, update `README.md` (except "From a clean checkout" and release badge), update `OPEN_DECISIONS.md` (OD-06, OD-13, cross-ref), audit V1 test-plan rows and outdated claims across `docs/`, and update `v3-gate.md` statuses.
 - Owned files: `AGENTS.md` (section 2 SEC-004 line only), `README.md`, `docs/architecture.md`, `docs/protocol.md`, `docs/schema.md`, `docs/roadmap.md`, `docs/fault-injection-plan.md`, `docs/adr/0015-retry-policy-and-failure-classification.md`, `docs/adr/0022-node-capability-model.md`, `docs/adr/0023-resource-aware-placement.md`, `docs/adr/0025-authentication-and-transport-security.md`, `docs/adr/0027-multi-machine.md`, `docs/post-v1/OPEN_DECISIONS.md`, `docs/post-v1/ROADMAP.md`, `docs/runbooks/backup.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/remote-worker.md`, `docs/security/field-limits.md`, `docs/security/test-plan.md`, `docs/security/threat-model.md`, `docs/security/v3-gate.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-gate-docs.md`.
+
+### V3-GATE-G1 — Close three gate blockers (B2, B3, B4)
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V3-gate-g1`, from `origin/main` (`8970e7e`), merged with `c55d04d`. Status: done: PR #192, merge commit 541286e.
+- Goal: A. `docs/runbooks/coordinator-compromised.md` (ADR-0028 Section 20.4) with one SQL file that revokes every credential, tests, mutation proofs and a rehearsal with real binaries. B. `make test-compat COMPAT_TAG=v1.4.0` on schema 17, default tag updated. C. README "From a clean checkout" run word for word, fixed, and run again. The ten owner answers are in `docs/security/v3-gate.md` Section 8.
+- Owned files: `docs/runbooks/coordinator-compromised.md`, `scripts/revoke-all-credentials.sql`, `internal/storage/postgres/revoke_all_sql_test.go`, `docs/runs/2026-12-23-v3-gate-g1.md`, `README.md` ("Quick start", "From a clean checkout"), `Makefile` (`COMPAT_TAG`, `db-up` message), `scripts/test-compat.sh` (comment), `docs/release/RELEASE_CHECKLIST.md`, `docs/security/v3-gate.md`, `docs/security/threat-model.md` (one row), `docs/adr/0028-operations-backup-metrics.md` (build record), one link each in `docs/runbooks/README.md`, `docs/runbooks/restore.md`, `docs/runbooks/worker-distrust.md`, `docs/agents/TASKS.md` (END), `reports/claude/V3-gate-g1.md`.
+- Fix round 1 (V3-GATE-G1-fix1, 2026-12-23): merged the audit branch (`45f9bd5`); the SQL locks with `ACCESS EXCLUSIVE`, with deterministic tests for renewal, enrollment, token creation and bootstrap, late requests and a deadlock (F-V3-gate-g1-audit-1); question labels in `docs/security/v3-gate.md` replaced by the answers (F-V3-gate-g1-audit-2).
+- Whoever adds a migration must review `scripts/revoke-all-credentials.sql` for new credentials and raise its version; `TestRevokeAllSQL_MatchesSchema` fails until then.
+
+### V3-GATE-G1-audit — Independent audit of V3-GATE-G1
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-gate-g1-audit`, from `agent/claude/V3-gate-g1` (`74e9196`). Status: done: merged into V3-GATE-G1 (`45f9bd5`), PR #192, merge commit 541286e.
+- Goal: Fix O1 (check GitHub and verify untagged/unsigned release commit before cloning) and O2 (remove Zorin's SSH key from Mint's `~/.ssh/authorized_keys` in Step 1) in `docs/runbooks/coordinator-compromised.md`; independently audit `scripts/revoke-all-credentials.sql` and all 16 migrations, concurrent races, expired rows, and `psql` without `ON_ERROR_STOP`; kill 6+ new mutants; audit runbook commands/flags/units/anchors; run README "From a clean checkout" in a new clone with an isolated second instance; run `make test-compat COMPAT_TAG=v1.4.0` and verify `v1.4.0` ignores `MINICLOUD_AUTH_MODE`; audit `docs/security/v3-gate.md`.
+- Owned files: `docs/runbooks/coordinator-compromised.md` (O1, O2 text fixes), `internal/storage/postgres/zz_audit_v3_gate_g1_test.go`, `docs/agents/reviews/V3-gate-g1-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-gate-g1-audit.md`.
 
 ## Not started, not approved
 

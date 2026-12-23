@@ -22,8 +22,12 @@ BEGIN
     END IF;
 END $$;
 
--- Waits for, and then blocks, every path that could add a credential.
-LOCK TABLE api_clients, api_tokens, enrollment_tokens, node_credentials IN EXCLUSIVE MODE;
+-- Waits for every open transaction that has read or written one of these tables, then blocks new ones.
+-- ACCESS EXCLUSIVE, because a weaker lock does not wait for a plain SELECT: a renewal that had already
+-- checked its old certificate could add a valid new one after this file. It cannot stop a request that
+-- was authenticated before this file and first uses these tables after it (a new client or enrollment
+-- token), so the coordinator must be stopped. On a deadlock or lock timeout nothing is changed.
+LOCK TABLE api_clients, api_tokens, enrollment_tokens, node_credentials IN ACCESS EXCLUSIVE MODE;
 -- auditInsertLockID (internal/storage/postgres/audit.go): audit ids become visible in order.
 SELECT pg_advisory_xact_lock(x'4d434175646974'::bigint) AS audit_lock;
 

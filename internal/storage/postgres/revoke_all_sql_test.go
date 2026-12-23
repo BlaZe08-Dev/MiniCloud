@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -322,6 +323,184 @@ func TestRevokeAllSQL_RefusesOtherSchemaVersion(t *testing.T) {
 	}
 }
 
+// waitForLock returns once a session waits for a lock that matches where, and fails if the file ends first.
+func waitForLock(ctx context.Context, t *testing.T, pool *pgxpool.Pool, done <-chan error, where string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		select {
+		case err := <-done:
+			t.Fatalf("the file did not wait for the open transaction (result: %v)", err)
+		default:
+		}
+		var waiting bool
+		must(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND `+where+`)`).Scan(&waiting))
+		if waiting {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the file did not wait for the open transaction")
+		}
+	}
+}
+
+// stillValid counts the credentials of all four kinds that are not revoked.
+const stillValid = `SELECT (SELECT count(*) FROM api_clients WHERE disabled_at IS NULL) + (SELECT count(*) FROM api_tokens WHERE revoked_at IS NULL)
+	+ (SELECT count(*) FROM enrollment_tokens WHERE revoked_at IS NULL) + (SELECT count(*) FROM node_credentials WHERE revoked_at IS NULL)`
+
+// auditLockWait matches a wait for auditInsertLockID.
+const auditLockWait = `locktype = 'advisory' AND (classid::bigint << 32 | objid::bigint) = x'4d434175646974'::bigint`
+
+// TestRevokeAllSQL_WaitsForCheckedTransaction: a transaction that has made its check but not yet inserted
+// its credential when the file starts is waited for, on the table named, and nothing stays valid.
+// The statements are those of the repository functions, which cannot be paused between check and insert.
+func TestRevokeAllSQL_WaitsForCheckedTransaction(t *testing.T) {
+	const newToken = `INSERT INTO api_tokens (id, client_id, token_hash, expires_at) VALUES ('tok_late', '%s', sha256('late'), now() + interval '1 hour')`
+	const newCred = `INSERT INTO node_credentials (serial, node_id, fingerprint_sha256, state, approved_at, not_before, not_after)
+		SELECT 'abcdef', node_id, sha256('late'), %s, now(), now() + interval '1 hour' FROM node_credentials WHERE serial = '%s'`
+	for _, tc := range []struct {
+		name, table string
+		check       func(f *revokeAllFixture) string
+		insert      func(f *revokeAllFixture) []string
+	}{
+		{"RenewNodeCredential", "node_credentials",
+			func(f *revokeAllFixture) string {
+				return `SELECT 1 FROM node_credentials WHERE serial = '` + f.approved.Serial + `' AND state = 'approved' AND revoked_at IS NULL AND not_after > now()`
+			},
+			func(f *revokeAllFixture) []string {
+				return []string{fmt.Sprintf(newCred, "'approved', now()", f.approved.Serial)}
+			}},
+		{"Enroll", "enrollment_tokens",
+			func(f *revokeAllFixture) string {
+				return `UPDATE enrollment_tokens SET used_at = now(), used_by_node = '` + f.approved.NodeID + `' WHERE id = 'et_bound' AND used_at IS NULL AND revoked_at IS NULL`
+			},
+			func(f *revokeAllFixture) []string {
+				return []string{fmt.Sprintf(newCred, "'pending', NULL", f.approved.Serial)}
+			}},
+		{"CreateToken", "api_clients",
+			func(*revokeAllFixture) string {
+				return `SELECT id, disabled_at FROM api_clients WHERE name = 'user' AND disabled_at IS NULL FOR SHARE`
+			},
+			func(*revokeAllFixture) []string { return []string{fmt.Sprintf(newToken, "cl_user")} }},
+		{"BootstrapAdmin", "api_clients",
+			func(*revokeAllFixture) string { return `LOCK TABLE api_clients IN SHARE ROW EXCLUSIVE MODE` },
+			func(*revokeAllFixture) []string {
+				return []string{`INSERT INTO api_clients (id, name, scopes) VALUES ('cl_late', 'late', '{admin}')`, fmt.Sprintf(newToken, "cl_late")}
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRevokeAllFixture(t)
+			ctx := context.Background()
+			tx, err := f.pool.Begin(ctx)
+			must(t, err)
+			defer tx.Rollback(ctx)
+			tag, err := tx.Exec(ctx, tc.check(f))
+			must(t, err)
+			if tag.RowsAffected() != 1 && tc.name != "BootstrapAdmin" {
+				t.Fatalf("control: the check found %d rows, want 1", tag.RowsAffected())
+			}
+			done := make(chan error, 1)
+			go func() { _, err := runRevokeAll(ctx, t, f.pool); done <- err }()
+			waitForLock(ctx, t, f.pool, done, `relation = '`+tc.table+`'::regclass`)
+			for _, sql := range tc.insert(f) {
+				tag, err := tx.Exec(ctx, sql)
+				must(t, err)
+				if tag.RowsAffected() != 1 {
+					t.Fatalf("inserted %d rows, want 1", tag.RowsAffected())
+				}
+			}
+			must(t, tx.Commit(ctx))
+			must(t, <-done)
+			var valid int
+			must(t, f.pool.QueryRow(ctx, stillValid).Scan(&valid))
+			if valid != 0 {
+				t.Errorf("%d credentials still valid, want 0", valid)
+			}
+		})
+	}
+}
+
+// TestRevokeAllSQL_LateRequestsRefused: requests that start while the file holds its locks wait, then see
+// the revocation. The file is held at its last lock, the audit lock, by another audited transaction.
+func TestRevokeAllSQL_LateRequestsRefused(t *testing.T) {
+	f := newRevokeAllFixture(t)
+	ctx, r := context.Background(), f.repo
+	tx, err := f.pool.Begin(ctx)
+	must(t, err)
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(x'4d434175646974'::bigint)`)
+	must(t, err)
+	done := make(chan error, 1)
+	go func() { _, err := runRevokeAll(ctx, t, f.pool); done <- err }()
+	waitForLock(ctx, t, f.pool, done, auditLockWait)
+
+	_, hash, err := storage.NewAPIToken()
+	must(t, err)
+	var late []func() // read after the commit: a failed wait must not block the rollback
+	for _, tc := range []struct {
+		table string
+		call  func() error
+		want  error
+	}{
+		{"api_clients", func() error {
+			return r.CreateToken(ctx, "user", &storage.APIToken{ID: "tok_late", Hash: hash}, time.Hour)
+		}, storage.ErrClientDisabled},
+		{"enrollment_tokens", func() error {
+			return r.Enroll(ctx, f.unusedEnroll, "late", storagetest.NewTestCred(storagetest.EnrollNodeID(9)))
+		}, storage.ErrEnrollTokenInvalid},
+		{"node_credentials", func() error {
+			return r.RenewNodeCredential(ctx, f.approved.Serial, storagetest.NewTestCred(f.approved.NodeID))
+		}, storage.ErrCredentialNotApproved},
+	} {
+		res := make(chan error, 1)
+		go func() { res <- tc.call() }()
+		waitForLock(ctx, t, f.pool, done, `relation = '`+tc.table+`'::regclass`)
+		late = append(late, func() {
+			if err := <-res; !errors.Is(err, tc.want) {
+				t.Errorf("late request on %s: %v, want %v", tc.table, err, tc.want)
+			}
+		})
+	}
+	must(t, tx.Commit(ctx))
+	must(t, <-done)
+	for _, check := range late {
+		check()
+	}
+}
+
+// TestRevokeAllSQL_DeadlockAllOrNothing: a transaction that holds the audit lock and then needs a table
+// the file has locked is a deadlock. PostgreSQL aborts one of the two; the file does everything or nothing.
+func TestRevokeAllSQL_DeadlockAllOrNothing(t *testing.T) {
+	f := newRevokeAllFixture(t)
+	ctx := context.Background()
+	before := snapshotTables(ctx, t, f.pool)
+	tx, err := f.pool.Begin(ctx)
+	must(t, err)
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(x'4d434175646974'::bigint)`)
+	must(t, err)
+	done := make(chan error, 1)
+	go func() { _, err := runRevokeAll(ctx, t, f.pool); done <- err }()
+	waitForLock(ctx, t, f.pool, done, auditLockWait)
+	_, apiErr := tx.Exec(ctx, `SELECT 1 FROM api_clients`)
+	must(t, tx.Rollback(ctx))
+	fileErr := <-done
+	t.Logf("file: %v; other transaction: %v", fileErr, apiErr)
+	if (fileErr == nil) == (apiErr == nil) {
+		t.Fatal("want exactly one side aborted")
+	}
+	if fileErr != nil {
+		if got := changedTables(before, snapshotTables(ctx, t, f.pool)); len(got) != 0 {
+			t.Errorf("the aborted file changed %v", got)
+		}
+		return
+	}
+	var valid int
+	must(t, f.pool.QueryRow(ctx, stillValid).Scan(&valid))
+	if valid != 0 {
+		t.Errorf("%d credentials still valid, want 0", valid)
+	}
+}
+
 // TestRevokeAllSQL_WaitsForOpenTransaction: a token whose insert has not committed yet when the file
 // starts is revoked too.
 func TestRevokeAllSQL_WaitsForOpenTransaction(t *testing.T) {
@@ -335,16 +514,7 @@ func TestRevokeAllSQL_WaitsForOpenTransaction(t *testing.T) {
 	must(t, err)
 	done := make(chan error, 1)
 	go func() { _, err := runRevokeAll(ctx, t, f.pool); done <- err }()
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		var waiting bool
-		must(t, f.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND relation IN ('api_clients'::regclass, 'api_tokens'::regclass))`).Scan(&waiting))
-		if waiting {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the file did not wait for the open transaction")
-		}
-	}
+	waitForLock(ctx, t, f.pool, done, `relation IN ('api_clients'::regclass, 'api_tokens'::regclass)`)
 	must(t, tx.Commit(ctx))
 	must(t, <-done)
 	if _, err := f.repo.AuthenticateToken(ctx, hash); !errors.Is(err, storage.ErrTokenRevoked) {
