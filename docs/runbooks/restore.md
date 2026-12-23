@@ -51,12 +51,15 @@ time ./scripts/restore-drill.sh --serve ~/minicloud-backups/minicloud-<UTC>-sche
 ```
 
 **A dump from Mint's `archive/`** has only the `.dump` and `.dump.sha256`: `backup-db.sh copy` never sends the
-`.counts` file, and the mover archives only those two (see [the backup runbook](backup.md)). Copy both to
-`~/minicloud-restore/` on Zorin (time the copy), then run the drill with `--no-counts`:
+`.counts` file, and the mover archives only those two (see [the backup runbook](backup.md)). On Mint, copy both to
+`~/minicloud-restore/` on Zorin (time the copy), then on Zorin run the drill in a fresh terminal without `mc.env`
+loaded and pass `--no-counts` (verified on 2026-12-23, [restore drill record](../runs/2026-12-23-restore-drill.md)):
 
 ```bash
-mkdir -p -m 0700 ~/minicloud-restore
-# copy minicloud-<UTC>-schema<N>.dump and minicloud-<UTC>-schema<N>.dump.sha256 from Mint into it   [Not run: needs Mint]
+# On Mint:
+tar -cf - <dump> <dump>.sha256 | ssh <user>@<machine 1> 'mkdir -p -m 700 minicloud-restore && tar -xf - -C minicloud-restore'
+
+# On Zorin (in a fresh terminal without mc.env loaded):
 time ./scripts/restore-drill.sh --serve --no-counts ~/minicloud-restore/minicloud-<UTC>-schema<N>.dump
 ```
 

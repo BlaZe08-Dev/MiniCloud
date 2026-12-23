@@ -42,19 +42,16 @@ Expected: `minicloud-<UTC time>-schema<N>.dump` with `.sha256` and `.counts` nex
 ## Part 3: SMB credentials and mounts (owner setup, `sudo` once)
 
 The drop box is the Samba share `minicloud-incoming` on Mint, reached through its own account `mcbackup`
-(ADR 0028 Section 20.1); not the owner's own Samba account. The password lives only in this file:
+(ADR 0028 Section 20.1); not the owner's own Samba account. Set the share password with letters and digits only,
+and write `/etc/minicloud/smb-backup.cred` using `read -rs` (so no password appears on a command line or in shell history):
 
 ```bash
 sudo install -d -m 0755 /etc/minicloud
-sudo install -m 0600 -o root -g root /dev/null /etc/minicloud/smb-backup.cred
-sudoedit /etc/minicloud/smb-backup.cred
-```
-
-with exactly these lines (the format `mount.cifs` reads through `credentials=`):
-
-```text
-username=mcbackup
-password=<the mcbackup Samba password>
+read -rs -p "mcbackup password: " pw; echo
+printf 'username=mcbackup\npassword=%s\n' "$pw" | sudo tee /etc/minicloud/smb-backup.cred >/dev/null
+unset pw
+sudo chown root:root /etc/minicloud/smb-backup.cred
+sudo chmod 0600 /etc/minicloud/smb-backup.cred
 ```
 
 Two `/etc/fstab` lines for the same share, home Wi-Fi first, Tailscale second, both mounted on demand by systemd:
@@ -74,6 +71,7 @@ ls -la /mnt/mint-lan/    # at home; /mnt/mint-ts when away
 - `cache=none` makes the script's read-back check the bytes Mint holds, not Zorin's page cache.
 - `uid=`, `dir_mode=`, `file_mode=` only change what Zorin shows; Mint's share settings protect the files.
 - The script never mounts anything and never reads the credentials file.
+- If `ls /mnt/mint-lan/` only says `"No such device"`, check `dmesg`: `STATUS_LOGON_FAILURE` means a wrong password in `/etc/minicloud/smb-backup.cred` (or mismatched Samba password on Mint).
 
 **Marker file (owner setup, on Mint, once):** create `/srv/minicloud/incoming/.minicloud-backup-target`, empty.
 The copy uses only a destination that shows this file, so a mount that failed (an empty local directory) is
@@ -127,7 +125,7 @@ tail -n 3 ~/minicloud-backups/sent.list
 | `dump written: <name>` | Local dump done and checked. |
 | `sent: <name>` | Written, read back, checksum written last, recorded in `sent.list`: the dump is off the laptop. |
 | `copy destination skipped (unreachable or no marker): <dir>` | That mount did not answer within its timeout or shows no marker; the next one is tried. |
-| `offsite copy failed: no reachable destination` | No drop box reachable (Mint off, Tailscale down). Local dumps stay; the copy unit fails; the hourly timer retries. |
+| `offsite copy failed: no reachable destination` | No drop box reachable (Mint off, Tailscale down). Normal while machine 2 is off; local dumps stay, the copy unit fails, and the next hourly timer run sends the dump once machine 2 is back. |
 | `offsite copy stale since <UTC time>` | Nothing delivered for over 24 hours. Fix the path to Mint. |
 | `kept past 7 days, not in the sent list: <name>` | Retention keeps a dump that never reached Mint. It goes once it is sent. |
 | `read-back of <name> does not match its checksum` | The copy on Mint was wrong and was removed; the next run sends it again. |
