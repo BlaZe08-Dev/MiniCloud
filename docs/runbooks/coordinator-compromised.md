@@ -131,7 +131,7 @@ The attacker has the old CA key and can sign certificates with it. A new CA make
 
 ## Step 6: Revoke every credential
 
-Rehearsed; `[Not run]` on Zorin. **Generic.** The coordinator must **not** be running.
+Rehearsed; `[Not run]` on Zorin. **Generic.** The coordinator must **not** be running: a request it has already accepted could still create a new client or enrollment token after the revocation.
 
 The attacker had the database, so every token in it counts as stolen.
 
@@ -156,7 +156,7 @@ The attacker had the database, so every token in it counts as stolen.
    **`still_valid` must be `0` in all four rows.** Your other numbers will differ. The jobs and their history are not touched.
 
    - `REFUSED: the database is at schema version ...`: nothing was changed. Run `./bin/migrate` from this same checkout, then run the command again.
-   - `canceling statement due to lock timeout`: nothing was changed. Something is still connected; stop the coordinator and run the command again.
+   - `canceling statement due to lock timeout` or `deadlock detected`: nothing was changed. Something is still connected, for example the coordinator or a running backup. Stop the coordinator, let the backup finish, and run the command again.
    - You may run it twice; the second run changes nothing. **After sub-step 2 do not run it again**: it would also revoke your new token.
 2. Make the new admin token. Use a new name, because the old name stays in the history:
 

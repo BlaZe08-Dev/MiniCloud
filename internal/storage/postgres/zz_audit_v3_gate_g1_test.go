@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -156,7 +157,11 @@ func TestAudit_RevokeAllSQL_NoOnErrorStop_Schema16(t *testing.T) {
 		t.Fatal("expected DO block to fail")
 	}
 	// Subsequent statements in psql without ON_ERROR_STOP continue to run in aborted tx state:
-	_, lockErr := conn.Exec(ctx, `LOCK TABLE api_clients, api_tokens, enrollment_tokens, node_credentials IN EXCLUSIVE MODE`)
+	lockLine := regexp.MustCompile(`(?m)^LOCK TABLE .*;$`).FindString(revokeAllSQL(t))
+	if lockLine == "" {
+		t.Fatal("no LOCK TABLE line in scripts/revoke-all-credentials.sql")
+	}
+	_, lockErr := conn.Exec(ctx, lockLine)
 	if lockErr == nil || !strings.Contains(lockErr.Error(), "current transaction is aborted") {
 		t.Errorf("expected 25P02 aborted transaction, got %v", lockErr)
 	}
