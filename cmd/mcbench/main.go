@@ -28,8 +28,11 @@ func main() {
 }
 
 func run(args []string) error {
+	if isLoadScenario(args) {
+		return runLoad(args, os.Stdout)
+	}
 	fs := flag.NewFlagSet("mcbench", flag.ContinueOnError)
-	scenario := fs.String("scenario", "s1", "s1, s2, s3, s4, s5, s6")
+	scenario := fs.String("scenario", "s1", "s1, s2, s3, s4, s5, s6, load (own flags: -scenario load -h)")
 	dbURL := fs.String("db-url", os.Getenv("MINICLOUD_TEST_DATABASE_URL"), "own database URL (127.0.0.1:5433 only)")
 	allowedDB := fs.String("allowed-db", "", "the only database name this run may use (required)")
 	start := fs.Bool("start", true, "start coordinator and workers from -bin-dir; false targets -coordinator-url")

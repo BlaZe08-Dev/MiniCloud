@@ -1,0 +1,55 @@
+package coordinator
+
+// Added by cmd/mcbench (scenario load) through `go build -overlay`; never part of a normal build. It
+// replaces Service.mu by a mutex that adds up how long it is held and waited for, and answers every
+// connection to the unix socket MCBENCH_LOCKSTAT with "<held ns> <waited ns> <locks>".
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type lockstatMutex struct {
+	mu    sync.Mutex
+	since time.Time
+}
+
+var lockHeld, lockWaited, lockCount atomic.Int64
+
+func (m *lockstatMutex) Lock() {
+	t := time.Now()
+	m.mu.Lock()
+	m.since = time.Now()
+	lockWaited.Add(int64(m.since.Sub(t)))
+	lockCount.Add(1)
+}
+
+func (m *lockstatMutex) Unlock() {
+	lockHeld.Add(int64(time.Since(m.since)))
+	m.mu.Unlock()
+}
+
+func init() {
+	path := os.Getenv("MCBENCH_LOCKSTAT")
+	if path == "" {
+		return
+	}
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		panic(err)
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			fmt.Fprintf(c, "%d %d %d\n", lockHeld.Load(), lockWaited.Load(), lockCount.Load())
+			c.Close()
+		}
+	}()
+}
