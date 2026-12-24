@@ -83,3 +83,48 @@ OD-22 decision stands: no smoothing now (thresholds are placeholders; the drop f
 Not measured (not exposed by the API): cool-down hits, the three coordinator cost series, decline reasons in `-real`. Known notes (`[Proposed]`, unproven):
 - `get node: HTTP 404` startup case in `s6 -real` (`F-BENCH-FIX-2-audit-2`: safe, cleans up, writes nothing; cause unproven — Gemini suspects a Ctrl-C before node registration, or a normal startup race).
 - 16 `HTTP 503 NO_WORKERS_AVAILABLE` poll errors seen once in script 5 of run 1 (0 in run 2 and 0 in the after-fix run; cause unproven).
+
+### load results
+Files: `load-20261224-a002641.json` and `.md` (108 cells, every raw value), `load-limits-20261224-a002641.txt` (output of `-load-limits`). Commit `a002641`, clean worktree, 2026-12-24, one laptop (Ryzen 7 7445HS, 12 logical cores, 15 GiB RAM, PostgreSQL 16.16), policy `round_robin`, 4 slots per worker, 3 repetitions of 60 s. Loopback without authentication unless a row says mTLS. No setting was changed: loopback is exempt from the connection limits. The owner's own coordinator and worker kept running (0.02 cores, their database connections 0.02 cores).
+
+| Workers | A new job starts within (95 of 100 jobs, at 5 jobs/s) | Jobs per second (500 waiting, `echo`) | In plain words |
+|---|---|---|---|
+| 2 | 0.2 s | 108 | good |
+| 10 | 0.2 s | 115 | good |
+| 25 | 0.2 s | 116 | good |
+| 50 | 0.2 s | 110 | good for users; the idle limit of the lock is passed |
+| 100 | 0.2 s | 92 | good for users; the lock is almost always taken, no reserve |
+| 200 | 1.2 s | 62 | slow |
+| 500 | 3.2 s | 27 | slow |
+| 1000 | 4.4 s (22.8 s in the void repetition) | 23 (12 in the void repetition) | slow; requests time out in some repetitions |
+| 50, mTLS | 0.2 s | not measured | good for users; the idle limits of the lock and of PostgreSQL are passed |
+| 1000, mTLS | - | not measured | broken: only 258 to 299 workers could register in 60 s |
+
+The generated table calls every `burst` row "good" because the plan has no limit for a burst; the falling jobs per second above are the better reading.
+
+Largest measured number of workers inside each limit (medians, without mTLS):
+
+| Measure | Limit | Inside up to | Next size |
+|---|---|---|---|
+| M1 lock held, idle | 30% | 25 (22.1%) | 50: 41.3% |
+| M2 start p95, 1 job/s | 1 s | 200 (0.96 s; one of 3 repetitions 1.04 s) | 500: 2.8 s |
+| M2 start p95, 5 jobs/s | 1 s | 100 (0.22 s) | 200: 1.18 s |
+| M3 result p95, 5 jobs/s | 250 ms | 100 (20 ms) | 200: 455 ms |
+| M4 lost attempts | 0 | 1000 | - |
+| M5 PostgreSQL, idle | 0.25 cores | 50 (0.23) | 100: 0.67 |
+
+With mTLS, 50 workers are outside M1 (45.5%) and M5 (0.38 cores) and inside M2, M3 and M4.
+
+**What limits it first: the one lock in the coordinator (`Service.mu`), held during database calls.**
+- With 100 idle workers it is held 96.9% of the time, from 200 on 99.8%; 99.7 of these 99.8 points are database calls.
+- It then serves about 320 to 420 polls per second from idle workers, however many ask. 100 workers would ask about 490 times.
+- At 200 workers and 5 jobs/s a result takes 337 ms in the coordinator on average, and 2.9 ms of that is its database call. Nearly all the rest is waiting for the lock.
+- The processor is not the limit: in the cells without mTLS PostgreSQL used at most 0.83 cores (median), the coordinator 0.42 and the simulation 0.28 of 12.
+- One lock takes longer when it is contended (1.7 ms at 50 idle workers, 2.3 ms at 100). The cause was not examined.
+- In a burst, idle polls and results compete for the same lock. That would explain why more workers finish fewer jobs per second [guess].
+
+**Void and broken cells.** 2 of 108 are void: `rate5` and `burst`, both 1,000 workers, repetition 2. The recorded reason "the harness saw 298 results of 299" (and 496 of 500) sounds like a fault of the tool, but the raw data shows overload: about 1,100 requests in each cell ended with `deadline_exceeded` (HTTP 503). A result was stored, its answer was lost, and the retry was refused because the job was already finished (1 and 4 times). No job was left unfinished and no attempt was lost. **The medians at 1,000 workers leave out these two worst repetitions, so they look better than the truth.** All 6 mTLS cells with 1,000 workers are broken: a registration waits about 8.5 s, longer than the 8 s request limit, and the worker tries again without end. No void cell was at 500, so 1,000 was run as planned.
+
+**Default settings** (other addresses than loopback, mTLS): from one address 64 of 80 workers registered (`MINICLOUD_MAX_CONNS_PER_ADDRESS`); with that limit off 189 of 280, with `MINICLOUD_MAX_CONNS` reached and 67 registrations timed out. The worker sees only `EOF`; the reason is only in the coordinator log. Waiting jobs: `429 RATE_LIMITED` after 887 quick submissions, `429 QUEUE_LIMIT` after 1,000 with authentication, `503 QUEUE_FULL` after 10,000 without.
+
+**What this does not tell:** other computers, real networks, real jobs (`echo` does nothing), more than 5 jobs per second as a steady rate, and how many workers mTLS carries between 50 and 1,000. Workers, coordinator and PostgreSQL shared one laptop. The measured coordinator has two extra clock reads per lock.
