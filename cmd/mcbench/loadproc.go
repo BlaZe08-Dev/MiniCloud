@@ -17,7 +17,7 @@ import (
 	"strings"
 )
 
-//go:embed lockstat.go.txt
+//go:embed lockstat_overlay.txt
 var lockstatSource []byte
 
 var serviceMu = regexp.MustCompile(`(?m)^(\tmu\s+)sync\.Mutex$`)
