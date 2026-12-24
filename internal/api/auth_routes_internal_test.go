@@ -59,8 +59,8 @@ func TestAuth_EveryRouteNeedsACredential(t *testing.T) {
 	if !slices.Equal(open, want) {
 		t.Fatalf("open routes = %v\nwant %v", open, want)
 	}
-	if len(s.access) != 34 {
-		t.Fatalf("%d routes registered, want 34 (17 existing + 6 V3-2b admin + 5 V3-2c admin + 3 enroll + 1 V3-2f audit + 2 V3-3b drain); update this walk for a new route", len(s.access))
+	if len(s.access) != 35 {
+		t.Fatalf("%d routes registered, want 35 (17 existing + 6 V3-2b admin + 5 V3-2c admin + 3 enroll + 1 V3-2f audit + 2 V3-3b drain + 1 V4-S1 job list); update this walk for a new route", len(s.access))
 	}
 
 	for pattern, a := range s.access {
@@ -75,7 +75,7 @@ func TestAuth_EveryRouteNeedsACredential(t *testing.T) {
 			t.Errorf("%s without a credential: %d (health=%v, open=%v)", pattern, resp.StatusCode, health, a.open)
 		}
 	}
-	for _, p := range []string{"/v1/nope", "/v1/admin/audit", "/v1/jobs"} { // unknown path; unbuilt admin route; wrong method
+	for _, p := range []string{"/v1/nope", "/v1/admin/audit", "/v1/jobs"} { // unknown path; an admin route; the job list
 		resp, err := http.Get(ts.URL + p)
 		if err != nil {
 			t.Fatal(err)

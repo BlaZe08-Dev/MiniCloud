@@ -243,7 +243,7 @@ func TestMetrics_CountsRequestsJobsAttemptsAndLimits(t *testing.T) {
 	e.must(e.do("POST", "/v1/jobs", c2, echoJob), http.StatusCreated)
 	e.must(e.do("POST", "/v1/jobs", c3, echoJob), http.StatusServiceUnavailable) // global open jobs (2)
 	e.must(e.do("POST", "/v1/jobs", c1, echoJob), http.StatusTooManyRequests)    // rate: burst 2 used
-	e.do("GET", "/v1/jobs", "", "")                                              // missing
+	e.do("DELETE", "/v1/jobs", "", "")                                           // missing; no such route
 	e.do("GET", "/v1/workers", "Bearer-less", "")                                // malformed
 	e.do("GET", "/v1/workers", "mct_"+strings.Repeat("B", 43), "")               // token unknown
 
