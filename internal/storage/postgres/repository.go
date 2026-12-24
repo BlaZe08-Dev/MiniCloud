@@ -253,6 +253,68 @@ func (r *Repository) CreateJob(ctx context.Context, job *domain.Job) error {
 	return nil
 }
 
+// The ListJobs statements: one fixed text per filter, so each can use its index (000018 for an owner,
+// idx_jobs_created_at otherwise). $1 limit, $2 and $3 cursor, then the state and the owner.
+const (
+	listJobsOwnerSQL = `SELECT id, task_type, state, created_at, updated_at FROM jobs
+		WHERE owner_client_id = $4 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT $1`
+	listJobsOwnerStateSQL = `SELECT id, task_type, state, created_at, updated_at FROM jobs
+		WHERE state = $4 AND owner_client_id = $5 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT $1`
+	listJobsOwnerlessSQL = `SELECT id, task_type, state, created_at, updated_at FROM jobs
+		WHERE owner_client_id IS NULL AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT $1`
+	listJobsOwnerlessStateSQL = `SELECT id, task_type, state, created_at, updated_at FROM jobs
+		WHERE state = $4 AND owner_client_id IS NULL AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT $1`
+	listJobsAllSQL = `SELECT id, task_type, state, created_at, updated_at FROM jobs
+		WHERE (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT $1`
+	listJobsAllStateSQL = `SELECT id, task_type, state, created_at, updated_at FROM jobs
+		WHERE state = $4 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT $1`
+)
+
+type rowsQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+func queryJobList(ctx context.Context, db rowsQuerier, q storage.JobListQuery) (pgx.Rows, error) {
+	at, id := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), "" // the first page: after a job that is newer than all
+	if q.After != nil {
+		at, id = q.After.CreatedAt, q.After.ID
+	}
+	state := string(q.State)
+	switch {
+	case q.AllOwners && state == "":
+		return db.Query(ctx, listJobsAllSQL, q.Limit, at, id)
+	case q.AllOwners:
+		return db.Query(ctx, listJobsAllStateSQL, q.Limit, at, id, state)
+	case q.Owner == nil && state == "":
+		return db.Query(ctx, listJobsOwnerlessSQL, q.Limit, at, id)
+	case q.Owner == nil:
+		return db.Query(ctx, listJobsOwnerlessStateSQL, q.Limit, at, id, state)
+	case state == "":
+		return db.Query(ctx, listJobsOwnerSQL, q.Limit, at, id, *q.Owner)
+	}
+	return db.Query(ctx, listJobsOwnerStateSQL, q.Limit, at, id, state, *q.Owner)
+}
+
+// ListJobs returns one page of job summaries, newest first.
+func (r *Repository) ListJobs(ctx context.Context, q storage.JobListQuery) ([]*storage.JobSummary, error) {
+	defer r.observe("ListJobs", time.Now())
+	if q.Limit < 1 || q.Limit > storage.MaxJobPageSize {
+		return nil, domain.ErrInvalidRequest
+	}
+	rows, err := queryJobList(ctx, r.pool, q)
+	if err != nil {
+		return nil, mapPgError(err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*storage.JobSummary, error) {
+		var j storage.JobSummary
+		return &j, row.Scan(&j.ID, &j.TaskType, &j.State, &j.CreatedAt, &j.UpdatedAt)
+	})
+	if err != nil {
+		return nil, mapPgError(err)
+	}
+	return out, nil
+}
+
 // GetJob retrieves a job by ID, including its associated terminal result if one exists.
 func (r *Repository) GetJob(ctx context.Context, id string) (*domain.Job, error) {
 	defer r.observe("GetJob", time.Now())

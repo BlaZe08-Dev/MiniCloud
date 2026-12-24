@@ -228,6 +228,12 @@ curl --cacert "$HOME/.config/minicloud-tls/ca.crt" https://127.0.0.1:8443/readyz
    sudo systemctl start minicloud-coordinator minicloud-worker-local
    ```
 
+**Emergency revocation before upgrading:** `scripts/revoke-all-credentials.sql` checks for the schema version of the checkout that holds it. If this repository has already pulled a newer migration (for example schema `18`) while the live database is still on the older installed version (for example `v1.5.0`, schema `17`), the file on disk answers `REFUSED` and changes nothing. Run the file from the **installed** version instead:
+
+```bash
+git show v1.5.0:scripts/revoke-all-credentials.sql | docker exec -i minicloud-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d minicloud'
+```
+
 ---
 
 ## 7. Known limit: single coordinator (no failover)

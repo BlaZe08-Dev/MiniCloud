@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -94,6 +95,11 @@ func handleAdmin(args []string) {
 		exitFunc(1)
 		return
 	}
+	finish(err)
+}
+
+// finish reports a command's error and exits; nil does nothing.
+func finish(err error) {
 	if err != nil {
 		fmt.Fprintf(stderr, "Error: %v\n", err)
 		if errors.Is(err, errDrainWaitTimeout) {
@@ -109,6 +115,20 @@ func orDash(v any) any {
 		return "-"
 	}
 	return v
+}
+
+// httpError is an answer outside 2xx.
+type httpError struct {
+	status int
+	body   string // sanitized
+}
+
+func (e *httpError) Error() string { return fmt.Sprintf("HTTP %d: %s", e.status, e.body) }
+
+// answered reports whether err is an HTTP answer with one of the statuses.
+func answered(err error, statuses ...int) bool {
+	var he *httpError
+	return errors.As(err, &he) && slices.Contains(statuses, he.status)
 }
 
 // adminDo sends one admin request and returns the body of a 2xx answer.
@@ -138,7 +158,7 @@ func adminDo(method, path string, body any) ([]byte, error) {
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, sanitize(string(out)))
+		return nil, &httpError{resp.StatusCode, sanitize(string(out))}
 	}
 	return out, nil
 }

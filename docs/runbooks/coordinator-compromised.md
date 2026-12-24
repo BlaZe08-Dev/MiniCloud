@@ -142,6 +142,15 @@ The attacker had the database, so every token in it counts as stolen.
    docker exec -i minicloud-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d minicloud' < scripts/revoke-all-credentials.sql
    ```
 
+   **The file must match the database's schema version.** After a newer commit is merged (for example schema `18` while the running database is still on schema `17`), `scripts/revoke-all-credentials.sql` on disk refuses with `REFUSED: the database is at schema version 17, this file is for version 18`. In an emergency on a database that has not been upgraded yet, pipe the file from the **installed** release tag instead (for example `v1.5.0` for schema `17`):
+
+   ```bash
+   cd ~/MiniCloud
+   git show v1.5.0:scripts/revoke-all-credentials.sql | docker exec -i minicloud-postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d minicloud'
+   ```
+
+   (After Part D restores and migrates to the checkout's schema in B5, `scripts/revoke-all-credentials.sql` from the checkout matches.)
+
    It does all of it or nothing. It ends with a table like this, then `COMMIT`:
 
    ```text

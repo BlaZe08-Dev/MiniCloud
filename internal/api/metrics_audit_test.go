@@ -146,7 +146,7 @@ func TestAudit_V35c_PanicAndEarlyReturnCountOnce(t *testing.T) {
 
 	e.must(e.do("POST", "/v1/jobs", c1, echoJob), http.StatusCreated)
 	e.must(e.do("POST", "/v1/jobs", c1, echoJob), http.StatusTooManyRequests) // early return in HandleSubmitJob
-	e.must(e.do("GET", "/v1/jobs", "", ""), http.StatusUnauthorized)          // early return in authMiddleware
+	e.must(e.do("DELETE", "/v1/jobs", "", ""), http.StatusUnauthorized)       // no such route: early return in authMiddleware
 
 	body := e.scrape(prom)
 	if got := sample(t, body, `minicloud_http_requests_total{route="POST /v1/jobs",code="429"}`); got != "1" {

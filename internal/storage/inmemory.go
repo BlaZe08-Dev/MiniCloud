@@ -1,12 +1,15 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -111,6 +114,30 @@ func (r *InMemoryRepository) CountOpenJobs(ctx context.Context, ownerClientID *s
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.countOpenJobsLocked(ownerClientID), nil
+}
+
+// ListJobs returns one page of job summaries, newest first.
+func (r *InMemoryRepository) ListJobs(ctx context.Context, q JobListQuery) ([]*JobSummary, error) {
+	if q.Limit < 1 || q.Limit > MaxJobPageSize {
+		return nil, domain.ErrInvalidRequest
+	}
+	newerFirst := func(aAt time.Time, aID string, bAt time.Time, bID string) int {
+		return cmp.Or(bAt.Compare(aAt), strings.Compare(bID, aID))
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := []*JobSummary{}
+	for _, j := range r.jobs {
+		own := j.OwnerClientID == nil && q.Owner == nil ||
+			j.OwnerClientID != nil && q.Owner != nil && *j.OwnerClientID == *q.Owner
+		if !own && !q.AllOwners || q.State != "" && j.State != q.State ||
+			q.After != nil && newerFirst(j.CreatedAt, j.ID, q.After.CreatedAt, q.After.ID) <= 0 {
+			continue
+		}
+		out = append(out, &JobSummary{ID: j.ID, TaskType: j.TaskType, State: j.State, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt})
+	}
+	slices.SortFunc(out, func(a, b *JobSummary) int { return newerFirst(a.CreatedAt, a.ID, b.CreatedAt, b.ID) })
+	return out[:min(len(out), q.Limit)], nil
 }
 
 // CountJobsByState implements JobStateCounter.

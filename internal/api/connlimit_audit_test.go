@@ -184,9 +184,20 @@ func TestAudit_V35k_ExpiredCert_OnlyOwnCANotCounted(t *testing.T) {
 	for range 2 {
 		_ = env.refused(&ownExpiredServer, "")
 	}
-	if !env.refused(nil, "") {
-		t.Fatal("expired server cert of our CA did not trigger ban")
+	waitForBan := func(msg string) {
+		t.Helper()
+		// net/http calls ConnState(StateClosed) (which runs countRejectedCert) after closing the socket,
+		// so poll /healthz (which never counts an auth failure) until the ban takes effect.
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := env.try(nil, "", "GET", "/healthz", ""); err != nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal(msg)
 	}
+	waitForBan("expired server cert of our CA did not trigger ban")
 
 	// 3. Expired client cert signed by ANOTHER CA -> refused AND counted.
 	env.src.from("198.51.100.78")
@@ -195,9 +206,7 @@ func TestAudit_V35k_ExpiredCert_OnlyOwnCANotCounted(t *testing.T) {
 	for range 2 {
 		_ = env.refused(&otherExpired, "")
 	}
-	if !env.refused(nil, "") {
-		t.Fatal("expired cert of another CA did not trigger ban")
-	}
+	waitForBan("expired cert of another CA did not trigger ban")
 
 	// Sanity: verify ourCA's cert actually has ExtKeyUsageClientAuth and otherCA's doesn't share root.
 	leaf, _ := x509.ParseCertificate(ownExpired.Certificate[0])

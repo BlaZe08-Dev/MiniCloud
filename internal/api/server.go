@@ -183,6 +183,7 @@ func (s *Server) registerRoutes() {
 
 	// Public Client Job API
 	s.handle("POST /v1/jobs", submitRoute, s.handler.HandleSubmitJob)
+	s.handle("GET /v1/jobs", readRoute, s.handler.HandleListJobs)
 	s.handle("GET /v1/jobs/{id}", readRoute, s.handler.HandleGetJob)
 	s.handle("GET /v1/jobs/{id}/attempts", readRoute, s.handler.HandleListAttempts)
 	s.handle("POST /v1/jobs/{id}/cancel", cancelRoute, s.handler.HandleCancelJob)

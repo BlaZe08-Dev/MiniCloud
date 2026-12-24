@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -24,6 +26,9 @@ var (
 func getCoordinatorURL() string {
 	if url := os.Getenv("MINICLOUD_COORDINATOR_URL"); url != "" {
 		return url
+	}
+	if saved.CoordinatorURL != "" {
+		return saved.CoordinatorURL
 	}
 	return "http://127.0.0.1:8080"
 }
@@ -44,18 +49,19 @@ func getHTTPTimeout() (time.Duration, error) {
 
 // client returns the HTTP client for coordURL (ADR-0025 Section 4.4): today's default client for an
 // http URL without MINICLOUD_CA_FILE; for https, TLS 1.3 trusting only that CA, redirects refused, and
-// the API token (pki.APIToken, Section 5.5) sent as a bearer token. coordURL may be an ordered list
+// the API token (pki.APITokenOr, Section 5.5) sent as a bearer token. coordURL may be an ordered list
 // (ADR-0028 RA-6): requests are built on its first entry and sent to the entry that last worked.
 func client(coordURL string) (*http.Client, error) {
 	timeout, err := getHTTPTimeout()
 	if err != nil {
 		return nil, err
 	}
-	rt, err := pki.ClientTransport(coordURL, os.Getenv("MINICLOUD_CA_FILE"))
+	caFile, tokenFile := credentialFiles(coordURL)
+	rt, err := pki.ClientTransport(coordURL, caFile)
 	if err != nil {
 		return nil, err
 	}
-	tok, err := pki.APIToken(rt != nil)
+	tok, err := pki.APITokenOr(rt != nil, tokenFile)
 	if err != nil {
 		return nil, err
 	}
@@ -81,35 +87,61 @@ func post(coordURL, path, contentType string, body io.Reader) (*http.Response, e
 	return c.Post(pki.FirstCoordinatorURL(coordURL)+path, contentType, body)
 }
 
-func main() {
-	if len(os.Args) < 2 {
-		printUsage()
-		exitFunc(1)
-	}
+func main() { dispatch(os.Args[1:]) }
 
-	command := os.Args[1]
+// dispatch runs one mc command line.
+func dispatch(args []string) {
+	if len(args) < 1 {
+		fmt.Fprintln(stdout, shortHelp)
+		exitFunc(1)
+		return
+	}
+	command, rest := args[0], args[1:]
+	switch command {
+	case "help", "-h", "--help":
+		if len(rest) > 0 && rest[0] == "all" {
+			fmt.Fprintln(stdout, newHelp+"\n\nOlder commands (they keep working):\n\n"+usageText)
+			return
+		}
+		fmt.Fprintln(stdout, newHelp)
+		return
+	case "setup": // the one command that must work with a broken settings file
+		finish(cmdSetup(rest))
+		return
+	}
+	if err := loadSettings(); err != nil {
+		finish(err)
+		return
+	}
 	switch command {
 	case "submit":
-		handleSubmit(os.Args[2:])
+		handleSubmit(rest)
 	case "get":
-		handleGet(os.Args[2:])
+		handleGet(rest)
 	case "attempts":
-		handleAttempts(os.Args[2:])
+		handleAttempts(rest)
 	case "workers":
-		handleWorkers(os.Args[2:])
+		handleWorkers(rest)
 	case "admin":
-		handleAdmin(os.Args[2:])
-	case "help", "-h", "--help":
-		printUsage()
+		handleAdmin(rest)
 	default:
-		fmt.Fprintf(stderr, "unknown command: %s\n", command)
-		printUsage()
-		exitFunc(1)
+		if run, ok := commands()[command]; ok {
+			opts := rest
+			if i := slices.Index(rest, "--"); i >= 0 {
+				opts = rest[:i] // what follows belongs to the job
+			}
+			if slices.Contains(opts, "--help") || slices.Contains(opts, "-h") {
+				fmt.Fprintln(stdout, newHelp)
+				return
+			}
+			finish(run(rest))
+			return
+		}
+		finish(unknown("command", command, commandNames()))
 	}
 }
 
-func printUsage() {
-	fmt.Fprintln(stdout, `MiniCloud CLI (mc)
+const usageText = `MiniCloud CLI (mc)
 
 Usage:
   mc submit --task <type> --payload <json> [--timeout <sec>] [--max-attempts <num>]
@@ -131,8 +163,7 @@ Environment Variables:
   MINICLOUD_CA_FILE           CA certificate for an https coordinator URL (required with https)
   MINICLOUD_TOKEN_FILE        file holding the API token (mode 0600, preferred); https only
   MINICLOUD_TOKEN             the API token itself, when no token file is set; https only
-  MINICLOUD_HTTP_TIMEOUT      HTTP request/response timeout (default: 30s)`)
-}
+  MINICLOUD_HTTP_TIMEOUT      HTTP request/response timeout (default: 30s)`
 
 func handleSubmit(args []string) {
 	fs := flag.NewFlagSet("submit", flag.ContinueOnError)
@@ -229,31 +260,39 @@ func handleGet(args []string) {
 		return
 	}
 
+	printJob(coordURL, &job, "")
+}
+
+// printJob puts further before every line after the first of the job's output and error text. mc show
+// indents them, so a job cannot print a line that looks like a field or a table row; mc get keeps the
+// output it always had.
+func printJob(coordURL string, job *domain.Job, further string) {
+	text := func(s string) string { return strings.ReplaceAll(sanitize(s), "\n", "\n"+further) }
 	fmt.Fprintf(stdout, "Job Details:\n")
-	fmt.Fprintf(stdout, "  ID:           %s\n", job.ID)
-	fmt.Fprintf(stdout, "  Task:         %s\n", sanitize(job.TaskType))
-	fmt.Fprintf(stdout, "  State:        %s\n", job.State)
-	fmt.Fprintf(stdout, "  Attempt ID:   %s\n", job.CurrentAttemptID)
+	fmt.Fprintf(stdout, "  ID:           %s\n", cell(job.ID))
+	fmt.Fprintf(stdout, "  Task:         %s\n", cell(job.TaskType))
+	fmt.Fprintf(stdout, "  State:        %s\n", cell(string(job.State)))
+	fmt.Fprintf(stdout, "  Attempt ID:   %s\n", cell(job.CurrentAttemptID))
 	fmt.Fprintf(stdout, "  Created At:   %s\n", job.CreatedAt.Format(time.RFC3339))
 	fmt.Fprintf(stdout, "  Updated At:   %s\n", job.UpdatedAt.Format(time.RFC3339))
 	if job.Result != nil {
 		fmt.Fprintf(stdout, "  Result:\n")
 		fmt.Fprintf(stdout, "    Exit Code:  %d\n", job.Result.ExitCode)
-		fmt.Fprintf(stdout, "    Output:     %s\n", sanitize(job.Result.Output))
+		fmt.Fprintf(stdout, "    Output:     %s\n", text(job.Result.Output))
 		if job.Result.Error != "" {
-			fmt.Fprintf(stdout, "    Error:      %s\n", sanitize(job.Result.Error))
+			fmt.Fprintf(stdout, "    Error:      %s\n", text(job.Result.Error))
 		}
 	}
 	if job.State == domain.StateFailed || job.State == domain.StateCancelled || job.State == domain.StateRetrying {
-		attempts, err := fetchAttempts(coordURL, jobID)
+		attempts, err := fetchAttempts(coordURL, job.ID)
 		if err != nil {
 			fmt.Fprintf(stdout, "  Failure:      attempt history unavailable (%v)\n", err)
 			return
 		}
-		if lines := failureSummary(&job, attempts); len(lines) > 0 {
+		if lines := failureSummary(job, attempts); len(lines) > 0 {
 			fmt.Fprintf(stdout, "  Failure:\n")
 			for _, l := range lines {
-				fmt.Fprintf(stdout, "    %s\n", l)
+				fmt.Fprintf(stdout, "    %s\n", strings.ReplaceAll(l, "\n", "\n"+further)) // sanitized already
 			}
 		}
 	}
@@ -312,16 +351,20 @@ func handleAttempts(args []string) {
 		return
 	}
 
-	fmt.Fprintf(stdout, "Attempts for Job %s (%d total):\n", res.JobID, len(res.Attempts))
+	printAttempts(res.JobID, res.Attempts)
+}
+
+func printAttempts(jobID string, attempts []*domain.Attempt) {
+	fmt.Fprintf(stdout, "Attempts for Job %s (%d total):\n", cell(jobID), len(attempts))
 	w := tabwriter.NewWriter(stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(w, "NO\tATTEMPT ID\tWORKER\tSTATE\tCLASS\tEXIT\tSTARTED")
-	for _, att := range res.Attempts {
+	for _, att := range attempts {
 		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%d\t%s\n",
 			att.AttemptNo,
-			att.ID,
-			sanitize(att.WorkerID),
-			att.State,
-			att.ErrorClass,
+			cell(att.ID),
+			cell(att.WorkerID),
+			cell(string(att.State)),
+			cell(string(att.ErrorClass)),
 			att.ExitCode,
 			att.StartedAt.Format("15:04:05"),
 		)

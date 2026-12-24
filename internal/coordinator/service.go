@@ -394,6 +394,11 @@ func (s *Service) GetJob(ctx context.Context, id string) (*domain.Job, error) {
 	return s.repo.GetJob(ctx, id)
 }
 
+// ListJobs returns one page of job summaries, newest first.
+func (s *Service) ListJobs(ctx context.Context, q storage.JobListQuery) ([]*storage.JobSummary, error) {
+	return s.repo.ListJobs(ctx, q)
+}
+
 // ListAttempts retrieves all attempt history for a job.
 func (s *Service) ListAttempts(ctx context.Context, jobID string) ([]*domain.Attempt, error) {
 	// Verify job exists

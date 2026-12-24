@@ -67,7 +67,16 @@ time ./scripts/restore-drill.sh --serve --no-counts ~/minicloud-restore/miniclou
 (with `--serve`) the served job are still checked, the restored counts are printed, and the PASS line starts with
 `COUNTS NOT COMPARED (--no-counts);`. Without the flag, a missing `.counts` fails and the message names the flag.
 
-Without `--serve` the drill runs steps 1 to 4 and 7, 8 only (no binaries, no published port).
+Without `--serve` the drill runs steps 1 to 4 and 7, 8 only (no binaries, no published port), and passes for an older dump from a newer checkout (it checks only migration files up to `schema<N>`).
+
+**Older dumps with `--serve`:** `--serve` requires `./bin/migrate` to print `0 migrations applied`, so it fails on an older dump run from a newer checkout (for example a `schema17` dump on a `schema18` checkout fails with `FAIL restore drill: migrate changed the restored schema: Successfully applied 1 migration(s).`). To run `--serve` on an older dump, use a checkout (or detached worktree) of the release that matches `schema<N>`, for example `v1.5.0` for `schema17`, and run `make build` there first:
+
+```bash
+git worktree add --detach ~/mc-drill-v1.5.0 v1.5.0
+cd ~/mc-drill-v1.5.0 && make build
+./scripts/restore-drill.sh --serve ~/minicloud-backups/minicloud-<UTC>-schema17.dump
+cd ~/MiniCloud && git worktree remove ~/mc-drill-v1.5.0
+```
 
 **Expected output** (agent rehearsal, V3-5b report; the counts are the dump's):
 

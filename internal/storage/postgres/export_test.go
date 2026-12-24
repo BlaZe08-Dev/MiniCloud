@@ -49,3 +49,6 @@ const (
 
 // CountGlobalOpenJobsSQL exposes the production global open-job count query for EXPLAIN tests.
 const CountGlobalOpenJobsSQL = countGlobalOpenJobsSQL
+
+// QueryJobList lets the plan test explain the statement ListJobs runs.
+var QueryJobList = queryJobList

@@ -96,7 +96,7 @@ func TestAbuse_MethodsAndPaths(t *testing.T) {
 	r.Register("w1", 1)
 	job := r.Submit(3)
 	for _, c := range []struct{ method, path string }{
-		{"GET", "/v1/jobs"}, {"PUT", "/v1/jobs"}, {"DELETE", "/v1/jobs/" + job}, {"PATCH", "/v1/jobs/" + job}, {"POST", "/v1/jobs/" + job},
+		{"DELETE", "/v1/jobs"}, {"PUT", "/v1/jobs"}, {"DELETE", "/v1/jobs/" + job}, {"PATCH", "/v1/jobs/" + job}, {"POST", "/v1/jobs/" + job},
 		{"GET", "/v1/jobs/" + job + "/cancel"}, {"GET", "/v1/workers/w1/poll"}, {"GET", "/v1/workers/register"}, {"POST", "/v1/workers"},
 		{"OPTIONS", "/v1/jobs"}, {"POST", "/healthz"}, {"DELETE", "/v1/workers/w1/heartbeat"},
 	} {
