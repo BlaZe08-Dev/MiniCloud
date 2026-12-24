@@ -168,7 +168,7 @@ Uploading makes a file available but gives it no meaning. The result report gain
 | Age | snapshot, log and intermediate files 14 days after the workflow finished; the joined patch and report 90 days | deleted |
 
 - **Workspaces** are removed after every attempt, and at worker start every leftover folder is removed (the pattern of the container reaper, ADR-0024 Section 7.6).
-- **Files:** a cleanup loop deletes expired `artifacts` rows. Then, for a content no row uses and older than 24 hours, it locks the `artifact_blobs` row, checks again, deletes the file and then the row. A commit takes `FOR KEY SHARE` on the same row through the foreign key, so a file cannot disappear under a commit that succeeds: the commit either comes first, or fails and the worker uploads again.
+- **Files:** a cleanup loop deletes expired `artifacts` rows. Then, for a content no row uses and older than 24 hours, it locks the `artifact_blobs` row, checks again, deletes the file and then the row. A commit takes `FOR KEY SHARE` on the same row through the foreign key, so a file cannot disappear under a commit that succeeds: the commit either comes first, or fails and the worker uploads again. An upload takes the same row lock before it renames its file, and it skips the write only if the row **and** the file exist, so a crash during cleanup leaves nothing worse than a file that is uploaded again.
 - Rows of workflows, approvals and events are kept.
 
 ## 9. Not in this ADR
