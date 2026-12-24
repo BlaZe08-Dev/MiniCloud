@@ -1,0 +1,25 @@
+
+## Connections: default settings, all workers from one address
+64 of 80 workers registered after 15 s
+worker log, 64 times: enrollment status check failed; retrying status=# err=Get "https://#.#.#.#:#/v#/enroll/status": EOF
+worker log, 3 times: heartbeat failed err=Post "https://#.#.#.#:#/v#/workers/sim-#/heartbeat": EOF
+worker log, 1 times: work poll error err=Post "https://#.#.#.#:#/v#/workers/sim-#/poll": EOF
+coordinator log, 1 times: connection closed by the per-address limits  conns
+
+## Connections: MINICLOUD_MAX_CONNS_PER_ADDRESS=0 (stands for workers on many addresses)
+189 of 280 workers registered after 15 s
+worker log, 250 times: enrollment status check failed; retrying status=# err=Get "https://#.#.#.#:#/v#/enroll/status": EOF
+worker log, 6 times: enrollment status check failed; retrying status=# err=Get "https://#.#.#.#:#/v#/enroll/status": read tcp #.#.#.#:#->#.#.#.#:#: read: connection reset by peer
+worker log, 512 times: heartbeat failed err=Post "https://#.#.#.#:#/v#/workers/sim-#/heartbeat": EOF
+worker log, 1 times: work poll error err=Post "https://#.#.#.#:#/v#/workers/sim-#/poll": EOF
+worker log, 67 times: worker stopped: failed to register worker: registration returned HTTP status #
+coordinator log, 1 times: connection closed: MINICLOUD_MAX_CONNS connections are open
+coordinator log, 67 times: database outage or connection failure deadline_exceeded
+coordinator log, 1 times: reaped inactive workers due to heartbeat timeout
+
+## Waiting jobs: default settings, authentication true
+after 887 accepted jobs in 2.5 s: HTTP 429 {"error":{"code":"RATE_LIMITED","message":"rate limit exceeded"}}
+after 1000 accepted jobs in 3.8 s: HTTP 429 {"error":{"code":"QUEUE_LIMIT","message":"client open-job limit reached"}}
+
+## Waiting jobs: default settings, authentication false
+after 10000 accepted jobs in 33.2 s: HTTP 503 {"error":{"code":"QUEUE_FULL","message":"global open-job limit reached"}}
