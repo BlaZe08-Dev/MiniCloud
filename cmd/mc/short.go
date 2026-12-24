@@ -50,7 +50,7 @@ Jobs
   mc list [--state failed] [--limit 20] [--after <cursor>] [--all]
   mc show <job>                            state, result and attempts
   mc wait <job>                            wait for the end; exit code 0 only if it succeeded
-  mc stop <job>
+  mc stop <job>                            "last" shows the job and asks first
 
 Machines (administrators; everybody with cluster:read sees the list)
   mc machines
@@ -422,7 +422,9 @@ func cmdWait(args []string) error {
 }
 
 func cmdStop(args []string) error {
-	arg, err := oneWord(flag.NewFlagSet("stop", flag.ContinueOnError), args, "mc stop <job>")
+	fl := flag.NewFlagSet("stop", flag.ContinueOnError)
+	yes := fl.Bool("yes", false, "")
+	arg, err := oneWord(fl, args, "mc stop <job> [--yes]")
 	if err != nil {
 		return err
 	}
@@ -437,8 +439,18 @@ func cmdStop(args []string) error {
 	if job.State.IsTerminal() {
 		return fmt.Errorf("job %s already ended as %s; nothing to stop", id, cell(string(job.State)))
 	}
+	if arg == "last" { // the caller did not name the job; from here on id is the job shown, "last" is not read again
+		if err := confirm(fmt.Sprintf("Stop job %s (%s, %s)?", id, cell(job.TaskType), cell(string(job.State))), *yes); err != nil {
+			return err
+		}
+	}
 	fmt.Fprintf(stdout, "Stopping job %s (%s, %s)\n", id, cell(job.TaskType), cell(string(job.State)))
 	out, err := adminDo("POST", "/v1/jobs/"+id+"/cancel", nil)
+	if answered(err, http.StatusConflict) {
+		if now, _, nowErr := getJob(id); nowErr == nil && now.State.IsTerminal() {
+			return fmt.Errorf("job %s ended as %s in the meantime; nothing was stopped", id, cell(string(now.State)))
+		}
+	}
 	if err != nil {
 		return err
 	}

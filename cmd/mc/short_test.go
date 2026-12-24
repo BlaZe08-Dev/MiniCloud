@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -309,7 +310,7 @@ func TestMC_OnlyOwnJobs(t *testing.T) {
 	// last is read at that moment: a newer job of the same person moves it, bob's never does. stop says which.
 	submitAs(t, repo, "job_4_dddd44444444", &alice, now.Add(3*time.Second))
 	submitAs(t, repo, "job_5_eeee55555555", &bob, now.Add(4*time.Second))
-	if out, code := as("alice", "stop", "last"); code != 0 || !strings.Contains(out, "Stopping job job_4_dddd44444444 (echo, QUEUED)") {
+	if out, code := as("alice", "stop", "last", "--yes"); code != 0 || !strings.Contains(out, "Stopping job job_4_dddd44444444 (echo, QUEUED)") {
 		t.Errorf("alice stop last: %d %q", code, out)
 	}
 	if out, code := as("alice", "stop", "last"); code != 1 || !strings.Contains(out, "already ended") {
@@ -319,6 +320,69 @@ func TestMC_OnlyOwnJobs(t *testing.T) {
 		t.Errorf("wait for a cancelled job: %d %q", code, out)
 	}
 }
+
+// TestMC_StopLast: "last" shows the job and asks, a named job stops at once, and what is stopped is the job
+// that was shown, even if a newer one starts while the question is open.
+func TestMC_StopLast(t *testing.T) {
+	const first, newer = "job_1_aaaa11111111", "job_2_bbbb22222222"
+	one := func(id, state string) string { return `{"id":"` + id + `","task_type":"echo","state":"` + state + `"}` }
+	replies := map[string]string{}
+	url, requests := replyServer(t, replies)
+	mcEnv(t, url)
+	// newAnswer resets the coordinator; when the answer is read, a newer job exists and first is in state now.
+	newAnswer := func(terminal bool, text, now string) {
+		answer(t, terminal, text)
+		clear(replies)
+		replies["GET /v1/jobs"] = `200 {"jobs":[` + one(first, "RUNNING") + `]}`
+		for _, id := range []string{first, newer} {
+			replies["GET /v1/jobs/"+id] = `200 ` + one(id, "RUNNING")
+			replies["POST /v1/jobs/"+id+"/cancel"] = `200 {"state":"CANCEL_REQUESTED"}`
+		}
+		stdin = io.MultiReader(readFunc(func([]byte) (int, error) {
+			replies["GET /v1/jobs"] = `200 {"jobs":[` + one(newer, "RUNNING") + `,` + one(first, now) + `]}`
+			replies["GET /v1/jobs/"+first] = `200 ` + one(first, now)
+			if now != "RUNNING" {
+				replies["POST /v1/jobs/"+first+"/cancel"] = `409 {"error":{"code":"JOB_ALREADY_TERMINAL"}}`
+			}
+			return 0, io.EOF
+		}), stdin)
+	}
+	const question = "Stop job " + first + " (echo, RUNNING)? [y/N]"
+	for _, tc := range []struct {
+		cmd      string
+		terminal bool
+		stdin    string
+		asks     bool
+		stops    bool
+	}{
+		{"stop last", true, "y\n", true, true}, {"stop last", true, "YES\n", true, true},
+		{"stop last", true, "", true, false}, {"stop last", true, "\n", true, false}, {"stop last", true, "n\n", true, false}, {"stop last", true, "yep\n", true, false},
+		{"stop last", false, "y\n", false, false}, {"stop last --yes", false, "", false, true}, {"stop last --yes", true, "", false, true},
+		{"stop aaaa", false, "", false, true}, {"stop aaaa", true, "", false, true}, {"stop " + first, false, "", false, true}, {"stop " + first, true, "", false, true},
+	} {
+		newAnswer(tc.terminal, tc.stdin, "RUNNING")
+		requests()
+		out, errs, code := run(t, dispatch, strings.Fields(tc.cmd)...)
+		reqs := strings.Join(requests(), "\n")
+		if strings.Contains(errs, question) != tc.asks || strings.Contains(errs, "[y/N]") != tc.asks {
+			t.Errorf("mc %s, terminal %v: asked %q, want question %v", tc.cmd, tc.terminal, errs, tc.asks)
+		}
+		if strings.Contains(reqs, "POST /v1/jobs/"+first+"/cancel") != tc.stops || (code == 0) != tc.stops || strings.Contains(reqs, newer) {
+			t.Errorf("mc %s, terminal %v, answer %q: exit %d %q %q sent\n%s", tc.cmd, tc.terminal, tc.stdin, code, out, errs, reqs)
+		}
+		if tc.cmd == "stop last" && !tc.terminal && !strings.Contains(errs, "--yes") {
+			t.Errorf("without a terminal: %q does not name --yes", errs)
+		}
+	}
+	newAnswer(true, "y\n", "SUCCEEDED")
+	if out, errs, code := run(t, dispatch, "stop", "last"); code != 1 || !strings.Contains(errs, first+" ended as SUCCEEDED in the meantime; nothing was stopped") {
+		t.Errorf("the job ended while the question was open: %d %q %q", code, out, errs)
+	}
+}
+
+type readFunc func([]byte) (int, error)
+
+func (f readFunc) Read(p []byte) (int, error) { return f(p) }
 
 // TestMC_LastKeepsNoState (C2): using last writes nothing on this computer.
 func TestMC_LastKeepsNoState(t *testing.T) {

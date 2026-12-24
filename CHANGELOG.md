@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Short `mc` commands (V4-S1):** `mc setup`, `status`, `run`, `list`, `show`, `wait`, `stop`, `machines`, `people` and `history`, with short job IDs, `last`, `--json` on the reading commands and questions before `machines approve`, `machines remove` and `people remove`. `mc setup` saves the address and the paths of the CA and token files in `~/.config/minicloud/config.json`, never the token. Every older command keeps its output and exit codes. See [docs/configuration.md](docs/configuration.md).
+- **Short `mc` commands (V4-S1):** `mc setup`, `status`, `run`, `list`, `show`, `wait`, `stop`, `machines`, `people` and `history`, with short job IDs, `last`, `--json` on the reading commands and questions before `stop last`, `machines approve`, `machines remove` and `people remove`. `mc setup` saves the address and the paths of the CA and token files in `~/.config/minicloud/config.json`, never the token. Every older command keeps its output and exit codes. See [docs/configuration.md](docs/configuration.md).
 - **`GET /v1/jobs` (V4-S1):** the caller's own jobs, newest first, in pages of at most 200, with a state filter; `all=true` needs `jobs:read_all` or `admin`. [docs/protocol.md](docs/protocol.md) Section 3.8.
 
 ### Changed
