@@ -35,7 +35,8 @@ func settingsPath() (string, error) {
 }
 
 // readSettings applies the key file rule (owned by this user, 0600): whoever can write this file chooses
-// which coordinator gets the token. No file is no settings.
+// which coordinator gets the token. No file is no settings, but a link to a missing file is an
+// error: the saved coordinator must not silently become the default one.
 func readSettings() (settings, error) {
 	var s settings
 	path, err := settingsPath()
@@ -44,7 +45,10 @@ func readSettings() (settings, error) {
 	}
 	b, err := pki.ReadKeyFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return s, nil
+		if fi, lerr := os.Lstat(path); lerr != nil || fi.Mode()&fs.ModeSymlink == 0 {
+			return s, nil
+		}
+		err = errors.New("it is a link to a missing file")
 	}
 	if err == nil {
 		err = json.Unmarshal(b, &s)

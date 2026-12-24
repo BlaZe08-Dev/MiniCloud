@@ -149,7 +149,6 @@ func TestAudit_V4S1_Settings_Attacks(t *testing.T) {
 	t.Setenv("MINICLOUD_TOKEN", "")
 
 	// 6. Symlink to a 0600 file owned by same user vs dangling symlink.
-	// Record current behavior explicitly (pki.ReadKeyFile opens without O_NOFOLLOW).
 	target := filepath.Join(t.TempDir(), "real.json")
 	if err := os.WriteFile(target, valid, 0o600); err != nil {
 		t.Fatal(err)
@@ -159,18 +158,22 @@ func TestAudit_V4S1_Settings_Attacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, errs, code := run(t, dispatch, "list"); code != 0 {
-		t.Logf("symlink to valid 0600 file refused (stricter): %d %q", code, errs)
-	} else {
-		t.Logf("NOTE: symlink to valid 0600 file accepted (ReadKeyFile follows symlinks)")
+		t.Errorf("symlink to a valid 0600 file refused: %d %q", code, errs)
 	}
 	_ = os.Remove(target) // now dangling symlink!
-	// With dangling symlink, os.Open returns ErrNotExist -> readSettings treats it as no settings!
+	// F-V4S1-5: a link to nothing is an error, not "no settings"; setup replaces it, no file at all is fine.
+	if _, errs, code := run(t, dispatch, "list"); code != 1 || !strings.Contains(errs, "link to a missing file") {
+		t.Errorf("dangling symlink: exit %d %q", code, errs)
+	}
+	if _, errs, code := run(t, dispatch, "setup", "--address", plain); code != 0 {
+		t.Errorf("setup over a dangling symlink: exit %d %q", code, errs)
+	}
+	if _, err := os.Lstat(target); err == nil {
+		t.Error("setup wrote through the link")
+	}
+	_ = os.Remove(cfgPath)
 	if err := loadSettings(); err != nil {
-		t.Logf("dangling symlink returned error: %v", err)
-	} else if saved.CoordinatorURL != "" {
-		t.Errorf("dangling symlink unexpectedly loaded settings: %+v", saved)
-	} else {
-		t.Logf("NOTE: dangling symlink silently treated as missing settings file (falls back to http://127.0.0.1:8080)")
+		t.Errorf("no settings file: %v", err)
 	}
 }
 
