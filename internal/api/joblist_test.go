@@ -134,6 +134,9 @@ func TestAPI_ListJobs_PageLimit(t *testing.T) {
 			t.Errorf("?%s: %d %s, want 400", q, r.status, r.body)
 		}
 	}
+	if r := e.do("GET", "/v1/jobs?limit=201", "", bearer(tok)...); !strings.Contains(r.body, "between 1 and 200") {
+		t.Errorf("limit=201 is not refused by the API itself: %s", r.body) // storage has its own limit
+	}
 }
 
 // TestAPI_ListJobs_AuthOff: without authentication there is no client, so own means submitted without

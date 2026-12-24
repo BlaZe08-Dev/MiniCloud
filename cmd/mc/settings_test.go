@@ -141,9 +141,20 @@ func TestMC_SettingsStayWithTheirCoordinator(t *testing.T) {
 		}
 	}
 
+	// A file edited by hand to pair a token with a plain http address: refused, and nothing is sent.
+	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "minicloud", "config.json")
+	good, _ := os.ReadFile(path)
+	t.Setenv("MINICLOUD_COORDINATOR_URL", "")
+	plain, requests := replyServer(t, map[string]string{"GET /v1/jobs": `200 {"jobs":[]}`})
+	_ = os.WriteFile(path, []byte(`{"coordinator_url":"`+plain+`","token_file":"`+tok["alice"]+`"}`), 0o600)
+	if _, errs, code := run(t, dispatch, "list"); code != 1 || !strings.Contains(errs, "in clear") || len(requests()) != 0 {
+		t.Errorf("saved token with an http address: %d %q", code, errs)
+	}
+	_ = os.WriteFile(path, good, 0o600)
+	t.Setenv("MINICLOUD_COORDINATOR_URL", stub)
+
 	// A settings file others could write chooses where the token goes: refused, unless the environment names
 	// the coordinator.
-	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "minicloud", "config.json")
 	_ = os.Chmod(path, 0o666)
 	if _, errs, code := run(t, dispatch, "workers"); code != 0 {
 		t.Errorf("a bad settings file broke a setup made of environment variables: %d %q", code, errs)
