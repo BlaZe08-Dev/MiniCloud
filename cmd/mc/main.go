@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -259,23 +260,27 @@ func handleGet(args []string) {
 		return
 	}
 
-	printJob(coordURL, &job)
+	printJob(coordURL, &job, "")
 }
 
-func printJob(coordURL string, job *domain.Job) {
+// printJob puts further before every line after the first of the job's output and error text. mc show
+// indents them, so a job cannot print a line that looks like a field or a table row; mc get keeps the
+// output it always had.
+func printJob(coordURL string, job *domain.Job, further string) {
+	text := func(s string) string { return strings.ReplaceAll(sanitize(s), "\n", "\n"+further) }
 	fmt.Fprintf(stdout, "Job Details:\n")
-	fmt.Fprintf(stdout, "  ID:           %s\n", job.ID)
-	fmt.Fprintf(stdout, "  Task:         %s\n", sanitize(job.TaskType))
-	fmt.Fprintf(stdout, "  State:        %s\n", job.State)
-	fmt.Fprintf(stdout, "  Attempt ID:   %s\n", job.CurrentAttemptID)
+	fmt.Fprintf(stdout, "  ID:           %s\n", cell(job.ID))
+	fmt.Fprintf(stdout, "  Task:         %s\n", cell(job.TaskType))
+	fmt.Fprintf(stdout, "  State:        %s\n", cell(string(job.State)))
+	fmt.Fprintf(stdout, "  Attempt ID:   %s\n", cell(job.CurrentAttemptID))
 	fmt.Fprintf(stdout, "  Created At:   %s\n", job.CreatedAt.Format(time.RFC3339))
 	fmt.Fprintf(stdout, "  Updated At:   %s\n", job.UpdatedAt.Format(time.RFC3339))
 	if job.Result != nil {
 		fmt.Fprintf(stdout, "  Result:\n")
 		fmt.Fprintf(stdout, "    Exit Code:  %d\n", job.Result.ExitCode)
-		fmt.Fprintf(stdout, "    Output:     %s\n", sanitize(job.Result.Output))
+		fmt.Fprintf(stdout, "    Output:     %s\n", text(job.Result.Output))
 		if job.Result.Error != "" {
-			fmt.Fprintf(stdout, "    Error:      %s\n", sanitize(job.Result.Error))
+			fmt.Fprintf(stdout, "    Error:      %s\n", text(job.Result.Error))
 		}
 	}
 	if job.State == domain.StateFailed || job.State == domain.StateCancelled || job.State == domain.StateRetrying {
@@ -287,7 +292,7 @@ func printJob(coordURL string, job *domain.Job) {
 		if lines := failureSummary(job, attempts); len(lines) > 0 {
 			fmt.Fprintf(stdout, "  Failure:\n")
 			for _, l := range lines {
-				fmt.Fprintf(stdout, "    %s\n", l)
+				fmt.Fprintf(stdout, "    %s\n", strings.ReplaceAll(l, "\n", "\n"+further)) // sanitized already
 			}
 		}
 	}
@@ -350,16 +355,16 @@ func handleAttempts(args []string) {
 }
 
 func printAttempts(jobID string, attempts []*domain.Attempt) {
-	fmt.Fprintf(stdout, "Attempts for Job %s (%d total):\n", jobID, len(attempts))
+	fmt.Fprintf(stdout, "Attempts for Job %s (%d total):\n", cell(jobID), len(attempts))
 	w := tabwriter.NewWriter(stdout, 0, 0, 3, ' ', 0)
 	fmt.Fprintln(w, "NO\tATTEMPT ID\tWORKER\tSTATE\tCLASS\tEXIT\tSTARTED")
 	for _, att := range attempts {
 		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%d\t%s\n",
 			att.AttemptNo,
-			att.ID,
-			sanitize(att.WorkerID),
-			att.State,
-			att.ErrorClass,
+			cell(att.ID),
+			cell(att.WorkerID),
+			cell(string(att.State)),
+			cell(string(att.ErrorClass)),
 			att.ExitCode,
 			att.StartedAt.Format("15:04:05"),
 		)

@@ -384,6 +384,39 @@ type readFunc func([]byte) (int, error)
 
 func (f readFunc) Read(p []byte) (int, error) { return f(p) }
 
+// TestMC_ShowCannotBeFaked (F-V4S1-1): fields and cells of show, get and attempts hold one line; the output
+// and error text of a job keep their lines in show, but none can look like a field or a table row.
+func TestMC_ShowCannotBeFaked(t *testing.T) {
+	evil := `x\u001b[2J\u0007\u202e\u009b1m\r\nFAKE\tROW`
+	text := `one\ttab\nFAKE\u001b[2J\n  State:        SUCCEEDED\n2    att_2`
+	att := `{"id":"` + evil + `","attempt_no":1,"worker_id":"` + evil + `","state":"` + evil + `","error_class":"` + evil + `","error":"` + text + `"}`
+	url, _ := replyServer(t, map[string]string{
+		"GET /v1/jobs/job_1": `200 {"id":"job_1","task_type":"` + evil + `","state":"FAILED","current_attempt_id":"` + evil + `","result":{"exit_code":1,"output":"` + text + `","error":"` + text + `"}}`,
+		"GET /v1/jobs/job_2": `200 {"id":"` + evil + `","task_type":"` + evil + `","state":"` + evil + `","current_attempt_id":"` + evil + `"}`,
+
+		"GET /v1/jobs/job_1/attempts": `200 {"job_id":"` + evil + `","attempts":[` + att + `]}`,
+		"GET /v1/jobs/job_2/attempts": `200 {"job_id":"` + evil + `","attempts":[` + att + `]}`,
+	})
+	mcEnv(t, url)
+	for _, cmd := range []string{"show job_1", "show job_2", "get job_2", "attempts job_1"} {
+		out, errs, code := run(t, dispatch, strings.Fields(cmd)...)
+		if code != 0 || strings.ContainsAny(out+errs, "\x1b\x07\r\u202e\u009b") {
+			t.Errorf("mc %s: exit %d, or a raw control character: %q", cmd, code, out+errs)
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "FAKE") || strings.HasPrefix(line, "2 ") || line == "  State:        SUCCEEDED" {
+				t.Errorf("mc %s printed a false line %q in\n%s", cmd, line, out)
+			}
+		}
+	}
+	out, _, _ := run(t, dispatch, "show", "job_1")
+	pad := "\n" + strings.Repeat(" ", 16)
+	want := "one\ttab" + pad + `FAKE\x1b[2J` + pad + "  State:        SUCCEEDED" + pad + "2    att_2"
+	if n := strings.Count(out, want); n != 3 { // output, error and the reason of the failure
+		t.Errorf("mc show has the readable text %d times, want 3:\n%s", n, out)
+	}
+}
+
 // TestMC_LastKeepsNoState (C2): using last writes nothing on this computer.
 func TestMC_LastKeepsNoState(t *testing.T) {
 	repo, tok := jobServer(t)

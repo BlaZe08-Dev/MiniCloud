@@ -375,7 +375,7 @@ func cmdShow(args []string) error {
 		return nil
 	}
 	coordURL := getCoordinatorURL()
-	printJob(coordURL, job)
+	printJob(coordURL, job, strings.Repeat(" ", 16)) // the column where output and error text start
 	attempts, err := fetchAttempts(coordURL, id)
 	if err != nil {
 		return err
