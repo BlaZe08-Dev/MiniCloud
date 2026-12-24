@@ -4,7 +4,7 @@
 -- One transaction: it revokes everything or nothing. It deletes no row, does not touch the job history,
 -- and a second run changes nothing. Each change gets the audit event the API would have written.
 --
--- Written for schema version 17 and refuses any other. When a migration is added, check whether it adds
+-- Written for schema version 18 and refuses any other. When a migration is added, check whether it adds
 -- a credential, then raise the version here (TestRevokeAllSQL_MatchesSchema fails until you do).
 BEGIN;
 SET LOCAL lock_timeout = '10s';
@@ -16,8 +16,8 @@ BEGIN
         RAISE EXCEPTION 'REFUSED: this is not a MiniCloud database (no schema_migrations table); nothing was changed';
     END IF;
     SELECT max(version) INTO v FROM schema_migrations;
-    IF v IS DISTINCT FROM 17 THEN
-        RAISE EXCEPTION 'REFUSED: the database is at schema version %, this file is for version 17; nothing was changed', coalesce(v, 0)
+    IF v IS DISTINCT FROM 18 THEN
+        RAISE EXCEPTION 'REFUSED: the database is at schema version %, this file is for version 18; nothing was changed', coalesce(v, 0)
             USING HINT = 'Run ./bin/migrate from the same checkout as this file, then run this file again.';
     END IF;
 END $$;

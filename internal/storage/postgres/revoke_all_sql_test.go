@@ -304,7 +304,7 @@ func TestRevokeAllSQL_RefusesOtherSchemaVersion(t *testing.T) {
 	f := newRevokeAllFixture(t)
 	ctx := context.Background()
 	for _, tc := range []struct{ name, setup, want string }{
-		{"newer", `INSERT INTO schema_migrations SELECT (jsonb_populate_record(m, '{"version": 18}')).* FROM schema_migrations m WHERE version = 17`, "schema version 18"},
+		{"newer", `INSERT INTO schema_migrations SELECT (jsonb_populate_record(m, '{"version": 19}')).* FROM schema_migrations m WHERE version = 18`, "schema version 19"},
 		{"older", `DELETE FROM schema_migrations WHERE version >= 17`, "schema version 16"},
 		{"empty", `DELETE FROM schema_migrations`, "schema version 0"},
 		{"foreign", `DROP TABLE schema_migrations`, "not a MiniCloud database"},

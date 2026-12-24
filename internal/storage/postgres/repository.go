@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -251,6 +252,49 @@ func (r *Repository) CreateJob(ctx context.Context, job *domain.Job) error {
 		return mapPgError(err)
 	}
 	return nil
+}
+
+// listJobsSQL builds the ListJobs statement from fixed text, so each shape can use its index (000018 for
+// an owner, idx_jobs_created_at otherwise); every value is a bind parameter.
+func listJobsSQL(q storage.JobListQuery) (string, []any) {
+	where, args := "true", []any{q.Limit}
+	arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
+	switch {
+	case q.AllOwners:
+	case q.Owner != nil:
+		where = "owner_client_id = " + arg(*q.Owner)
+	default:
+		where = "owner_client_id IS NULL"
+	}
+	if q.State != "" {
+		where += " AND state = " + arg(string(q.State))
+	}
+	if q.After != nil {
+		where += " AND (created_at, id) < (" + arg(q.After.CreatedAt) + ", " + arg(q.After.ID) + ")"
+	}
+	return `SELECT id, task_type, state, created_at, updated_at FROM jobs
+		WHERE ` + where + ` ORDER BY created_at DESC, id DESC LIMIT $1`, args
+}
+
+// ListJobs returns one page of job summaries, newest first.
+func (r *Repository) ListJobs(ctx context.Context, q storage.JobListQuery) ([]*storage.JobSummary, error) {
+	defer r.observe("ListJobs", time.Now())
+	if q.Limit < 1 || q.Limit > storage.MaxJobPageSize {
+		return nil, domain.ErrInvalidRequest
+	}
+	sql, args := listJobsSQL(q)
+	rows, err := r.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, mapPgError(err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*storage.JobSummary, error) {
+		var j storage.JobSummary
+		return &j, row.Scan(&j.ID, &j.TaskType, &j.State, &j.CreatedAt, &j.UpdatedAt)
+	})
+	if err != nil {
+		return nil, mapPgError(err)
+	}
+	return out, nil
 }
 
 // GetJob retrieves a job by ID, including its associated terminal result if one exists.

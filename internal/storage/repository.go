@@ -42,6 +42,8 @@ type Repository interface {
 	CreateJob(ctx context.Context, job *domain.Job) error
 	GetJob(ctx context.Context, id string) (*domain.Job, error)
 	ListQueuedJobs(ctx context.Context) ([]*domain.Job, error)
+	// ListJobs returns one page of job summaries, newest first (created_at DESC, id DESC); never nil.
+	ListJobs(ctx context.Context, q JobListQuery) ([]*JobSummary, error)
 	// CountOpenJobs returns the count of non-terminal jobs (not SUCCEEDED, FAILED, CANCELLED),
 	// scoped to ownerClientID when non-nil or across all jobs when nil (ADR-0025 Section 8).
 	CountOpenJobs(ctx context.Context, ownerClientID *string) (int, error)
