@@ -1,6 +1,6 @@
 # Universal CLI Adapter System
 
-Status: designed, not executed. Slice V4-2 (one provider, single machine; decisions OD-04, OD-05, OD-14 answered in V4-0).
+Status: designed, not executed. Slice V4-2 (one provider). The concrete proposal and the comparison of the three tools are in the [ADR-0030](../adr/0030-cli-adapters-and-approval.md) draft; OD-04, OD-05 and OD-14 are asked in [`V4_QUESTIONS.md`](V4_QUESTIONS.md).
 
 ## Goal
 
@@ -21,7 +21,7 @@ A worker is the MiniCloud execution agent. An AI CLI is a tool that a worker lau
 
 ## Trust model (owner decision D2)
 
-AI CLI tasks may run on the host only for the owner's own projects, under a dedicated restricted OS account, inside a per-task workspace, with the read-only profile first; file changes need approval. Any other user's or untrusted workload waits for Docker isolation (V3-1). The CLI's own sandbox or permission flags are an additional layer, never the only boundary.
+AI CLI tasks may run on the host only for the owner's own projects, under a dedicated restricted OS account, inside a per-task workspace, with the read-only profile first; file changes need approval. Any other user's or untrusted workload needs Docker isolation (V3-1, implemented; its containers have no network, so an AI CLI cannot run in one today). The CLI's own sandbox or permission flags are an additional layer, never the only boundary.
 
 ## Adapter contract
 

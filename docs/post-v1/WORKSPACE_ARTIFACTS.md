@@ -1,6 +1,6 @@
 # Workspace and Artifact Service
 
-Status: designed, not executed. Slice V4-1 (single machine first); cross-node transfer in V4-6.
+Status: designed, not executed. Slice V4-1. The concrete proposal is the [ADR-0029](../adr/0029-workflows-workspaces-artifacts.md) draft: files travel over the existing worker connection from the start, so a second machine needs no separate transfer design.
 
 ## Problem
 
@@ -15,7 +15,7 @@ Multiple AI CLI agents must not edit the same live working directory concurrentl
 - Concurrent tasks must use separate worktrees/directories and explicit output ownership.
 - The coordinator's own checkout must never be the default shared execution workspace.
 
-For Git-backed projects, a Git worktree or equivalent snapshot mechanism is a reasonable first implementation. Do not assume every workload is a Git repository; define a workspace provider interface.
+For Git-backed projects, a Git worktree or equivalent snapshot mechanism is a reasonable first implementation. (ADR-0029 draft Section 5 proposes a snapshot and not a worktree: a worktree shares `.git`, with its hooks and configuration, with the user's own checkout.) Do not assume every workload is a Git repository; define a workspace provider interface.
 
 ## Artifact model
 

@@ -1,6 +1,6 @@
 # MiniCloud Interfaces: API, CLI, SDK, Chat, and External AI Agents
 
-Status: designed, not executed. Slice V4-5 (decisions OD-01, OD-15, OD-16 answered first). The V1 interfaces today are the `/v1` HTTP API and `mc submit/get/attempts/workers`.
+Status: designed, not executed. Slice V4-5 (decisions OD-01, OD-15, OD-16 answered first). The interfaces today are the `/v1` HTTP API (with node, enrollment, admin, audit and metrics routes since V3) and `mc submit/get/attempts/workers/admin`. The proposed short commands are in [`V4_MC_COMMANDS.md`](V4_MC_COMMANDS.md). The owner's V4 list of 2026-12-23 names neither the SDK nor the chat UI below; [`V4_QUESTIONS.md`](V4_QUESTIONS.md) asks about them.
 
 All interfaces must use the same workflow/job backend and authorization model. Do not implement separate business logic in the UI.
 
@@ -69,7 +69,7 @@ Provide an explicit ingress contract so the primary agent can submit a request o
 - direct HTTP API calls
 - `mc` CLI invocation
 - SDK
-- an optional MCP server/tool adapter
+- an optional MCP server/tool adapter (not in V4: the owner decided on 2026-12-23 against a connector for Claude or ChatGPT chats)
 
 MCP is a candidate integration, not a committed dependency. Confirm the primary agent's supported tool integration and the desired approval flow before choosing it.
 

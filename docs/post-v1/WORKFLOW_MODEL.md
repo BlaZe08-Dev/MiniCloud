@@ -1,6 +1,6 @@
 # Workflow, Task Graph, and Execution Manifest
 
-Status: designed, not executed. Slice V4-1 (decisions OD-10, OD-11, OD-12 answered in V4-0).
+Status: designed, not executed. Slice V4-1. The concrete proposal (tables, lock order, states) is the [ADR-0029](../adr/0029-workflows-workspaces-artifacts.md) draft, which proposes answers to OD-10, OD-11 and OD-12; where the two differ, the ADR draft is newer.
 
 ## Separate workflow from execution job
 
@@ -95,4 +95,4 @@ Potential new tables/entities:
 - `artifact_references`
 - `approvals`
 
-These are conceptual names, not an approved migration specification. Check existing schema and lock ordering before choosing final tables. Migrations remain forward-only; the next free number is `000009` (`000006` is taken by V2-0b, `000007` by V2-1b, and `000008` by NODE-HARDEN).
+These are conceptual names, not an approved migration specification. Check existing schema and lock ordering before choosing final tables. Migrations remain forward-only; the next free number is `000018`; `000015` is unused and must not be reused.

@@ -1,6 +1,6 @@
 # MiniCloud Post-V1 Architecture
 
-Status: designed, not executed (except V2-0, V2-0b, V2-1, and V2-2, which are implemented and released in `v1.1.0`/`v1.2.0`). Version placement of each component is in section 11 and in [`ROADMAP.md`](ROADMAP.md).
+Status: V2 and V3 are implemented (V2-4, Redis, is not built; the V3 gate and the `v1.5.0` tag are the owner's); V4 is planned and not implemented. Version placement of each component is in section 11 and in [`ROADMAP.md`](ROADMAP.md).
 
 ## 1. Mission
 
@@ -101,7 +101,7 @@ The LLM is advisory. It cannot override resource limits, security policy, task d
 - Registering a node and registering a worker are separate protocol steps; the V1 worker registration is unchanged.
 - Resource limits (CPU, RAM, disk, GPU) belong to the node and are shared by its workers: the V2-3 policy reserves and checks resources at node level and slots at worker level. Tool inventory is per node, because tools are installed on the machine, not in a worker process.
 - A worker has multiple concurrent execution slots only when it can actually supervise that concurrency (V2-0).
-- How many worker processes a node runs, and whether one Node Agent process hosts several worker identities, is open (OD-07, OD-20) until V3-3. V2-1 only needs a worker to report which node it runs on.
+- One worker identity per process; several processes per machine are allowed (OD-20 A). The Node Agent is the extended worker, not a second daemon (OD-07, ADR-0026).
 
 Keep V1's `Worker` contract working. Do not overload V1's `supported_tasks` field with hardware or provider metadata. Details: [`NODE_CAPABILITIES.md`](NODE_CAPABILITIES.md).
 
@@ -123,15 +123,15 @@ PostgreSQL remains authoritative. New schema concepts are expected for:
 - resource reservations or capacity accounting
 - workspace snapshots and artifact metadata
 - approval/audit records
-- coordinator leadership epoch only if/when failover is designed
+- coordinator leadership term and epoch (backup coordinator, [ADR-0032](../adr/0032-backup-coordinator-and-emergency-key.md) draft)
 
-All changes require forward-only migrations (the next free number is `000009`; `000006` is taken by V2-0b, `000007` by V2-1b, and `000008` by NODE-HARDEN), an ADR, lock-order analysis, concurrency tests, and compatibility review. Large artifact bytes should not be placed in ordinary job rows; store content-addressed artifact objects separately and keep metadata/checksums in PostgreSQL.
+All changes require forward-only migrations (the next free number is `000018`; `000015` is unused and must not be reused), an ADR, lock-order analysis, concurrency tests, and compatibility review. Large artifact bytes should not be placed in ordinary job rows; store content-addressed artifact objects separately and keep metadata/checksums in PostgreSQL.
 
 ## 9. Coordinator availability
 
 V1 has one active coordinator process. PostgreSQL restart recovery is not leader election.
 
-Automatic coordinator failover is a later architecture milestone. Raft is a candidate, not an implementation commitment. Before adopting consensus, separately design:
+**Updated 2026-12-24:** the owner decided on 2026-12-23 that V4 gets a second coordinator as a backup. The design is the [ADR-0032](../adr/0032-backup-coordinator-and-emergency-key.md) draft: active/standby without Raft. Raft is not planned. That design has to answer:
 - membership and quorum
 - leader epoch/fencing tokens
 - single-writer enforcement for dispatch and workflow transitions
@@ -165,18 +165,18 @@ A layer may only depend on layers below it:
 Compatibility rules for every slice:
 
 - `/v1` stays additive-only; new workflow and node endpoints are additive under `/v1`; a breaking change needs `/v2`, an ADR and a deprecation note (ADR-0004).
-- Migrations are forward-only and the next free number is `000009` (`000006` is taken by V2-0b, `000007` by V2-1b, `000008` by NODE-HARDEN); each needs an ADR, lock-order analysis and concurrency tests.
+- Migrations are forward-only and the next free number is `000018` (`000015` is unused and must not be reused); each needs an ADR, lock-order analysis and concurrency tests.
 - `domain.Worker` `supported_tasks` is not overloaded with hardware or provider metadata. `jobs.task_type` stays an allowlist; AI CLI work is a registered execution kind with a typed spec, not a free task name.
 - Device model (D3): see section 6.
 - The 64 KiB V1 payload and output limits stay; prompts and artifacts are referenced, not inlined.
 - A workflow task maps onto the existing job/attempt lifecycle. No second lease, retry or cancellation system.
 - The planner is untrusted input. It proposes; the deterministic scheduler validates and decides. It never writes authoritative state.
 - Provider credentials stay on their node; the coordinator only stores readiness metadata.
-- Trust model (D2): AI CLI tasks may run on the host only for the owner's own projects, under a dedicated restricted OS account, inside a per-task workspace, read-only profile first, with approval for file changes. Any other or untrusted workload waits for Docker isolation (V3-1). See ADR-0018.
+- Trust model (D2): AI CLI tasks may run on the host only for the owner's own projects, under a dedicated restricted OS account, inside a per-task workspace, read-only profile first, with approval for file changes. Any other or untrusted workload runs in a container (V3-1, implemented). See ADR-0018.
 
 ## 12. Heterogeneous devices (proposed plan)
 
-Status: **[Proposed]**, designed, not executed. Recorded by PV-02 (owner question of 2026-11-17). Honest status: V1 is a Linux program; nothing here adds platform support.
+Status: **[Proposed]**, designed, not executed. Recorded by PV-02 (owner question of 2026-11-17). Honest status: MiniCloud is a Linux program (still true after V3); nothing here adds platform support.
 
 | Platform | Status | Label |
 |---|---|---|
@@ -190,5 +190,5 @@ Rules and milestones:
 - OS-specific process handling (discovery, launching, process-tree cancellation) lives behind the Node Agent or adapter boundary and never in the common domain model. [Proposed]; the source is the design rule in [`NODE_CAPABILITIES.md`](NODE_CAPABILITIES.md) section "Platform support" (a post-V1 design document, not an accepted ADR)
 - Hardware and OS are reported as versioned inventory (`node_hardware`: OS, architecture); a platform mismatch is a placement filter ([`NODE_CAPABILITIES.md`](NODE_CAPABILITIES.md) section "Placement algorithm (proposed)"). [Proposed]
 - Telemetry libraries and platform support for the first slice: Linux first is acceptable (OD-08). [Proposed]; the source is the OD-08 text in [`OPEN_DECISIONS.md`](OPEN_DECISIONS.md), not an accepted decision
-- A mixed-OS run is a V3-4 / V4-6 goal, not a V1 capability. Remote execution stays disabled until V3-1 and V3-2 pass. [Proposed milestone; authentication before remote execution is [Decided, ADR-0018]; the V3-1 and V3-2 slice names are from [`ROADMAP.md`](ROADMAP.md)]
+- A mixed-OS run is a V3-4 / V4-6 goal, not a V1 capability. Remote execution needs `MINICLOUD_AUTH_MODE=on` (V3-2); two Linux machines run it since V3-4. [Proposed milestone for mixed OS; authentication before remote execution is [Decided, ADR-0018]; the V3-1 and V3-2 slice names are from [`ROADMAP.md`](ROADMAP.md)]
 - A non-Linux target needs its own build, tests and an owner-approved task before it is called supported (OD-25). [Proposed]

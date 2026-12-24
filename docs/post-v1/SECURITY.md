@@ -1,12 +1,12 @@
 # Post-V1 Security and Trust Model
 
-Status: designed, not executed. Gates: V3-1 (isolation), V3-2 (authentication, closes SEC-004), V4 security gate. Remote execution stays disabled until V3-1 and V3-2 pass (V3-4).
+Status: the V3 controls (V3-1 isolation, V3-2 authentication, V3-4 remote execution, V3-5 operations) are implemented; their evidence and gate are in [v3-gate.md](../security/v3-gate.md). Everything about AI CLI tasks, planning, workspaces and artifacts is designed, not executed (V4 security gate; the V4 threat table is at the end).
 
 ## Security posture
 
-V1.0.0 explicitly accepts unauthenticated HTTP endpoints (SEC-004) and defaults the coordinator to localhost. That is not an acceptable configuration for a multi-device remote-execution cluster.
+V1.0.0 explicitly accepted unauthenticated HTTP endpoints (SEC-004) on localhost. Since V3-2 that mode (`MINICLOUD_AUTH_MODE=off`) starts on loopback addresses only; several machines need `on`.
 
-**Do not connect remote nodes or expose the V1 coordinator to an untrusted network.** Authentication, authorization, secure node enrollment, and transport protection are prerequisites for remote execution.
+**Do not connect remote nodes to a V1 or V2 coordinator, or expose one to an untrusted network.** `v1.4.0` ignores `MINICLOUD_AUTH_MODE` and serves plain HTTP, so a rollback must first bind to loopback.
 
 ## Trust boundaries
 
@@ -30,7 +30,7 @@ Natural-language prompts, LLM output, CLI output, filenames, patches, and artifa
 - leader/epoch fencing if multiple coordinators are ever supported
 - audit events for approvals, tool launches, cancellations, artifact commits, and administrative changes
 
-The precise auth design is an open decision. Do not assume the V1 unauthenticated endpoints become safe merely because devices are on the same LAN.
+Built in V3-2 (ADR-0025): node certificates over mTLS, bearer tokens with scopes, audit events. The `approve` scope and leader fencing do not exist yet (ADR-0030 and ADR-0032 drafts).
 
 ## Trust model for AI CLI tasks (owner decision D2)
 
@@ -114,4 +114,4 @@ Status: the table mixes labels on purpose. [Decided] rows cite their source; [Pr
 
 ## V1 controls remain
 
-Preserve the existing V1 limits, lease semantics, state-machine validation, database lock ordering, secret redaction, security test workflow, and break-before-fix process. New AI execution must not weaken them.
+Preserve the existing V1, V2 and V3 limits, lease semantics, state-machine validation, database lock ordering, secret redaction, security test workflow, and break-before-fix process. New AI execution must not weaken them.

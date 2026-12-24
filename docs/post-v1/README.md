@@ -2,7 +2,7 @@
 
 **Purpose:** establish the approved architectural direction after the `v1.0.0` release and give Claude Code, Gemini, and human contributors one coherent set of implementation constraints.
 
-**Status:** design pack for post-V1. V2-0, V2-0b, V2-2, and V2-1 are merged on `main`; the rest is planned and not implemented. The pack was written by the owner from a static review of `main` at 166c719 (tests not re-run) and merged into the repository by task PV-01 with the corrections of the post-V1 integration spec. The decision record is [ADR-0018](../adr/0018-ai-assisted-workflow-dispatch.md).
+**Status:** design pack for post-V1. V2 and V3 are implemented (V2-4, Redis, is not built; the V3 gate and the `v1.5.0` tag are the owner's); V4 is planned and not implemented. The V4 plan is in [`V4_SLICES.md`](V4_SLICES.md) (V4-0, all [Proposed]). The pack was written by the owner from a static review of `main` at 166c719 (tests not re-run) and merged into the repository by task PV-01 with the corrections of the post-V1 integration spec. The decision record is [ADR-0018](../adr/0018-ai-assisted-workflow-dispatch.md).
 
 ## Where this fits (owner decision D1)
 
@@ -36,13 +36,14 @@ The slice-by-slice sequence is in [`ROADMAP.md`](ROADMAP.md) and in the project 
 10. [`SECURITY.md`](SECURITY.md) — trust boundaries and mandatory security gates.
 11. [`ROADMAP.md`](ROADMAP.md) and [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) — sequencing and acceptance gates.
 12. [`OPEN_DECISIONS.md`](OPEN_DECISIONS.md) — decisions that must be answered before their implementation.
+13. V4-0 (all [Proposed]): [`V4_QUESTIONS.md`](V4_QUESTIONS.md), [`V4_SLICES.md`](V4_SLICES.md), [`V4_LOAD_PLAN.md`](V4_LOAD_PLAN.md), [`V4_MC_COMMANDS.md`](V4_MC_COMMANDS.md), and the drafts [ADR-0029](../adr/0029-workflows-workspaces-artifacts.md), [ADR-0030](../adr/0030-cli-adapters-and-approval.md), [ADR-0031](../adr/0031-built-in-planner.md), [ADR-0032](../adr/0032-backup-coordinator-and-emergency-key.md).
 
 ## Authority and compatibility
 
 - `AGENTS.md` sets the source-of-truth precedence. In short: `AGENTS.md`, then the released V1 source code and contracts, then accepted ADRs, then this directory, then `docs/roadmap.md` and `docs/PROJECT_STATE.md`. If two documents contradict each other, report the conflict and propose the smallest correction; do not silently choose one.
 - V1.0.0 is a released baseline. Do not rewrite its historical behavior, release notes, test evidence, or migrations.
 - The existing V1 job lifecycle, attempt leases, PostgreSQL source of truth, retries, cancellation, recovery, and dispatch policies remain the foundation.
-- This pack describes a **future extension**. None of the AI dispatcher, node capability registry, CLI adapters, workflow DAG, workspace service, chat UI, SDK, or coordinator failover described here should be represented as implemented.
+- This pack describes a **future extension**. The node and capability registry (V2-1), resource-aware placement (V2-3), container isolation (V3-1), authentication (V3-2), the Node Agent slices (V3-3), multi-machine operation (V3-4) and operations (V3-5) are implemented. None of the AI dispatcher, `node_tools`, CLI adapters, workflow DAG, workspace service, chat UI, SDK, or coordinator failover described here should be represented as implemented.
 - Existing `AGENTS.md` security, worktree, review, and testing rules remain in force. This pack adds direction; it does not waive those rules.
 - If a design statement conflicts with V1 source code, the V1 code and released contract remain authoritative until a reviewed ADR and migration explicitly change them.
 

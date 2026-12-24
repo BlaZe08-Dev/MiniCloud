@@ -28,7 +28,9 @@ PV-01 acceptance: no `.go`, migration, dependency or route change; `make test-do
 
 Later slices (V2-2 onward) are written into `docs/agents/TASKS.md` by the orchestrator one at a time, each with goal, acceptance criteria, owned files, out-of-scope files, builder, auditor and migration number if any. Open decisions are answered in an ADR amendment before the slice that needs them ([`OPEN_DECISIONS.md`](OPEN_DECISIONS.md)).
 
-## Proposed designs recorded by PV-02 (not implemented)
+## Proposed designs recorded by PV-02
+
+*Status 2026-12-24: V2-3 placement is implemented, without the score, average and hysteresis (ADR-0023, OD-21, OD-22). The other two lines are not implemented; for V4 see [`V4_SLICES.md`](V4_SLICES.md).*
 
 - V2-3 placement (filter, score, round-robin tie-break; EMA with hysteresis; TTL): [`NODE_CAPABILITIES.md`](NODE_CAPABILITIES.md) section "Placement algorithm (proposed)". The V2-3 ADR is written later and must answer OD-21 to OD-24. V2-2 must produce the median-of-N speed inputs.
 - Heterogeneous devices: [`ARCHITECTURE.md`](ARCHITECTURE.md) section 12 (Linux amd64 only is tested; a mixed-OS run is a V3-4 / V4-6 goal; OD-25).

@@ -1,6 +1,6 @@
 # Intelligence Dispatcher Specification
 
-Status: designed, not executed. Slice V4-4 (decisions OD-02, OD-03 answered first).
+Status: designed, not executed. Slice V4-4. The concrete proposal is the [ADR-0031](../adr/0031-built-in-planner.md) draft; OD-02 and OD-03 are asked in [`V4_QUESTIONS.md`](V4_QUESTIONS.md). The owner decided on 2026-12-23: a planner built into MiniCloud, and no connector for Claude or ChatGPT chats.
 
 ## Purpose
 

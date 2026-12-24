@@ -1,6 +1,6 @@
 # MiniCloud Post-V1 Roadmap
 
-Status: V2-0, V2-0b, V2-2, and V2-1 are merged; the rest of the rows are planned and not implemented.
+Status: V2 and V3 are implemented (V2-4, Redis, is not built; the V3 gate and the `v1.5.0` tag are the owner's); V4 is planned and not implemented. Per-slice merge records are in [docs/roadmap.md](../roadmap.md). The proposed V4 slices, with the owner's list of 2026-12-23, are in [`V4_SLICES.md`](V4_SLICES.md); they refine the V4 rows below.
 
 ## Baseline
 
@@ -35,7 +35,7 @@ This roadmap replaces the pack's original Gate 1 to Gate 9 sequence with the mer
 | V4 | V4-5 | Interfaces: additive `/v1` workflow and node endpoints, `mc workflow` commands, Go SDK, simple chat UI, explicit external-agent ingress (HTTP/CLI/SDK first, MCP optional) | all four interfaces share one backend and one authorization model |
 | V4 | V4-6 | Multi-device AI execution demo (requires V3 gates), artifact transfer with checksum verification, node-loss and stale-result tests | demo survives a node loss and rejects stale results |
 | V4 | gate | V4 security gate: prompt injection, malicious CLI output, workspace escape, replayed enrollment, partial side effects on retry | per the threat list in [`SECURITY.md`](SECURITY.md) |
-| Later | HA | Coordinator failover (Raft or database leases with fencing) only after need is shown and database HA is designed with it. Coordinator HA and fencing stay deferred unless an explicit HA requirement is introduced (owner, 2026-12-01). | split-brain tests |
+| ~~Later~~ **V4** | HA | A second coordinator as a backup. The owner introduced the requirement on 2026-12-23, which ends the deferral of 2026-12-01. Active/standby with fencing, no Raft, database copy designed with it: [ADR-0032](../adr/0032-backup-coordinator-and-emergency-key.md) draft. | split-brain tests |
 
 ## How the pack's original gates map
 

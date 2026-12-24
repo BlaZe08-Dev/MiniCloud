@@ -2,6 +2,27 @@
 
 **Baseline label: static review at 166c719, tests not re-run.** The owner's review below read code and documents only. Task PV-01 re-checked the claims it marks below by reading code and running `git`/`grep` commands; PV-01 also ran no Go test suite beyond `make test-docs` (see `docs/agents/handoffs/PV-01.md`).
 
+## What changed since this review (updated 2026-12-24 by V4-0-DESIGN)
+
+The review below describes `v1.0.0` and stays as history. What V4 builds on today, confirmed by code reading at `0165f8a`:
+
+| Subject | Today | Source |
+|---|---|---|
+| Schema | version 17; next free migration `000018`; `000015` unused | `docs/schema.md` |
+| Lock order | `jobs -> nodes -> workers -> attempts -> results -> job_events -> audit_events` | `docs/schema.md` |
+| Task types | `echo`, `sleep`, `sha256_loop`, and `container` (rootless Docker, no network, only with authentication on) | ADR-0024, ADR-0025 Section 7.4 |
+| Placement | round robin over workers that list the task type and pass memory, OS and architecture | ADR-0023 |
+| Identity | mTLS node certificates, bearer tokens with scopes, job ownership, audit events | ADR-0025 |
+| Capability refresh | a worker withdraws or adds a task type without a restart | ADR-0026 Section 8a |
+| Coordinator address | a worker and `mc` take an ordered list of `https` URLs and move on only when no connection was obtained | `internal/pki/failover.go` |
+| Several coordinators | **not supported** on one database: nothing refuses a second one, and grace state is in process memory (SEC-028) | `cmd/coordinator/main.go`, `docs/security/findings.md` |
+| CA key | on the coordinator's machine; with authentication on the coordinator does not start without it | ADR-0025 Section 4.2 |
+| Kill switch | `worker distrust`, run on each worker; no signed notice yet | ADR-0028 Section 21 |
+| Backup | database dump every 6 hours, copied to a second machine | ADR-0028 Section 3 |
+| Service lock | `PollWork`, `CommitResult`, `CancelJob`, `RegisterWorker` and the assignment pass hold one mutex; submit, heartbeat and lease renewal do not | `internal/coordinator/service.go` |
+| HTTP limits | request body 1 MiB, read 5 s, handler 8 s, write 10 s | `internal/api/server.go` |
+| Job list | none: a job can be read only by its ID | `internal/api/server.go` |
+
 ## Review identity
 
 - Repository: `BlaZe08-Dev/MiniCloud`
@@ -32,7 +53,7 @@ MiniCloud V1 is a Go distributed job-execution platform with:
 - `internal/scheduler`: scheduler interface, an older deterministic round-robin selector (`RoundRobinScheduler`), and the pure ADR-0017 round-robin rule (`NextAfterCursor`, `CursorSet`). The binary constructs `RoundRobinScheduler` and injects it into the coordinator service, but no production code calls `SelectWorker`; the pure rule is on the production path through the assignment repositories (confirmed by code reading in PV-01).
 - `internal/queue`: queue abstraction and in-memory implementation; it is not used by the current production dispatch path.
 
-PostgreSQL is the durable source of truth for jobs, attempts, workers, nodes, results, and job events. The current migration sequence includes `000001` through `000008`: `000005` for assignment-based round-robin, `000006` for `workers.executes_concurrently` (V2-0b), `000007` for the node capability model (V2-1b), and `000008` for the node telemetry interval and expiry (NODE-HARDEN).
+PostgreSQL is the durable source of truth for jobs, attempts, workers, nodes, results, and job events. At the time of V2-1 the migration sequence was `000001` through `000008` (today: through `000017`): `000005` for assignment-based round-robin, `000006` for `workers.executes_concurrently` (V2-0b), `000007` for the node capability model (V2-1b), and `000008` for the node telemetry interval and expiry (NODE-HARDEN).
 
 ## Current dispatch behavior
 

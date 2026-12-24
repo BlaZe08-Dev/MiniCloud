@@ -1,6 +1,6 @@
 # Node Capability Registry and Node Agent Specification
 
-Status: V2-1 implemented (merged in V2-1a–e and NODE-HARDEN, `v1.2.0`); V2-3, V3-2, V3-3, and V4-3 remain designed, not executed. Slices: V2-1 (nodes, hardware, telemetry, `workers.node_id`), V2-3 (resource-aware policy), V3-2 (authenticated enrollment), V3-3 (Node Agent), V4-3 (`node_tools`, tool-aware placement). See [`ROADMAP.md`](ROADMAP.md).
+Status: V2-1 implemented (merged in V2-1a–e and NODE-HARDEN, `v1.2.0`); V2-3, V3-2 and V3-3 are implemented too (ADR-0023, ADR-0025, ADR-0026); V4-3 (`node_tools`) remains designed, not executed. Slices: V2-1 (nodes, hardware, telemetry, `workers.node_id`), V2-3 (resource-aware policy), V3-2 (authenticated enrollment), V3-3 (Node Agent), V4-3 (`node_tools`, tool-aware placement). See [`ROADMAP.md`](ROADMAP.md).
 
 ## Device model (owner decision D3)
 
@@ -22,7 +22,7 @@ Rules:
 - Tool inventory is per node, because tools are installed on the machine, not in a worker process.
 - Claude Code, Codex and Gemini CLI are tools that a worker launches through adapters during an attempt. Starting a CLI never creates a worker.
 - How a stable node ID is chosen and kept before V3 authentication (for example a configured ID or a persisted generated ID) is OD-19, answered in the V2-1 ADR; V3-2 later binds it to an authenticated enrollment.
-- How many worker processes a node runs, and whether one Node Agent process hosts several worker identities, is open (OD-07, OD-20) until V3-3. V2-1 only needs a worker to report which node it runs on.
+- One worker identity per process; several processes per machine are allowed (OD-20 A, ADR-0026).
 
 ## Node Agent responsibility
 
@@ -133,7 +133,7 @@ Status: **[Proposed]**, designed, not executed. Slice V2-3; needs the V2-3 ADR a
 | Capped exponential backoff with jitter on the worker poll loop | `internal/worker/client.go` (`ComputeBackoffWithJitter`) | [Decided] confirmed by code reading |
 | Capped exponential backoff with jitter for job retries | `internal/domain/retry.go` (`ComputeBackoff`, ADR-0015) | [Decided] confirmed by code reading |
 
-No V1 code filters by OS, architecture, tool or RAM, and nothing scores workers by speed or capacity.
+No V1 code filters by OS, architecture, tool or RAM, and nothing scores workers by speed or capacity. Since V2-3 (ADR-0023) placement filters by memory, OS and architecture; it still filters by no tool and scores nothing.
 
 ### V1 rules that stay
 
@@ -143,7 +143,7 @@ No V1 code filters by OS, architecture, tool or RAM, and nothing scores workers 
 
 ## Registration and heartbeat
 
-Node identity and capability registration must be authenticated before any remote node is accepted (V3-2). Before V3, nodes exist only on the localhost deployment (SEC-004 mitigation unchanged). Separate slow-changing inventory from fast-changing telemetry to avoid rewriting large capability blobs on every heartbeat.
+Node identity and capability registration must be authenticated before any remote node is accepted (V3-2). This is implemented: with `MINICLOUD_AUTH_MODE=on` every node route needs an approved node certificate; `off` works on loopback only. Separate slow-changing inventory from fast-changing telemetry to avoid rewriting large capability blobs on every heartbeat.
 
 The server should store:
 - the current hardware inventory version and its timestamp
