@@ -451,7 +451,7 @@ func cmdStop(args []string) error {
 	if res.State == domain.StateCancelled {
 		fmt.Fprintln(stdout, "Stopped.")
 	} else {
-		fmt.Fprintf(stdout, "The worker is told to stop it; now %s.\n", cell(string(res.State)))
+		fmt.Fprintf(stdout, "It is running: the worker stops it at its next check-in, unless it ends first. Now %s.\n", cell(string(res.State)))
 	}
 	return nil
 }
