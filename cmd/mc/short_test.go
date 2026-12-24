@@ -427,6 +427,40 @@ func TestMC_MachinesRemoveByWorkerOrName(t *testing.T) {
 	}
 }
 
+// TestMC_LastAdministrator (F-V4S1-3): removing the only enabled administrator is said plainly, and --yes
+// needs --last-admin for it; anybody else is removed as before.
+func TestMC_LastAdministrator(t *testing.T) {
+	const root, bob = `{"id":"cl_r","name":"root","scopes":["jobs:read","admin"]}`, `{"id":"cl_b","name":"bob","scopes":["jobs:read"]}`
+	const off, eve = `{"id":"cl_o","name":"old","scopes":["admin"],"disabled_at":"x"}`, `{"id":"cl_e","name":"eve","scopes":["admin"]}`
+	for _, tc := range []struct {
+		clients, args string
+		terminal      bool
+		warns, goes   bool
+	}{
+		{root + "," + bob + "," + off, "root", true, true, true},
+		{root + "," + bob + "," + off, "root --last-admin", true, true, true},
+		{root + "," + bob + "," + off, "root --yes", true, true, false},
+		{root + "," + bob + "," + off, "root --yes", false, true, false},
+		{root + "," + bob + "," + off, "root --last-admin", false, false, false},
+		{root + "," + bob + "," + off, "root --yes --last-admin", false, false, true},
+		{root + "," + bob, "bob --yes", false, false, true},
+		{root + "," + eve, "root --yes", false, false, true},
+		{root + "," + eve, "root", true, false, true},
+	} {
+		url, requests := replyServer(t, map[string]string{"GET /v1/admin/clients": `200 {"clients":[` + tc.clients + `]}`,
+			"POST /v1/admin/clients/cl_r/disable": `200 {}`, "POST /v1/admin/clients/cl_b/disable": `200 {}`})
+		mcEnv(t, url)
+		answer(t, tc.terminal, "y\n")
+		_, errs, code := run(t, dispatch, append([]string{"people", "remove"}, strings.Fields(tc.args)...)...)
+		if warned := strings.Contains(errs, "ONLY administrator") && strings.Contains(errs, "Part C of docs/runbooks/restore.md"); warned != tc.warns {
+			t.Errorf("%s (terminal %v): warned %v: %q", tc.args, tc.terminal, warned, errs)
+		}
+		if sent := strings.Contains(strings.Join(requests(), "\n"), "POST"); sent != tc.goes || (code == 0) != tc.goes {
+			t.Errorf("%s (terminal %v): sent %v, exit %d, %q", tc.args, tc.terminal, sent, code, errs)
+		}
+	}
+}
+
 // TestMC_ShowCannotBeFaked (F-V4S1-1): fields and cells of show, get and attempts hold one line; the output
 // and error text of a job keep their lines in show, but none can look like a field or a table row.
 func TestMC_ShowCannotBeFaked(t *testing.T) {

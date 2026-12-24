@@ -234,14 +234,12 @@ func TestAudit_V4S1_PeopleAdd_DefaultScopes(t *testing.T) {
 	if _, errs, code := run(t, dispatch, "list", "--all"); code != 1 || !strings.Contains(errs, "403") {
 		t.Errorf("carol list --all: exit %d %q, want 403", code, errs)
 	}
-	// Verify root (the only admin) CAN remove self without any warning about being the only admin!
+	// F-V4S1-3: root, the only admin, is warned.
 	t.Setenv("MINICLOUD_TOKEN_FILE", tok["root"])
 	answer(t, true, "n\n")
 	_, errs, code = run(t, dispatch, "people", "remove", "root")
-	if strings.Contains(strings.ToLower(errs), "only admin") || strings.Contains(strings.ToLower(errs), "yourself") {
-		t.Logf("mc people remove root warned: %q", errs)
-	} else {
-		t.Logf("NOTE (O4): mc people remove root printed NO warning about removing the only admin: exit=%d %q", code, errs)
+	if code != 1 || !strings.Contains(errs, "ONLY administrator") {
+		t.Errorf("mc people remove root: exit %d, no warning about the only admin: %q", code, errs)
 	}
 	_ = domain.StateQueued
 }

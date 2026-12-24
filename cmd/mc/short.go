@@ -62,12 +62,13 @@ Machines (administrators; everybody with cluster:read sees the list)
 
 People (administrators)
   mc people add <name>                     prints the person's token once
-  mc people remove <name>                  asks first
+  mc people remove <name>                  asks first; the only administrator: see --last-admin below
   mc history [--since 24h]                 who did what
 
 <job> is "last" (your newest job), 4 or more of the last 12 characters of its ID from their start (cc36
 for job_4_cc36fcb7c9f5), or the whole ID. <machine> is its ID or the first 4 or more characters.
---json gives JSON on status, list, show, machines and history. --yes answers the question in scripts.
+--json gives JSON on status, list, show, machines and history. --yes answers the question in scripts;
+to remove the only administrator that way, add --last-admin too.
 Older commands (submit, get, attempts, workers, admin) and environment variables: mc help all`
 
 func commands() map[string]func([]string) error {
@@ -851,7 +852,7 @@ func resolveWorker(arg string) (string, error) {
 // People
 
 func cmdPeople(args []string) error {
-	const usage = "mc people add <name> | mc people remove <name> [--yes]"
+	const usage = "mc people add <name> | mc people remove <name> [--yes [--last-admin]]"
 	if len(args) == 0 {
 		return usageErr(nil, usage)
 	}
@@ -871,16 +872,17 @@ func cmdPeople(args []string) error {
 		return nil
 	case "remove":
 		yes := fl.Bool("yes", false, "")
+		lastAdmin := fl.Bool("last-admin", false, "")
 		name, err := oneWord(fl, args[1:], usage)
 		if err != nil {
 			return err
 		}
-		return peopleRemove(name, *yes)
+		return peopleRemove(name, *yes, *lastAdmin)
 	}
 	return unknown("command", "people "+args[0], []string{"people add", "people remove"})
 }
 
-func peopleRemove(name string, yes bool) error {
+func peopleRemove(name string, yes, lastAdmin bool) error {
 	type person struct {
 		ID         string   `json:"id"`
 		Name       string   `json:"name"`
@@ -910,7 +912,15 @@ func peopleRemove(name string, yes bool) error {
 		return fmt.Errorf("%d people match %q; nothing was done, give the ID instead of the name", len(found), name)
 	}
 	p := found[0]
-	if err := confirm(fmt.Sprintf("Take away the access of %s (%s, may: %s)? Every token of this person stops working at once.",
+	isAdmin := func(c person) bool { return c.DisabledAt == nil && slices.Contains(c.Scopes, "admin") }
+	warning := ""
+	if isAdmin(p) && !slices.ContainsFunc(res.Clients, func(c person) bool { return c.ID != p.ID && isAdmin(c) }) {
+		warning = fmt.Sprintf("%s is the ONLY administrator. Afterwards nobody can manage people or machines; the only way back is Part C of docs/runbooks/restore.md, on the database itself.\n", cell(p.Name))
+		if yes && !lastAdmin {
+			return errors.New(warning + "Nothing was changed; --yes needs --last-admin too")
+		}
+	}
+	if err := confirm(warning+fmt.Sprintf("Take away the access of %s (%s, may: %s)? Every token of this person stops working at once.",
 		cell(p.Name), cell(p.ID), cell(strings.Join(p.Scopes, ","))), yes); err != nil {
 		return err
 	}
