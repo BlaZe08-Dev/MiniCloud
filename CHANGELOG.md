@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Short `mc` commands (V4-S1):** `mc setup`, `status`, `run`, `list`, `show`, `wait`, `stop`, `machines`, `people` and `history`, with short job IDs, `last`, `--json` on the reading commands and questions before `machines approve`, `machines remove` and `people remove`. `mc setup` saves the address and the paths of the CA and token files in `~/.config/minicloud/config.json`, never the token. Every older command keeps its output and exit codes. See [docs/configuration.md](docs/configuration.md).
+- **`GET /v1/jobs` (V4-S1):** the caller's own jobs, newest first, in pages of at most 200, with a state filter; `all=true` needs `jobs:read_all` or `admin`. [docs/protocol.md](docs/protocol.md) Section 3.8.
+
+### Changed
+- **`mc` without a command** shows the six commands people need most, `mc help` the short commands, and a mistyped command one line with a suggestion, instead of the full usage text, which moved to `mc help all`. The exit codes stay the same.
+- **Forward-only migration `000018`** adds two indexes on `jobs` (schema `17` to `18`). Run `cmd/migrate` with the coordinator stopped; it blocks writes to `jobs` for about a second or two with one million jobs.
+
 ## [1.5.0] - 2026-12-24
 
 MiniCloud v1.5.0 is a minor release that completes the V3 milestone. With `MINICLOUD_AUTH_MODE=on` it adds login with tokens, TLS 1.3 and certificates for workers (ADR-0025), container jobs under rootless Docker (ADR-0024), worker drain (ADR-0026), workers on a second machine (ADR-0027), and backup, restore drill, metrics, an audit copy, a worker kill switch and limits per address (ADR-0028). `off` stays the default and now allows only loopback addresses. **Read the behaviour changes under Changed before upgrading.** Forward-only migrations `000012`, `000013`, `000014`, `000016` and `000017` (`000015` is unused) take the schema from `11` to `17`; they hold exclusive locks on `jobs` and `attempts` until `migrate` ends. `v1.4.0` has no authentication and no TLS, so a rollback loses both. Notes: [docs/release/v1.5.0-notes.md](docs/release/v1.5.0-notes.md).

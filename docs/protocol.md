@@ -250,6 +250,35 @@ Returns all registered workers with health status and available capacity.
 - **Labels are closed sets:** `route` is the registered pattern (for example `GET /v1/jobs/{id}`), never the raw path; anything unknown is `other`. No label carries a job, attempt, worker, node, client or token ID, an address, a payload, an output or an error message.
 - `minicloud_jobs`, `minicloud_workers` and `minicloud_db_ping_duration_seconds` are read from the database at most every 15 s and served from memory in between; a scrape never waits for another scrape's refresh.
 
+### 3.8 `GET /v1/jobs?limit=&state=&after=&all=` — List Jobs (V4-S1)
+Lists the caller's own jobs, newest first. Read-only; additive.
+
+**Whose jobs:**
+- With `MINICLOUD_AUTH_MODE=on` it needs `jobs:read`, and own means submitted by the client of the token. An `admin` token also gets only its own jobs.
+- With `off` there are no clients, and own means submitted without a client. Jobs that clients submitted earlier, while the mode was `on`, are not shown.
+- `all=true` lists every job and needs `jobs:read_all` or `admin`; everyone else, and everyone with `off`, gets `403 FORBIDDEN`. `false` is the default.
+- Without `all=true` nothing in the response tells that other jobs exist: there is no total, and a cursor made from another client's job ID gives the same answer as one made up.
+
+**Query:**
+- `limit`: 1 to 200, default 50.
+- `state`: one job state, in capitals, such as `QUEUED` or `SUCCEEDED`.
+- `after`: the `next_cursor` of the page before. Order is `created_at` descending, then `id` descending, so jobs with the same time keep one order and no job is repeated or left out between pages. A job submitted while you page is newer than the cursor and does not appear.
+
+**Response (200 OK):** no payload and no result; read those with `GET /v1/jobs/{job_id}`.
+```json
+{
+  "jobs": [
+    {"id": "job_4_cc36fcb7c9f5", "task_type": "echo", "state": "SUCCEEDED", "created_at": "2026-12-24T09:06:45Z", "updated_at": "2026-12-24T09:06:46Z"}
+  ],
+  "next_cursor": null
+}
+```
+`next_cursor` is a string when the page is full (the next page may then be empty) and `null` otherwise. Treat it as opaque.
+
+**Errors:** `400 INVALID_REQUEST` (a value outside the rules above), `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `503 SERVICE_UNAVAILABLE`. A coordinator before V4-S1 answers `405`.
+
+**Cost:** an owner's list uses the indexes of migration `000018` ([schema.md](schema.md) Section 17). With `off`, or with `all=true`, a `state` that few jobs have reads the whole table (62 ms with 1,000,000 jobs, `reports/claude/V4-S1-commands.md`).
+
 ---
 
 ## 4. Coordinator <-> Worker Protocol

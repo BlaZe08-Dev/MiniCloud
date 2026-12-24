@@ -48,9 +48,11 @@ make build
 MINICLOUD_STORAGE_DRIVER=memory ./bin/coordinator &
 curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/readyz
 MINICLOUD_WORKER_ID=worker-1 ./bin/worker &
-./bin/mc submit --task echo --payload '{"message":"hello minicloud"}'
-./bin/mc get <job_id>
+./bin/mc run echo hello minicloud
+./bin/mc show last
 ```
+
+`./bin/mc` alone shows the commands people need most, `mc help` all of them. For a coordinator with login, run `mc setup` once. The older commands (`mc submit`, `get`, `attempts`, `workers`, `admin ...`) keep working: `mc help all`.
 
 <p align="center">
   <img src="assets/readme/minicloud-cli.gif" alt="Animated walkthrough of MiniCloud mc commands using output captured from a live make demo run" width="100%"/>

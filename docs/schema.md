@@ -571,3 +571,12 @@ Forward-only (`ADR-0010`). Adds `audit_events` (`id BIGSERIAL PRIMARY KEY`, `at 
 *(Note on migrations `000013`, `000016`, and `000017`: their header comments say migrations run at coordinator startup; in fact the coordinator never runs migrations and exits if the schema is behind — run `cmd/migrate` instead. The migration files are left unchanged so existing database checksums stay valid.)*
 
 **Lock order (updated for V2-3c / V3, ADR-0022 Section 7.4, ADR-0025 Section 10 / AM-6):** `jobs -> nodes -> workers -> attempts -> results -> job_events -> audit_events` (`nodes` is locked `FOR NO KEY UPDATE` only for jobs with memory demand, `internal/storage/postgres/admission.go`). Auth/enrollment tables (`api_clients`, `api_tokens`, `enrollment_tokens`, `node_credentials`) are read without locks on the request path; enrollment locks only `enrollment_tokens` and `nodes`, never `jobs` or `attempts`.
+
+## 17. Migration `000018_jobs_owner_list_index.sql` (V4-S1)
+
+Forward-only (`ADR-0010`). Adds two partial indexes on `jobs`, both `WHERE owner_client_id IS NOT NULL`, for `GET /v1/jobs` ([protocol.md](protocol.md) Section 3.8). Decision: owner, 2026-12-24.
+
+- **`idx_jobs_owner_created`** `(owner_client_id, created_at DESC, id DESC)`: the plain list.
+- **`idx_jobs_owner_state_created`** `(owner_client_id, state, created_at DESC, id DESC)`: the list with `state`.
+
+Measured with 1,000,000 jobs (single runs, warm cache; `reports/claude/V4-S1-commands.md`): without them a client with few or no jobs read the whole table (65 to 70 ms), with them every case took at most 2.3 ms. They take 57 MB and 71 MB next to a 313 MB table, and an insert of 20,000 rows took 695 ms instead of about 620 ms. Plain `CREATE INDEX`: it blocks writes to `jobs` while it builds (about 1 s for the second index), so run `cmd/migrate` with the coordinator stopped. A `v1.5.0` coordinator ignores the indexes. Jobs without an owner (`MINICLOUD_AUTH_MODE=off`) use `idx_jobs_created_at`.
