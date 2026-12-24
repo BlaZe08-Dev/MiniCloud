@@ -24,18 +24,6 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 
 | ID | Title | Builder | Auditor | Branch | Status |
 |---|---|---|---|---|---|
-| V3-RELEASE-DOCS | Prepare v1.5.0: release notes, CHANGELOG, version, checklist, state documents, finished V3 tasks out of Active (docs and version string only) | Claude Code (claude) | Gemini | agent/claude/V3-release-docs | done, awaiting audit |
-| V3-RELEASE-DOCS-audit | Audit v1.5.0 release docs, apply R1-R3 fixes, verify behaviour changes, constants, CHANGELOG, TASKS.md, checklist, and live upgrade/auth-on | Gemini (gemini) | — | agent/gemini/V3-release-docs-audit | done |
-
-### V3-RELEASE-DOCS — Prepare v1.5.0 (docs and version string only)
-- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V3-release-docs`, from `agent/claude/V3-gate-g1` (`74e9196`). Status: done, awaiting audit.
-- Goal: `docs/security/v3-gate.md` Section 7: release notes for a v1.4.0 user, `CHANGELOG.md` `[1.5.0]`, `internal/version` at `v1.5.0`, release checklist, state documents. No tag, no release, no behaviour change. The V3 gate (B6) and the laptop upgrade are not part of it and have not been done.
-- Owned files: `docs/release/v1.5.0-notes.md`, `docs/release/RELEASE_CHECKLIST.md`, `CHANGELOG.md`, `internal/version/version.go`, `Makefile` (version fallback), `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `README.md` (Status), `AGENTS.md` (ADR range), `docs/agents/TASKS.md`, `reports/claude/V3-release-docs.md`.
-
-### V3-RELEASE-DOCS-audit — Audit v1.5.0 release docs and apply R1–R3
-- Builder/Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-release-docs-audit`, from `agent/claude/V3-release-docs` (`6099488`). Status: done (Verdict: APPROVE WITH FIXES APPLIED).
-- Goal: Apply R1 (`docs/release/v1.5.0-notes.md` open test-plan items), R2 (`docs/runbooks/coordinator.md` Section 6 stop-before-migrate order), and R3 (`docs/schema.md` correcting note for `000013`, `000016`, `000017`); verify every Behaviour changes row and constant against `v1.4.0`..`HEAD`, run live Upgrade + Turn authentication on on loopback (`minicloud_gemini_test`), verify CHANGELOG PRs/commits and `TASKS.md` sorted diff, and verify `RELEASE_CHECKLIST.md`.
-- Owned files: `docs/release/v1.5.0-notes.md`, `docs/runbooks/coordinator.md`, `docs/schema.md`, `docs/agents/TASKS.md`, `docs/agents/reviews/V3-release-docs-audit.md`, `reports/gemini/V3-release-docs-audit.md`.
 
 ## Done
 
@@ -278,6 +266,10 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 | V3-5k-audit | Audit V3-5k per-address limits at accept (RA-3) | PR #190, merge commit c4bb9d5; builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
 | V3-GATE-G1 | Close three gate blockers (B2, B3, B4) | PR #192, merge commit 541286e (includes V3-GATE-G1-audit `45f9bd5`); builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
 | V3-GATE-G1-audit | Independent audit of V3-GATE-G1 | PR #192, merge commit 541286e (merged into V3-GATE-G1 as `45f9bd5`); builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
+| V3-RELEASE-DOCS | Prepare v1.5.0: release notes, CHANGELOG, version, checklist, state documents, finished V3 tasks out of Active (docs and version string only) | PR #193, merge commit 0165f8a; released as v1.5.0 (tag on 0165f8a, 2026-12-24); builder: Claude Code (`claude`); auditor: Gemini (`gemini`) |
+| V3-RELEASE-DOCS-audit | Audit v1.5.0 release docs, apply R1-R3 fixes, verify behaviour changes, constants, CHANGELOG, TASKS.md, checklist, and live upgrade/auth-on | PR #193, merge commit 0165f8a; released as v1.5.0 (tag on 0165f8a, 2026-12-24); auditor: Gemini (`gemini`) |
+| V3-GATE-RUN | V3 gate run on `0165f8a`: steps 1 to 9 by Claude Code (`docs/runs/2026-12-24-v3-gate-run.md`), steps 10 to 12 by owner | branch `agent/claude/V3-gate-run` (`e4a89f9`) + `agent/gemini/post-release-1.5.0`; done (all 12 steps passed on `0165f8a`) |
+| POST-RELEASE-1.5.0 | Record the published `v1.5.0` release, owner steps 10 to 12, gate passed, Checklist Step 6, runbook notes (docs only) | branch `agent/gemini/post-release-1.5.0`; done, ready to merge |
 
 Rows from PR #31 onward were added from `git log --merges`.
 
@@ -1301,6 +1293,25 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-gate-g1-audit`, from `agent/claude/V3-gate-g1` (`74e9196`). Status: done: merged into V3-GATE-G1 (`45f9bd5`), PR #192, merge commit 541286e.
 - Goal: Fix O1 (check GitHub and verify untagged/unsigned release commit before cloning) and O2 (remove Zorin's SSH key from Mint's `~/.ssh/authorized_keys` in Step 1) in `docs/runbooks/coordinator-compromised.md`; independently audit `scripts/revoke-all-credentials.sql` and all 16 migrations, concurrent races, expired rows, and `psql` without `ON_ERROR_STOP`; kill 6+ new mutants; audit runbook commands/flags/units/anchors; run README "From a clean checkout" in a new clone with an isolated second instance; run `make test-compat COMPAT_TAG=v1.4.0` and verify `v1.4.0` ignores `MINICLOUD_AUTH_MODE`; audit `docs/security/v3-gate.md`.
 - Owned files: `docs/runbooks/coordinator-compromised.md` (O1, O2 text fixes), `internal/storage/postgres/zz_audit_v3_gate_g1_test.go`, `docs/agents/reviews/V3-gate-g1-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-gate-g1-audit.md`.
+
+### V3-RELEASE-DOCS — Prepare v1.5.0 (docs and version string only)
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V3-release-docs`, from `agent/claude/V3-gate-g1` (`74e9196`). Status: done: PR #193, merge commit 0165f8a; released as v1.5.0 (tag on 0165f8a, 2026-12-24).
+- Goal: `docs/security/v3-gate.md` Section 7: release notes for a v1.4.0 user, `CHANGELOG.md` `[1.5.0]`, `internal/version` at `v1.5.0`, release checklist, state documents. No tag, no release, no behaviour change. The V3 gate (B6) and the laptop upgrade are not part of it and have not been done.
+- Owned files: `docs/release/v1.5.0-notes.md`, `docs/release/RELEASE_CHECKLIST.md`, `CHANGELOG.md`, `internal/version/version.go`, `Makefile` (version fallback), `docs/PROJECT_STATE.md`, `docs/roadmap.md`, `README.md` (Status), `AGENTS.md` (ADR range), `docs/agents/TASKS.md`, `reports/claude/V3-release-docs.md`.
+
+### V3-RELEASE-DOCS-audit — Audit v1.5.0 release docs and apply R1–R3
+- Builder/Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-release-docs-audit`, from `agent/claude/V3-release-docs` (`6099488`). Status: done: PR #193, merge commit 0165f8a; released as v1.5.0 (tag on 0165f8a, 2026-12-24) (Verdict: APPROVE WITH FIXES APPLIED).
+- Goal: Apply R1 (`docs/release/v1.5.0-notes.md` open test-plan items), R2 (`docs/runbooks/coordinator.md` Section 6 stop-before-migrate order), and R3 (`docs/schema.md` correcting note for `000013`, `000016`, `000017`); verify every Behaviour changes row and constant against `v1.4.0`..`HEAD`, run live Upgrade + Turn authentication on on loopback (`minicloud_gemini_test`), verify CHANGELOG PRs/commits and `TASKS.md` sorted diff, and verify `RELEASE_CHECKLIST.md`.
+- Owned files: `docs/release/v1.5.0-notes.md`, `docs/runbooks/coordinator.md`, `docs/schema.md`, `docs/agents/TASKS.md`, `docs/agents/reviews/V3-release-docs-audit.md`, `reports/gemini/V3-release-docs-audit.md`.
+
+### V3-GATE-RUN — V3 gate run on `0165f8a`
+- Builders: Claude Code (`claude`, steps 1 to 9 on `agent/claude/V3-gate-run`), owner (steps 10 to 12 on 2026-12-24). Recorded by Gemini (`gemini`) in `POST-RELEASE-1.5.0`. Status: done (all 12 steps passed on `0165f8a`).
+- Record: `docs/runs/2026-12-24-v3-gate-run.md`.
+
+### POST-RELEASE-1.5.0 — Record the published `v1.5.0` release (docs only)
+- Builder: Gemini (`gemini`). Branch: `agent/gemini/post-release-1.5.0`, from `origin/agent/claude/V3-gate-run` (`e4a89f9`). Status: done, ready to merge.
+- Goal: Verify published `v1.5.0` release/tag/tarball checksum, fill steps 10 to 12 in `docs/runs/2026-12-24-v3-gate-run.md`, close B6 and update `docs/security/v3-gate.md`, complete Checklist Step 6 (`PROJECT_STATE.md`, `README.md`, `roadmap.md`), set release date 2026-12-24 in `CHANGELOG.md` and `docs/release/v1.5.0-notes.md`, update `worker-distrust.md`, `remote-worker.md`, and `coordinator.md`, and mark V3 tasks done in `TASKS.md`. Did not touch `docs/post-v1/` or new V4 ADR files.
+- Owned files: `docs/runs/2026-12-24-v3-gate-run.md`, `docs/security/v3-gate.md`, `docs/PROJECT_STATE.md`, `README.md`, `docs/roadmap.md`, `CHANGELOG.md`, `docs/release/v1.5.0-notes.md`, `docs/runbooks/worker-distrust.md`, `docs/runbooks/remote-worker.md`, `docs/runbooks/coordinator.md`, `docs/agents/TASKS.md`, `reports/gemini/post-release-1.5.0.md`.
 
 ## Not started, not approved
 

@@ -201,6 +201,8 @@ curl --cacert "$HOME/.config/minicloud-tls/ca.crt" https://127.0.0.1:8443/readyz
 
 ## 6. Upgrading (Generic, on Zorin)
 
+*(Run on 2026-12-24 on `0165f8a`: backup `minicloud-20261224T051045Z-schema17.dump`, stop, migrate with 0 applied, install, start, `/readyz` ready; [run record](../runs/2026-12-24-v3-gate-run.md).)*
+
 1. Take a pre-migration backup (see [Database Backup & Mover](backup.md#part-5-before-every-migration-or-release-upgrade-owner)):
    ```bash
    MINICLOUD_BACKUP_DIR=~/minicloud-backups/pre-migrate ~/MiniCloud/scripts/backup-db.sh dump

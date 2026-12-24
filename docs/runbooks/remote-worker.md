@@ -475,13 +475,13 @@ Follow [ADR-0026](../adr/0026-node-agent-evolution.md) Section 7.5 (also summari
    ./bin/mc admin worker drain mint-1 --wait
    ```
    Expected output: `worker drained: mint-1` followed by `worker drained and idle: mint-1`.
-2. **T3 — stop the worker:** press `Ctrl-C`. `(drain/upgrade/restart ran 2026-12-18 and 2026-12-23)`
+2. **T3 — stop the worker:** press `Ctrl-C`. `(drain/upgrade/restart ran 2026-12-18, 2026-12-23, and 2026-12-24)`
 3. **T2 — build the new static binary:**
    ```bash
    make build-worker-static
    sha256sum bin/worker-static
    ```
-4. **T3 — keep a backup and replace the binary:** `[Changes machine 2]` `(run 2026-12-18 and 2026-12-23, passed)`
+4. **T3 — keep a backup and replace the binary:** `[Changes machine 2]` `(run 2026-12-18, 2026-12-23, and 2026-12-24, passed)`
    ```bash
    cp "$HOME/minicloud/worker" "$HOME/minicloud/worker.prev"
    scp neelesh@192.168.1.25:MiniCloud/bin/worker-static "$HOME/minicloud/worker.new"
@@ -492,7 +492,7 @@ Follow [ADR-0026](../adr/0026-node-agent-evolution.md) Section 7.5 (also summari
    ```bash
    mv "$HOME/minicloud/worker.new" "$HOME/minicloud/worker"
    ```
-5. **T3 — start it again as in Step 15.** `worker.env` keeps the same worker ID, so the worker re-registers and stays `DRAINING` across the restart. `(run 2026-12-18 and 2026-12-23, passed)`
+5. **T3 — start it again as in Step 15.** `worker.env` keeps the same worker ID, so the worker re-registers and stays `DRAINING` across the restart. `(run 2026-12-18, 2026-12-23, and 2026-12-24, passed)`
 6. **T2 — undrain and verify:**
    ```bash
    ./bin/mc admin worker undrain mint-1

@@ -7,9 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.5.0] - 2026-12-23
-
-(The owner changes the date at the tag.)
+## [1.5.0] - 2026-12-24
 
 MiniCloud v1.5.0 is a minor release that completes the V3 milestone. With `MINICLOUD_AUTH_MODE=on` it adds login with tokens, TLS 1.3 and certificates for workers (ADR-0025), container jobs under rootless Docker (ADR-0024), worker drain (ADR-0026), workers on a second machine (ADR-0027), and backup, restore drill, metrics, an audit copy, a worker kill switch and limits per address (ADR-0028). `off` stays the default and now allows only loopback addresses. **Read the behaviour changes under Changed before upgrading.** Forward-only migrations `000012`, `000013`, `000014`, `000016` and `000017` (`000015` is unused) take the schema from `11` to `17`; they hold exclusive locks on `jobs` and `attempts` until `migrate` ends. `v1.4.0` has no authentication and no TLS, so a rollback loses both. Notes: [docs/release/v1.5.0-notes.md](docs/release/v1.5.0-notes.md).
 

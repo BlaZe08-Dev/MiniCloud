@@ -2,7 +2,7 @@
 
 This runbook is the worker-side kill switch of [ADR-0028](../adr/0028-operations-backup-metrics.md) Section 21 (slice V3-5j). Use it when the coordinator machine may be hacked ([The Coordinator Machine Was Hacked](coordinator-compromised.md) Step 1): one command on each worker stops it and removes its trust in the current CA, and systemd will not start it again until it is enrolled against a **new** CA.
 
-Steps marked **Generic** apply to any deployment. Steps marked **Owner setup** use the owner's machines (Mint, user `blazeee`; `zorin-1`, user `minicloud`) and are `[Not run: needs Mint]` until V3-5g.
+Steps marked **Generic** apply to any deployment. Steps marked **Owner setup** use the owner's machines (Mint, user `blazeee`; `zorin-1`, user `minicloud`). The owner step was tried on a **copy** of Mint's state directory on 2026-12-24 ([run record](../runs/2026-12-24-v3-gate-run.md)); running it against the live service, SSH over Tailscale, and full re-enrollment remain `[Not run]`.
 
 ## 1. What the command does
 
@@ -72,7 +72,7 @@ The second run finds the directory (by the marker, `distrusted-cas` or the kept 
 ssh <unit-user>@<worker-host> '<path>/worker distrust --state-dir <dir> --ca-file <ca.crt> --reason "coordinator compromised"'
 ```
 
-**Owner setup** `[Not run: needs Mint]`. Mint's unit (`deployments/systemd/minicloud-worker.service`) sets no `MINICLOUD_NODE_STATE_DIR`, and runs as `blazeee`, so the default directory is the service's:
+**Owner setup** `[Tried on a copy of Mint's state directory on 2026-12-24; live service and SSH over Tailscale not run]`. On 2026-12-24, `worker distrust` ran with the real binary on a **copy** of Mint's state directory: the marker and `distrusted-cas` were written, `node.key` and `node.crt` were deleted in the copy, start was refused with exit 78, the real directory was unchanged and the service stayed `active`; full re-enrollment was not tried ([run record](../runs/2026-12-24-v3-gate-run.md)). Mint's unit (`deployments/systemd/minicloud-worker.service`) sets no `MINICLOUD_NODE_STATE_DIR`, and runs as `blazeee`, so the default directory is the service's:
 
 ```bash
 ssh blazeee@100.86.149.114 '/home/blazeee/minicloud/worker distrust --ca-file /home/blazeee/minicloud/ca.crt --reason "coordinator compromised"'
