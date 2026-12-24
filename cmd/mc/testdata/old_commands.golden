@@ -1,0 +1,446 @@
+$ mc submit --task echo --payload "hello"
+requests: ["POST /v1/jobs application/json {\"payload\":\"hello\",\"task_type\":\"echo\",\"timeout_seconds\":60}"]
+exit: 0
+stdout:
+Job Submitted Successfully!
+  ID:           job_1_aaaaaaaaaaaa
+  Task:         echo
+  State:        QUEUED
+  Max Attempts: 3
+stderr:
+
+$ mc submit --task sleep --payload {"duration_ms":5000} --timeout 30 --max-attempts 2
+requests: ["POST /v1/jobs application/json {\"max_attempts\":2,\"payload\":{\"duration_ms\":5000},\"task_type\":\"sleep\",\"timeout_seconds\":30}"]
+exit: 0
+stdout:
+Job Submitted Successfully!
+  ID:           job_1_aaaaaaaaaaaa
+  Task:         echo
+  State:        QUEUED
+  Max Attempts: 3
+stderr:
+
+$ mc submit --payload {}
+requests: []
+exit: 1
+stdout:
+stderr:
+Error: --task is required
+Usage of submit:
+  -coordinator-url string
+    	Coordinator URL, or an ordered comma-separated list of https URLs (default "http://COORDINATOR")
+  -max-attempts int
+    	Maximum execution attempts (0 = the coordinator's default, MINICLOUD_DEFAULT_MAX_ATTEMPTS)
+  -payload string
+    	JSON payload string (default "{}")
+  -task string
+    	Allowlisted task type (echo, sleep, sha256_loop)
+  -timeout int
+    	Task execution timeout in seconds (default 60)
+
+$ mc submit --task echo --payload {
+requests: []
+exit: 1
+stdout:
+stderr:
+Error: --payload must be valid JSON
+
+$ mc submit --nope
+requests: []
+exit: 1
+stdout:
+stderr:
+flag provided but not defined: -nope
+Usage of submit:
+  -coordinator-url string
+    	Coordinator URL, or an ordered comma-separated list of https URLs (default "http://COORDINATOR")
+  -max-attempts int
+    	Maximum execution attempts (0 = the coordinator's default, MINICLOUD_DEFAULT_MAX_ATTEMPTS)
+  -payload string
+    	JSON payload string (default "{}")
+  -task string
+    	Allowlisted task type (echo, sleep, sha256_loop)
+  -timeout int
+    	Task execution timeout in seconds (default 60)
+
+$ mc get
+requests: []
+exit: 1
+stdout:
+stderr:
+Usage: mc get <job_id>
+
+$ mc get job_ok
+requests: ["GET /v1/jobs/job_ok"]
+exit: 0
+stdout:
+Job Details:
+  ID:           job_ok
+  Task:         echo
+  State:        SUCCEEDED
+  Attempt ID:   att_1
+  Created At:   2026-12-24T10:00:00Z
+  Updated At:   2026-12-24T10:00:01Z
+  Result:
+    Exit Code:  0
+    Output:     hi\x1b[31m
+there
+stderr:
+
+$ mc get job_bad
+requests: ["GET /v1/jobs/job_bad" "GET /v1/jobs/job_bad/attempts"]
+exit: 0
+stdout:
+Job Details:
+  ID:           job_bad
+  Task:         sleep
+  State:        FAILED
+  Attempt ID:   
+  Created At:   2026-12-24T10:00:00Z
+  Updated At:   2026-12-24T10:00:01Z
+  Failure:
+    FAILED: 1 of 3 attempts used
+    Note:    permanent failure, not retried
+    Reason:  PERMANENT (boom)
+stderr:
+
+$ mc get job_none
+requests: ["GET /v1/jobs/job_none"]
+exit: 1
+stdout:
+stderr:
+Query failed (HTTP 404): {"error":{"code":"JOB_NOT_FOUND","message":"job not found"}}
+
+$ mc get job_odd
+requests: ["GET /v1/jobs/job_odd"]
+exit: 0
+stdout:
+not json
+stderr:
+
+$ mc get last
+requests: ["GET /v1/jobs/last"]
+exit: 1
+stdout:
+stderr:
+Query failed (HTTP 404): {"error":{"code":"JOB_NOT_FOUND","message":"job not found"}}
+
+$ mc attempts
+requests: []
+exit: 1
+stdout:
+stderr:
+Usage: mc attempts <job_id>
+
+$ mc attempts job_bad
+requests: ["GET /v1/jobs/job_bad/attempts"]
+exit: 0
+stdout:
+Attempts for Job job_bad (1 total):
+NO   ATTEMPT ID   WORKER   STATE    CLASS       EXIT   STARTED
+1    att_9        w\x07    FAILED   PERMANENT   1      10:00:00
+stderr:
+
+$ mc attempts job_none
+requests: ["GET /v1/jobs/job_none/attempts"]
+exit: 1
+stdout:
+stderr:
+Query failed (HTTP 404): {"error":{"code":"JOB_NOT_FOUND","message":"job not found"}}
+
+$ mc workers
+requests: ["GET /v1/workers"]
+exit: 0
+stdout:
+Registered Workers (1 total):
+WORKER ID   STATUS     AVAILABLE/TOTAL   LAST HEARTBEAT   TASKS
+w1          DRAINING   2/2               10:00:00         [echo]
+stderr:
+
+$ mc admin
+requests: []
+exit: 1
+stdout:
+stderr:
+Usage:
+  mc admin client create <name> [--scopes jobs:submit,jobs:read,jobs:cancel]
+  mc admin client list
+  mc admin client revoke <client_id>
+  mc admin token create --client <name> [--expires 2160h]
+  mc admin token list
+  mc admin token revoke <token_id>
+  mc admin enroll-token create [--node <node_id>] [--expires 1h]
+  mc admin enroll-token revoke <token_id>
+  mc admin node list
+  mc admin node approve <node_id> [--fingerprint sha256:... [--yes]]
+  mc admin node revoke <node_id>
+  mc admin worker drain <worker_id> [--wait [--timeout 10m]]
+  mc admin worker undrain <worker_id>
+  mc admin audit [--since 24h] [--limit 100] [--after-id <n>] [--json]
+
+$ mc admin nope
+requests: []
+exit: 1
+stdout:
+stderr:
+Usage:
+  mc admin client create <name> [--scopes jobs:submit,jobs:read,jobs:cancel]
+  mc admin client list
+  mc admin client revoke <client_id>
+  mc admin token create --client <name> [--expires 2160h]
+  mc admin token list
+  mc admin token revoke <token_id>
+  mc admin enroll-token create [--node <node_id>] [--expires 1h]
+  mc admin enroll-token revoke <token_id>
+  mc admin node list
+  mc admin node approve <node_id> [--fingerprint sha256:... [--yes]]
+  mc admin node revoke <node_id>
+  mc admin worker drain <worker_id> [--wait [--timeout 10m]]
+  mc admin worker undrain <worker_id>
+  mc admin audit [--since 24h] [--limit 100] [--after-id <n>] [--json]
+
+$ mc admin nope nope
+requests: []
+exit: 1
+stdout:
+stderr:
+Usage:
+  mc admin client create <name> [--scopes jobs:submit,jobs:read,jobs:cancel]
+  mc admin client list
+  mc admin client revoke <client_id>
+  mc admin token create --client <name> [--expires 2160h]
+  mc admin token list
+  mc admin token revoke <token_id>
+  mc admin enroll-token create [--node <node_id>] [--expires 1h]
+  mc admin enroll-token revoke <token_id>
+  mc admin node list
+  mc admin node approve <node_id> [--fingerprint sha256:... [--yes]]
+  mc admin node revoke <node_id>
+  mc admin worker drain <worker_id> [--wait [--timeout 10m]]
+  mc admin worker undrain <worker_id>
+  mc admin audit [--since 24h] [--limit 100] [--after-id <n>] [--json]
+
+$ mc admin client create ci --scopes jobs:read
+requests: ["POST /v1/admin/clients application/json {\"name\":\"ci\",\"scopes\":[\"jobs:read\"]}"]
+exit: 0
+stdout:
+{"id":"cl_1","name":"ci"}
+stderr:
+
+$ mc admin client create
+requests: []
+exit: 1
+stdout:
+stderr:
+Error: a client name is required
+Usage:
+  mc admin client create <name> [--scopes jobs:submit,jobs:read,jobs:cancel]
+  mc admin client list
+  mc admin client revoke <client_id>
+  mc admin token create --client <name> [--expires 2160h]
+  mc admin token list
+  mc admin token revoke <token_id>
+  mc admin enroll-token create [--node <node_id>] [--expires 1h]
+  mc admin enroll-token revoke <token_id>
+  mc admin node list
+  mc admin node approve <node_id> [--fingerprint sha256:... [--yes]]
+  mc admin node revoke <node_id>
+  mc admin worker drain <worker_id> [--wait [--timeout 10m]]
+  mc admin worker undrain <worker_id>
+  mc admin audit [--since 24h] [--limit 100] [--after-id <n>] [--json]
+
+$ mc admin client list
+requests: ["GET /v1/admin/clients"]
+exit: 0
+stdout:
+ID     NAME   SCOPES        CREATED                DISABLED
+cl_1   ci     [jobs:read]   2026-12-24T10:00:00Z   -
+stderr:
+
+$ mc admin client revoke cl_1
+requests: ["POST /v1/admin/clients/cl_1/disable"]
+exit: 0
+stdout:
+client disabled: cl_1
+stderr:
+
+$ mc admin client revoke ../x
+requests: []
+exit: 1
+stdout:
+stderr:
+Error: exactly one id is required
+Usage:
+  mc admin client create <name> [--scopes jobs:submit,jobs:read,jobs:cancel]
+  mc admin client list
+  mc admin client revoke <client_id>
+  mc admin token create --client <name> [--expires 2160h]
+  mc admin token list
+  mc admin token revoke <token_id>
+  mc admin enroll-token create [--node <node_id>] [--expires 1h]
+  mc admin enroll-token revoke <token_id>
+  mc admin node list
+  mc admin node approve <node_id> [--fingerprint sha256:... [--yes]]
+  mc admin node revoke <node_id>
+  mc admin worker drain <worker_id> [--wait [--timeout 10m]]
+  mc admin worker undrain <worker_id>
+  mc admin audit [--since 24h] [--limit 100] [--after-id <n>] [--json]
+
+$ mc admin token create --client ci
+requests: ["POST /v1/admin/tokens application/json {\"client\":\"ci\",\"expires\":\"2160h0m0s\"}"]
+exit: 0
+stdout:
+mct_raw
+stderr:
+token tok_1 for client ci, expires 2027-01-01T00:00:00Z; shown once, store it now (mode 0600)
+
+$ mc admin token create
+requests: []
+exit: 1
+stdout:
+stderr:
+Error: --client is required
+Usage:
+  mc admin client create <name> [--scopes jobs:submit,jobs:read,jobs:cancel]
+  mc admin client list
+  mc admin client revoke <client_id>
+  mc admin token create --client <name> [--expires 2160h]
+  mc admin token list
+  mc admin token revoke <token_id>
+  mc admin enroll-token create [--node <node_id>] [--expires 1h]
+  mc admin enroll-token revoke <token_id>
+  mc admin node list
+  mc admin node approve <node_id> [--fingerprint sha256:... [--yes]]
+  mc admin node revoke <node_id>
+  mc admin worker drain <worker_id> [--wait [--timeout 10m]]
+  mc admin worker undrain <worker_id>
+  mc admin audit [--since 24h] [--limit 100] [--after-id <n>] [--json]
+
+$ mc admin token list
+requests: ["GET /v1/admin/tokens"]
+exit: 0
+stdout:
+ID      CLIENT   CREATED   EXPIRES   REVOKED
+tok_1   cl_1     a         b         -
+stderr:
+
+$ mc admin token revoke tok_1
+requests: ["POST /v1/admin/tokens/tok_1/revoke"]
+exit: 0
+stdout:
+token revoked: tok_1
+stderr:
+
+$ mc admin enroll-token create
+requests: ["POST /v1/admin/enroll-tokens application/json {\"expires\":\"1h0m0s\"}"]
+exit: 0
+stdout:
+mce_raw
+stderr:
+enrollment token et_1, single use, expires 2027-01-01T00:00:00Z; shown once, give it to the node in a 0600 file
+
+$ mc admin enroll-token create --expires 25h
+requests: []
+exit: 1
+stdout:
+stderr:
+Error: --expires must be above 0 and at most 24h
+
+$ mc admin enroll-token revoke et_1
+requests: ["POST /v1/admin/enroll-tokens/et_1/revoke"]
+exit: 0
+stdout:
+enrollment token revoked: et_1
+stderr:
+
+$ mc admin node list
+requests: ["GET /v1/admin/nodes/credentials"]
+exit: 0
+stdout:
+NODE                                   NAME           STATE     SERIAL   CRED_STATE   FINGERPRINT   NOT_AFTER              REVOKED
+11111111-1111-4111-8111-111111111111   desk\x1b[31m   pending   0a       pending      sha256:ab     2027-01-01T00:00:00Z   -
+stderr:
+
+$ mc admin node approve 11111111-1111-4111-8111-111111111111
+requests: ["GET /v1/admin/nodes/credentials" "POST /v1/admin/nodes/11111111-1111-4111-8111-111111111111/approve application/json {\"fingerprint_sha256\":\"sha256:ab\"}"]
+exit: 0
+stdout:
+node approved: 11111111-1111-4111-8111-111111111111 sha256:ab
+stderr:
+node 11111111-1111-4111-8111-111111111111 (desk\x1b[31m)
+certificate fingerprint sha256:ab
+Approve only if this is the fingerprint the worker printed. Approve? [y/N] 
+$ mc admin node approve 11111111-1111-4111-8111-111111111111
+requests: ["GET /v1/admin/nodes/credentials"]
+exit: 1
+stdout:
+stderr:
+node 11111111-1111-4111-8111-111111111111 (desk\x1b[31m)
+certificate fingerprint sha256:ab
+Approve only if this is the fingerprint the worker printed. Approve? [y/N] Error: not approved
+
+$ mc admin node approve 11111111-1111-4111-8111-111111111111 --yes
+requests: []
+exit: 1
+stdout:
+stderr:
+Error: --yes needs --fingerprint
+
+$ mc admin node approve 11111111-1111-4111-8111-111111111111 --fingerprint sha256:ab --yes
+requests: ["GET /v1/admin/nodes/credentials" "POST /v1/admin/nodes/11111111-1111-4111-8111-111111111111/approve application/json {\"fingerprint_sha256\":\"sha256:ab\"}"]
+exit: 0
+stdout:
+node approved: 11111111-1111-4111-8111-111111111111 sha256:ab
+stderr:
+
+$ mc admin node revoke 11111111-1111-4111-8111-111111111111
+requests: ["POST /v1/admin/nodes/11111111-1111-4111-8111-111111111111/revoke"]
+exit: 0
+stdout:
+node revoked: 11111111-1111-4111-8111-111111111111
+stderr:
+
+$ mc admin worker drain w1
+requests: ["POST /v1/admin/workers/w1/drain"]
+exit: 0
+stdout:
+worker drained: w1
+stderr:
+
+$ mc admin worker drain w1 --wait
+requests: ["POST /v1/admin/workers/w1/drain" "GET /v1/workers"]
+exit: 0
+stdout:
+worker drained: w1
+worker drained and idle: w1
+stderr:
+
+$ mc admin worker undrain w1
+requests: ["POST /v1/admin/workers/w1/undrain"]
+exit: 0
+stdout:
+worker undrained: w1
+stderr:
+
+$ mc admin audit
+requests: ["GET /v1/admin/audit?limit=100&since=0s"]
+exit: 0
+stdout:
+AT                     EVENT            ACTOR         TARGET   DETAILS
+2026-12-24T10:00:00Z   client.created   client:cl_1   cl_2     {"name":"x"}
+stderr:
+
+$ mc admin audit --since 24h --limit 5 --json
+requests: ["GET /v1/admin/audit?limit=5&since=24h0m0s"]
+exit: 0
+stdout:
+{"events":[{"id":1,"at":"2026-12-24T10:00:00Z","actor_kind":"client","actor_id":"cl_1","event":"client.created","target":"cl_2","details":{"name":"x"}}]}
+stderr:
+
+$ mc admin audit --limit 0
+requests: []
+exit: 1
+stdout:
+stderr:
+Error: --since must be 0 or more, --limit 1..1000, and --after-id 0 or more
+

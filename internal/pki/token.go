@@ -14,13 +14,19 @@ import (
 // The default file is read only for an https URL, so a local plain-HTTP setup is unaffected; an
 // explicitly set token with a URL that is not https is refused, so it is never sent in clear. No
 // error text contains the token.
-func APIToken(https bool) (string, error) {
+func APIToken(https bool) (string, error) { return APITokenOr(https, "") }
+
+// APITokenOr is APIToken with settingsFile, the token file named in mc's settings: used when neither
+// environment variable is set, and explicit like them (refused without https).
+func APITokenOr(https bool, settingsFile string) (string, error) {
 	path, explicit := os.Getenv("MINICLOUD_TOKEN_FILE"), true
 	raw := ""
 	switch {
 	case path != "":
 	case os.Getenv("MINICLOUD_TOKEN") != "":
 		raw = os.Getenv("MINICLOUD_TOKEN")
+	case settingsFile != "":
+		path = settingsFile
 	default:
 		explicit = false
 		if dir, err := os.UserConfigDir(); err == nil && https {

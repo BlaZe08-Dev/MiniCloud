@@ -24,6 +24,22 @@ import (
 // admin token in a 0600 file. It returns the URL, the CA file and the admin token file.
 func authCoordinator(t *testing.T) (url, caFile, adminFile string) {
 	t.Helper()
+	url, caFile, repo := authCoordinatorRepo(t)
+	raw, hash, _ := storage.NewAPIToken()
+	if err := repo.BootstrapAdmin(context.Background(), &storage.APIClient{ID: "cl_admin", Name: "admin"},
+		&storage.APIToken{ID: "tok_admin", Hash: hash}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	adminFile = filepath.Join(t.TempDir(), "admin.token")
+	if err := os.WriteFile(adminFile, []byte(raw+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return url, caFile, adminFile
+}
+
+// authCoordinatorRepo is authCoordinator without the admin; it returns the repository too.
+func authCoordinatorRepo(t *testing.T) (url, caFile string, repo *storage.InMemoryRepository) {
+	t.Helper()
 	dir, now := t.TempDir(), time.Now()
 	ca := pkitest.NewCA(t, now)
 	caF := pkitest.Write(t, dir, "ca", ca.CertPEM, ca.KeyPEM)
@@ -33,7 +49,7 @@ func authCoordinator(t *testing.T) (url, caFile, adminFile string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := storage.NewInMemoryRepository()
+	repo = storage.NewInMemoryRepository()
 	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), executor.NewRegistry(), 10*time.Second)
 	iss, err := pki.LoadIssuer(caF.Cert, caF.Key, now)
 	if err != nil {
@@ -44,17 +60,7 @@ func authCoordinator(t *testing.T) (url, caFile, adminFile string) {
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-
-	raw, hash, _ := storage.NewAPIToken()
-	if err := repo.BootstrapAdmin(context.Background(), &storage.APIClient{ID: "cl_admin", Name: "admin"},
-		&storage.APIToken{ID: "tok_admin", Hash: hash}, time.Hour); err != nil {
-		t.Fatal(err)
-	}
-	adminFile = filepath.Join(dir, "admin.token")
-	if err := os.WriteFile(adminFile, []byte(raw+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return srv.URL, caF.Cert, adminFile
+	return srv.URL, caF.Cert, repo
 }
 
 // run calls one mc command and returns stdout, stderr and the exit code (0 when exitFunc was not called).
