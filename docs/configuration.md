@@ -115,18 +115,18 @@ Database container provisioning in `deployments/docker-compose.yml` also uses:
 | `mc run echo hello`, `mc run sleep 5s`, `mc run sha256_loop x --times 1000` | start a job; every job takes `--memory 2GB` (1 GB is 1024 MB) and `--timeout 10m` (default 1 minute) |
 | `mc run container <image@sha256:...> --memory 512MB -- go test ./...` | start a container job; image, memory and command are all required, `mc` has no default for them |
 | `mc list [--state failed] [--limit 20] [--after <cursor>] [--all]` | your own jobs, newest first; `--all` is every job and needs `jobs:read_all` or `admin`, also for an administrator |
-| `mc show <job>`, `mc wait <job>`, `mc stop <job>` | `wait` ends with exit code 0 only if the job succeeded; `stop` prints which job it stops and does not ask |
+| `mc show <job>`, `mc wait <job>`, `mc stop <job>` | `wait` ends with exit code 0 only if the job succeeded; `stop` prints which job it stops; `mc stop last` shows the job and asks first, `mc stop` with a short or whole ID does not ask |
 | `mc machines` | workers, and for an administrator the enrolled machines |
-| `mc machines add`, `approve`, `pause [--wait]`, `resume`, `remove` | `approve` shows the fingerprint and asks; `remove` asks |
-| `mc people add <name>`, `mc people remove <name>` | `add` prints the token once; `remove` asks |
+| `mc machines add`, `approve`, `pause [--wait]`, `resume`, `remove` | `approve` shows the fingerprint and asks; `remove` shows the machine and asks, and also takes a whole worker ID (`mint-1`) or a unique machine name |
+| `mc people add <name>`, `mc people remove <name>` | `add` prints the token once; `remove` asks. For the only administrator it says so, and `--yes` also needs `--last-admin`; the way back is Part C of [restore.md](runbooks/restore.md) |
 | `mc history [--since 24h]` | the audit list |
 
 `status`, `list`, `show`, `machines` and `history` take `--json`.
 
 - **`<job>`** is a whole job ID, `last`, or 4 or more characters from the start of the ID's last part (`cc36` for `job_4_cc36fcb7c9f5`; the first characters are the same for every job). `mc` looks a short ID up in your own newest 1000 jobs. `last` is your newest job at that moment. Both come from the coordinator (`GET /v1/jobs`) and nothing is remembered on the computer, so `last` belongs to the token in use: another terminal or program with the same token moves it. With `MINICLOUD_AUTH_MODE=off` it is the newest job of anybody. An administrator's `last` and short IDs also match only their own jobs; use the whole ID for others.
-- **`<machine>`** is a machine ID or 4 or more characters from its start. `pause` and `resume` also take a whole worker ID.
+- **`<machine>`** is a machine ID or 4 or more characters from its start. `pause`, `resume` and `remove` also take a whole worker ID, and `remove` a unique machine name. `approve` takes machine IDs only.
 - **Several matches** (jobs, machines, or people with that name): `mc` lists them and does nothing.
-- **Questions** need a terminal. Without one the command stops with an error unless `--yes` is given; no answer means no. `mc machines approve --yes` also needs `--fingerprint sha256:...`.
+- **Questions** need a terminal. Without one the command stops with an error unless `--yes` is given; no answer means no. `mc machines approve --yes` also needs `--fingerprint sha256:...`, and `mc people remove --yes` needs `--last-admin` for the only administrator.
 - **A mistyped command** gets one suggestion and runs nothing.
 
 ### Settings file (V4-S1)
@@ -142,7 +142,7 @@ Database container provisioning in `deployments/docker-compose.yml` also uses:
 ```
 
 - It holds the path of the token file, never the token. `mc` refuses a token file, and a settings file, that other users can read or write.
-- Options win over environment variables, and environment variables win over this file. With `MINICLOUD_COORDINATOR_URL` set, a broken settings file is ignored.
+- Options win over environment variables, and environment variables win over this file. With `MINICLOUD_COORDINATOR_URL` set, a broken settings file is ignored. No settings file is fine; a link to a missing file is an error.
 - `ca_file` and `token_file` are used only when `mc` talks to the `coordinator_url` of the same file, so the saved token never goes to another coordinator.
 - Only `mc` reads this file; the worker and the coordinator do not.
 

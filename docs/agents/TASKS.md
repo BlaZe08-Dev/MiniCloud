@@ -1358,7 +1358,7 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - Owned files: `docs/runs/2026-12-23-two-places.md`, `docs/runs/2026-12-23-restore-drill.md`, `docs/runbooks/two-place-network.md`, `docs/runbooks/metrics.md`, `docs/runbooks/audit-pull.md`, `docs/runbooks/backup.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/restore.md`, `docs/adr/0028-operations-backup-metrics.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V3-5-run-records.md`.
 
 ### V4-S1-commands — Short `mc` commands, settings file and `GET /v1/jobs`
-- Builder: Claude Code (`claude`). Branch: `agent/claude/V4-S1-commands`, from `origin/main` (`86356df`). Status: built, waiting for the audit (Gemini). Not merged.
+- Builder: Claude Code (`claude`). Branch: `agent/claude/V4-S1-commands`, from `origin/main` (`86356df`). Status: built, audited (Gemini, APPROVE), fix round 1 done. Not merged.
 - Goal: the table "Old to new" of the V4-0 design with corrections C1 to C6, the settings file and `GET /v1/jobs`. Nothing from "New in V4". Migration `000018` (two indexes on `jobs`) approved by the owner on 2026-12-24 after the one-million-job query plan.
 - Owned files: `cmd/mc/`, `internal/api/joblist.go`, `internal/storage/joblist.go`, `internal/storage/postgres/migrations/000018_jobs_owner_list_index.sql`, `tests/integration/mc_short_pg_test.go`, `docs/protocol.md` Section 3.8, `docs/configuration.md` (CLI), `docs/schema.md` Section 17, `reports/claude/V4-S1-commands.md`.
 - Open: the manual gate row (a person who never used MiniCloud does five tasks with only `mc help`) needs a human.
