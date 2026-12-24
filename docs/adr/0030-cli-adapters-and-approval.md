@@ -2,7 +2,7 @@
 
 ## Status
 
-**Draft (Proposed), 2026-12-24.** Task V4-0-DESIGN, builder Claude Code, auditor Gemini (later). Design only: no code, no migration, no tool was signed in and no paid run was started. Nothing here is decided except lines labelled [Decided]. Builds on [ADR-0018](0018-ai-assisted-workflow-dispatch.md), [ADR-0024](0024-docker-executor.md), [ADR-0025](0025-authentication-and-transport-security.md), [ADR-0026](0026-node-agent-service.md) and the [ADR-0029](0029-workflows-workspaces-artifacts.md) draft. Concerns OD-04, OD-05, OD-14.
+**Draft (Proposed), 2026-12-24.** Task V4-0-DESIGN, builder Claude Code, auditor Gemini (later). Design only: no code, no migration, no tool was signed in and no paid run was started. Nothing here is decided except lines labelled [Decided]. Builds on [ADR-0018](0018-ai-assisted-workflow-dispatch.md), [ADR-0024](0024-docker-executor.md), [ADR-0025](0025-authentication-and-transport-security.md), [ADR-0026](0026-node-agent-evolution.md) and the [ADR-0029](0029-workflows-workspaces-artifacts.md) draft. Concerns OD-04, OD-05, OD-14.
 
 Labels: **[Decided: source]**, **[Proposed]** (default), **[placeholder]** (a number chosen, not measured), **[Docs]** (stated by the vendor's documentation, Section 9), **[Executed]** (run on this machine: `--version` and `--help` only), **[Inferred]**.
 
