@@ -187,3 +187,85 @@ GATE PASSED (277 skipped; a skip is not a pass, AGENTS.md section 5) (full log: 
 - **Findings (with evidence labels):**
   - **Info (`executed`):** During `FuzzDecodeJSONBody`, the fuzzer paused at `0/sec` between `21s` and `1m3s` (42 s) on an input (likely deep nesting or large numeric/minimization path) before resuming and passing with 0 crashes; worth noting if strict latency/depth bounds are revisited.
   - **Info (`executed`):** Deleting 100,000 `attempts` rows while `results` and `job_events` hold dead tuples ran slowly (`>11m`) before `VACUUM (FULL)` because `results.attempt_id` and `job_events.attempt_id` are unindexed; MiniCloud does not delete attempts in production today, so this is only relevant if a purge tool is added later.
+
+---
+
+## Fix round 1 (2026-12-24)
+
+Work tip (fixes commit before this report update): `fe5b9b6` on `agent/gemini/risk-register-1`. `origin/main` was checked via `git fetch origin` and stayed at `86356df` (already an ancestor; no merge needed).
+
+### Changes applied
+
+1. **P1 — `docs/runbooks/owner-session.md` Section 2 (Mint state dir & rollback):**
+   - Fixed Mint's identity backup path from `/home/blazeee/minicloud/` (the program folder) to **both** `/home/blazeee/.minicloud` (default when `MINICLOUD_NODE_STATE_DIR` is unset, `internal/platform/nodeid.go:43`, `docs/runbooks/worker-distrust.md` Section 3) and `/home/blazeee/minicloud/ca.crt`.
+   - Added Zorin's `/var/lib/minicloud-worker` (`zorin-1` identity; a new CA ends it) to the backups.
+   - Added the private-key handling warning (`node.key`, `ca.key`, `server.key`): `0700` folder, `0600` files, exclude secrets from logs, delete copies after the session.
+   - Added a pre-`worker distrust` checklist item verifying that Mint's `/home/blazeee/.minicloud` backup holds `node.key` and `node.crt` (and Zorin's `/var/lib/minicloud-worker` backup holds `node.key` and `node.crt`).
+   - Updated "How to go back" to name both directories explicitly: stop `minicloud-worker` / `minicloud-worker-local` first, restore the `node.key`/`node.crt` pair, remove `DISTRUSTED` and `distrusted-cas`, restore old `/etc/minicloud/tls/` (and Mint's old `/home/blazeee/minicloud/ca.crt` if replaced), then `systemctl reset-failed` and `systemctl start`.
+2. **`docs/runbooks/owner-session.md` Section 3 (bonus mismatch found during full audit):**
+   - `deployments/systemd/minicloud-worker.service` has **no** separate `EnvironmentFile=` (settings are `Environment=` lines inside the unit file). Updated "What to back up first" and "How to go back" to reference `/etc/systemd/system/minicloud-worker.service` plus `sudo systemctl daemon-reload && sudo systemctl restart minicloud-worker`.
+3. **`docs/security/test-plan.md:14` (Go Native Fuzzing):**
+   - Replaced `designed, not executed` with the executed run of 2026-12-24 (post-`v1.5.0`) naming all five targets and execution counts (`FuzzDecodeJSONBody` `352,379`, `FuzzDecodeRequirements` `1,800,366`, `FuzzDecodeAndValidate` `6,272,931`, `FuzzParseHTTPAddrs` `4,665,900`, `FuzzParseCoordinatorURLs` `3,316,405`; `2m` each, `-parallel=2`, 0 crashes).
+   - Stated plainly that they cover decoders and address/URL parsers rather than the full API through HTTP.
+   - Corrected the HTTP 400 claim to state only what tests show: the fuzz targets call decoders/parsers directly (no HTTP status assertions); HTTP `400` (`MALFORMED_JSON`) is checked separately by `TestAPI_JSONDecodeCharacterization` (`internal/api/json_decode_characterization_test.go`), where `POST /v1/jobs` rejects malformed JSON and invalid UTF-8 with HTTP `400` while other `/v1` routes (e.g. `POST /v1/workers/register`) accept invalid UTF-8 with HTTP `200` (replacing invalid bytes with U+FFFD).
+4. **`docs/security/v3-gate.md` (G-07 and line 133):**
+   - Added dated post-`v1.5.0` notes (2026-12-24) that G-07 (`TestDocker_AttemptIsolation_KilledAttemptFilesInvisible`) and Go native fuzzing (line 133, five targets covering decoders and address/URL parsers) now have executed tests. Gate result left unchanged (`met, disclose` / V3 gate passed on `0165f8a`).
+5. **`docs/security/risk-register.md` (R-22):**
+   - Fixed `TestFailover_Audit_HTTPSChecks` line number from `273` to `272` (`internal/pki/failover_audit_test.go:272`).
+
+### Audit of every path, unit name, and setting in `docs/runbooks/owner-session.md`
+
+| Section | Item in `owner-session.md` | Confirmed in |
+|---|---|---|
+| 1 | `restore.md` (Parts A–D) | `docs/runbooks/restore.md` |
+| 1 | `MINICLOUD_BACKUP_DIR=~/minicloud-backups/pre-migrate ~/MiniCloud/scripts/backup-db.sh dump` | `scripts/backup-db.sh:14,28`, `docs/runbooks/backup.md`, `docs/runbooks/coordinator.md` |
+| 1 | `sha256sum -c` | `docs/runbooks/backup.md` |
+| 1 | `/etc/minicloud/tls/` | `docs/runbooks/coordinator.md:23,36-37` |
+| 1 | `/etc/minicloud/coordinator.service.env` | `deployments/systemd/minicloud-coordinator.service`, `docs/runbooks/coordinator.md` |
+| 1 | `~/.config/minicloud-tls/admin.tok` | `docs/runbooks/coordinator.md`, `docs/runbooks/restore.md` |
+| 1 | `minicloud` database | `scripts/backup-db.sh`, `docs/runbooks/restore.md` |
+| 1 | `/readyz`, `mc workers` | `docs/runbooks/coordinator.md` |
+| 1 | `minicloud-coordinator`, `minicloud-worker-local` | `deployments/systemd/minicloud-coordinator.service`, `deployments/systemd/minicloud-worker-local.service` |
+| 1 | `scripts/restore-drill.sh --serve` | `docs/runbooks/restore.md` |
+| 1 | Mint `archive/` (`/srv/minicloud/archive/`) | `deployments/systemd/minicloud-backup-mover.service`, `docs/runbooks/backup.md` |
+| 2 | `minicloud-worker` | `deployments/systemd/minicloud-worker.service` |
+| 2 | `zorin-1`, `mint-1` | `deployments/systemd/minicloud-worker-local.service`, `deployments/systemd/minicloud-worker.service` |
+| 2 | `/etc/minicloud/tls/` (`ca.crt`, `ca.key`, `server.crt`, `server.key`) | `docs/runbooks/coordinator.md` |
+| 2 | `/home/blazeee/.minicloud` (Mint identity dir, default when `MINICLOUD_NODE_STATE_DIR` unset) | `deployments/systemd/minicloud-worker.service` (no `MINICLOUD_NODE_STATE_DIR`), `internal/platform/nodeid.go:43`, `docs/runbooks/worker-distrust.md` Section 3 |
+| 2 | `/home/blazeee/minicloud/ca.crt` (Mint CA file; `/home/blazeee/minicloud/` is the program folder) | `deployments/systemd/minicloud-worker.service` |
+| 2 | `/var/lib/minicloud-worker` (`zorin-1` state dir) | `deployments/systemd/minicloud-worker-local.service` (`MINICLOUD_NODE_STATE_DIR=/var/lib/minicloud-worker`) |
+| 2 | `node.key`, `node.crt`, `DISTRUSTED`, `distrusted-cas` | `internal/worker/distrust.go:32,34,124-125,241`, `internal/worker/enroll.go:50,53` |
+| 2 | `exit 78` (`RestartPreventExitStatus=78`) | `deployments/systemd/minicloud-worker.service:25`, `deployments/systemd/minicloud-worker-local.service:28` |
+| 2 | `mc.env`, Prometheus, audit puller | `docs/runbooks/coordinator.md`, `docs/runbooks/metrics.md`, `deployments/systemd/minicloud-audit-pull.service` |
+| 3 | `mcworker`, `mcworker-rootless-docker.md` Steps 1–7 and Step 11 | `docs/runbooks/mcworker-rootless-docker.md:16-285,400` |
+| 3 | `/etc/subuid`, `/etc/subgid` | `docs/runbooks/mcworker-rootless-docker.md:42,47-49` |
+| 3 | `/etc/systemd/system/minicloud-worker.service` (no `EnvironmentFile=`) | `docs/runbooks/remote-worker.md:586`, `deployments/systemd/minicloud-worker.service` |
+| 3 | `MINICLOUD_WORKER_CONTAINER_ENABLED` | `internal/config/config.go:265`, `internal/worker/container.go:25` |
+| 4 | `MINICLOUD_LIMIT_EXEMPT_ADDRESSES` | `internal/config/config.go:473`, `docs/runbooks/coordinator.md` |
+| 4 | 5 min ban duration (`DefaultAuthBanDuration = 5 * time.Minute`) | `internal/config/config.go:158` |
+| 4 | `per-address limits` log line (`connection closed by the per-address limits`) | `internal/api/connlimit.go:172`, `docs/runbooks/remote-access.md:164` |
+| 4 | `mc workers`, `/metrics` | `docs/runbooks/coordinator.md`, `docs/runbooks/metrics.md` |
+| 5 | `192.168.1.25` (Zorin Wi-Fi), `100.80.20.31` (Zorin Tailscale), `100.86.149.114` (Mint Tailscale) | `docs/runbooks/two-place-network.md`, `docs/runbooks/remote-worker.md:17`, `docs/runbooks/metrics.md` |
+| 5 | `/etc/hosts` (Mint), `/etc/fstab` (Zorin) | `docs/runbooks/two-place-network.md`, `docs/runbooks/backup.md` |
+| 5 | `ufw` allows `8443` on `tailscale0` from `100.86.149.114` | `docs/runbooks/two-place-network.md` |
+| 5 | `minicloud-backup-copy.service`, `/mnt/mint-lan`, `/mnt/mint-ts` | `deployments/systemd/minicloud-backup-copy.service`, `docs/runbooks/backup.md` |
+| 5 | Prometheus `up == 1` | `docs/runbooks/metrics.md` |
+
+### Commands run + real output (`make gate`, executed)
+
+```text
+GATE_RC=0
+ok:     go version go1.27.4
+ok:     go version go1.27.4
+ok:     gofmt -l .
+ok:     go vet ./...
+ok:     go build ./...
+ok:     make test-docs
+ok:     env -u MINICLOUD_TEST_DATABASE_URL go test -v -race -count=1 ./...
+ok:     DB COVERAGE OK: 847 database skips, each in exactly one target
+PASS 1241 SKIP 277 FAIL 0
+DB COVERAGE OK: 847 database skips, each in exactly one target
+GATE PASSED (277 skipped; a skip is not a pass, AGENTS.md section 5) (full log: .gate.log)
+```
+
+`make test-docs` is run last after committing this report update.
