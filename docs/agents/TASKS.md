@@ -39,7 +39,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Owned files: `docs/release/v1.5.0-notes.md`, `docs/runbooks/coordinator.md`, `docs/schema.md`, `docs/agents/TASKS.md`, `docs/agents/reviews/V3-release-docs-audit.md`, `reports/gemini/V3-release-docs-audit.md`.
 
 ### V4-0-DESIGN — The V4 plan, ready for the owner's decisions (docs only)
-- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V4-0-design`, from `origin/main` (`0165f8a`). Status: done, awaiting audit and the owner's answers. Merge after the `v1.5.0` tag.
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V4-0-design`, from `origin/main` (`0165f8a`). Status: done, awaiting audit and the owner's answers. The `v1.5.0` tag exists (`0165f8a`), so the merge condition is met.
 - Goal: correct what is out of date in `docs/post-v1/` since V3; draft ADR-0029 (workflows, workspaces, artifacts), ADR-0030 (CLI adapters, approval), ADR-0031 (built-in planner), ADR-0032 (backup coordinator, emergency key); load plan with thresholds fixed before the measurement; `mc` command table; slices with gate rows; V4 threat table; at most 12 owner questions. No code, no migration, no dependency.
 - Owned files: `docs/post-v1/` (all), `docs/adr/0029-workflows-workspaces-artifacts.md`, `docs/adr/0030-cli-adapters-and-approval.md`, `docs/adr/0031-built-in-planner.md`, `docs/adr/0032-backup-coordinator-and-emergency-key.md`, `docs/agents/TASKS.md`, `reports/claude/V4-0-design.md`.
 

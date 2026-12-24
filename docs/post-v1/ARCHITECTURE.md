@@ -1,6 +1,6 @@
 # MiniCloud Post-V1 Architecture
 
-Status: V2 and V3 are implemented (V2-4, Redis, is not built; the V3 gate and the `v1.5.0` tag are the owner's); V4 is planned and not implemented. Version placement of each component is in section 11 and in [`ROADMAP.md`](ROADMAP.md).
+Status: V2 and V3 are implemented and tagged as `v1.5.0` (V2-4, Redis, is not built); V4 is planned and not implemented. Version placement of each component is in section 11 and in [`ROADMAP.md`](ROADMAP.md).
 
 ## 1. Mission
 

@@ -1,6 +1,6 @@
 # MiniCloud Post-V1 Roadmap
 
-Status: V2 and V3 are implemented (V2-4, Redis, is not built; the V3 gate and the `v1.5.0` tag are the owner's); V4 is planned and not implemented. Per-slice merge records are in [docs/roadmap.md](../roadmap.md). The proposed V4 slices, with the owner's list of 2026-12-23, are in [`V4_SLICES.md`](V4_SLICES.md); they refine the V4 rows below.
+Status: V2 and V3 are implemented and tagged as `v1.5.0` (V2-4, Redis, is not built); V4 is planned and not implemented. Per-slice merge records are in [docs/roadmap.md](../roadmap.md). The proposed V4 slices, with the owner's list of 2026-12-23, are in [`V4_SLICES.md`](V4_SLICES.md); they refine the V4 rows below.
 
 ## Baseline
 

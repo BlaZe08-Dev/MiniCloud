@@ -104,7 +104,7 @@ The CA key can make a certificate for any machine. Today it lies on the coordina
 | After a takeover | everything works | jobs run; no new machine can join and no certificate can be renewed until the key is brought from the offline copy |
 | Places to steal it from | two | one |
 
-Node certificates last 90 days, so there is time. Needed code: start without the CA key with enrolment switched off (the routes already depend on it), and say so clearly in the log. **Machine 2 needs its own server certificate made in advance**; both names must be in what workers accept.
+Node certificates last 90 days and are renewed after 60, so a working worker has at least about 30 days left when renewal stops. Needed code: start without the CA key with enrolment switched off (the routes already depend on it), and say so clearly in the log. **Machine 2 needs its own server certificate made in advance**; both names must be in what workers accept.
 
 The token hashes and node approvals are in the database and come with the copy.
 

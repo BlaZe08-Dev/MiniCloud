@@ -74,7 +74,7 @@ This number decides whether we need long polling or even Redis.
 
 The CA key is the stamp that makes ID cards for machines.
 
-- **A: No. The stamp stays on the main machine, with one copy offline (USB stick).** *Example: the spare office can work, but new ID cards wait until you bring the stamp.* Cost: after a switch, no new machines and no renewals until you bring the stick. ID cards last 90 days.
+- **A: No. The stamp stays on the main machine, with one copy offline (USB stick).** *Example: the spare office can work, but new ID cards wait until you bring the stamp.* Cost: after a switch, no new machines and no renewals until you bring the stick. You have about 30 days for that before the first ID card runs out.
 - **B: Yes, on both.** *Example: two stamps in two offices.* Cost: a thief has two places to steal it, and then can make ID cards for any machine.
 - **C: On neither, always offline.** *Example: the stamp is in the bank.* Cost: safest, but each new machine and each renewal needs the stick.
 

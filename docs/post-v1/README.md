@@ -2,7 +2,7 @@
 
 **Purpose:** establish the approved architectural direction after the `v1.0.0` release and give Claude Code, Gemini, and human contributors one coherent set of implementation constraints.
 
-**Status:** design pack for post-V1. V2 and V3 are implemented (V2-4, Redis, is not built; the V3 gate and the `v1.5.0` tag are the owner's); V4 is planned and not implemented. The V4 plan is in [`V4_SLICES.md`](V4_SLICES.md) (V4-0, all [Proposed]). The pack was written by the owner from a static review of `main` at 166c719 (tests not re-run) and merged into the repository by task PV-01 with the corrections of the post-V1 integration spec. The decision record is [ADR-0018](../adr/0018-ai-assisted-workflow-dispatch.md).
+**Status:** design pack for post-V1. V2 and V3 are implemented and tagged as `v1.5.0` (V2-4, Redis, is not built); V4 is planned and not implemented. The V4 plan is in [`V4_SLICES.md`](V4_SLICES.md) (V4-0, all [Proposed]). The pack was written by the owner from a static review of `main` at 166c719 (tests not re-run) and merged into the repository by task PV-01 with the corrections of the post-V1 integration spec. The decision record is [ADR-0018](../adr/0018-ai-assisted-workflow-dispatch.md).
 
 ## Where this fits (owner decision D1)
 
