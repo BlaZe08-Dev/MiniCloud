@@ -25,11 +25,12 @@ Checklist:
 Runs the real kill switch against the live `minicloud-worker` systemd service on Mint, then rotates to a new CA and re-enrolls all workers (`zorin-1` and `mint-1`) and clients.
 
 - **What is at risk:** every worker certificate signed by the old CA stops working permanently (there is no `undistrust`); clients (`mc`, Prometheus, audit puller) need the new `ca.crt`; if SSH over Tailscale fails or you lock yourself out of Mint, the worker stays stopped (`exit 78`) until fixed locally.
-- **What to back up first:** fresh database dump, copy of `/etc/minicloud/tls/` (`ca.crt`, `ca.key`, `server.crt`, `server.key`) on Zorin, copy of Mint's `/home/blazeee/minicloud/` state dir (excluding secrets from logs), and confirm you have **physical** (or local LAN) access to both laptops in addition to Tailscale SSH.
-- **How to go back:** because `distrusted-cas` refuses the old CA forever, rolling back `worker distrust` on Mint means restoring Mint's backed-up state directory (`node.key`, `node.crt`, removing `DISTRUSTED` and `distrusted-cas`) **only if this was a planned drill with no real compromise**, and restoring Zorin's old `/etc/minicloud/tls/` if the CA was rotated.
+- **What to back up first:** fresh database dump, copy of `/etc/minicloud/tls/` (`ca.crt`, `ca.key`, `server.crt`, `server.key`) on Zorin, copy of Zorin's `/var/lib/minicloud-worker` (`zorin-1` identity; a new CA ends it), and on Mint **both** `/home/blazeee/.minicloud` (Mint's identity directory: `minicloud-worker.service` sets no `MINICLOUD_NODE_STATE_DIR`, so it defaults to `~/.minicloud`, `internal/platform/nodeid.go:43`, not `/home/blazeee/minicloud/` which is the program folder) and `/home/blazeee/minicloud/ca.crt`. These copies contain private keys (`node.key`, `ca.key`, `server.key`): store each copy in a `0700` folder with `0600` files, exclude secrets from logs, and delete the copies after the session. Confirm you have **physical** (or local LAN) access to both laptops in addition to Tailscale SSH.
+- **How to go back:** because `distrusted-cas` refuses the old CA forever, rolling back `worker distrust` is **only for a planned drill with no real compromise**. First stop the service (`sudo systemctl stop minicloud-worker` on Mint; `sudo systemctl stop minicloud-worker-local` on Zorin). On Mint, restore the backed-up `node.key` and `node.crt` into `/home/blazeee/.minicloud`, and remove `DISTRUSTED` and `distrusted-cas` from `/home/blazeee/.minicloud`. On Zorin, if `zorin-1` was distrusted or the CA was rotated, restore the backed-up `node.key` and `node.crt` into `/var/lib/minicloud-worker`, remove `DISTRUSTED` and `distrusted-cas` from `/var/lib/minicloud-worker`, and restore Zorin's old `/etc/minicloud/tls/` (plus Mint's backed-up `/home/blazeee/minicloud/ca.crt` if it was replaced). Then run `sudo systemctl reset-failed` and `sudo systemctl start` for the stopped service(s).
 
 Checklist:
 - [ ] Drain `mint-1` or confirm no irreplaceable job is running.
+- [ ] Before running `worker distrust`, check that the backup copy of Mint's `/home/blazeee/.minicloud` holds `node.key` and `node.crt` (and that Zorin's `/var/lib/minicloud-worker` backup holds `node.key` and `node.crt`).
 - [ ] Run `worker distrust` against the live Mint unit (and test SSH over Tailscale if set up).
 - [ ] Confirm `systemctl status` shows `failed`, `status=78`, not restarting.
 - [ ] Issue new CA and server cert on Zorin, distribute new `ca.crt`, re-enroll `zorin-1` and `mint-1`, update `mc.env`, Prometheus, and audit puller.
@@ -42,8 +43,8 @@ Checklist:
 Sets up dedicated rootless Docker under `mcworker` on Mint, pre-pulls the pinned allowlisted image digests, and runs container jobs on machine 2.
 
 - **What is at risk:** misconfigured `subuid`/`subgid`, user lingering, or cgroup v2 delegation on Mint; Mint's RAM/CPU pressure while running container jobs; accidentally pointing at a rootful Docker daemon instead of `mcworker`'s rootless socket.
-- **What to back up first:** snapshot/record Mint's `/etc/subuid`, `/etc/subgid`, `minicloud-worker.service`, and worker env file; drain `mint-1` before changing its config.
-- **How to go back:** disable `MINICLOUD_WORKER_CONTAINER_ENABLED`, restore Mint's previous worker env and restart `minicloud-worker`; if removing `mcworker` completely, follow Step 11 of `mcworker-rootless-docker.md`.
+- **What to back up first:** snapshot/record Mint's `/etc/subuid`, `/etc/subgid`, and `/etc/systemd/system/minicloud-worker.service` (Mint's unit has no separate worker env file; settings are `Environment=` lines inside the unit); drain `mint-1` before changing its config.
+- **How to go back:** remove or disable `MINICLOUD_WORKER_CONTAINER_ENABLED`, restore Mint's previous `/etc/systemd/system/minicloud-worker.service`, and run `sudo systemctl daemon-reload && sudo systemctl restart minicloud-worker`; if removing `mcworker` completely, follow Step 11 of `mcworker-rootless-docker.md`.
 
 Checklist:
 - [ ] Follow `mcworker-rootless-docker.md` Steps 1–7 on Mint.
