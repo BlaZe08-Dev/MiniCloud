@@ -2,7 +2,7 @@
 
 ## Status
 
-**Draft (Proposed), 2026-12-24.** Task V4-0-DESIGN, builder Claude Code, auditor Gemini (later). Design only: no code, no migration. Nothing here is decided except lines labelled [Decided]. Builds on [ADR-0018](0018-ai-assisted-workflow-dispatch.md), [ADR-0014](0014-lease-model-and-expiry.md), [ADR-0015](0015-retry-policy-and-failure-classification.md), [ADR-0016](0016-cancellation-model.md), [ADR-0025](0025-authentication-and-transport-security.md). Proposes answers to OD-10, OD-11 and OD-12.
+**Draft (Proposed), 2026-12-24.** Task V4-0-DESIGN, builder Claude Code, auditor Gemini (later). Design only: no code, no migration. Nothing here is decided except lines labelled [Decided]. Builds on [ADR-0018](0018-ai-assisted-workflow-dispatch.md), [ADR-0014](0014-lease-model-and-expiry.md), [ADR-0015](0015-retry-policy-and-failure-classification.md), [ADR-0016](0016-cancellation-semantics.md), [ADR-0025](0025-authentication-and-transport-security.md). Proposes answers to OD-10, OD-11 and OD-12.
 
 Labels: **[Decided: source]**, **[Proposed]** (default for every line without a label), **[placeholder]** (a number chosen, not measured), **[Inferred]** (reasoning, not run).
 
@@ -129,9 +129,9 @@ A **workflow pass** in the coordinator, shaped like the assignment pass (ADR-001
 
 1. `mc run` packs the files Git tracks, at one commit, into a tar file and uploads it as the artifact `snapshot`. Ignored files (`.env`) are not in it, and neither is history. Uncommitted changes are refused unless the user passes `--dirty`, which includes changed **tracked** files only.
 2. For each attempt, the machine creates a new empty folder and unpacks the snapshot, then applies the patches of the steps it needs, in `step_key` order.
-3. It creates a fresh Git repository there with one commit, because the tools expect one and the change is then easy to compute.
+3. The worker records this starting state in a Git directory **outside** the workspace. Nothing the tool writes into the workspace can then change the Git configuration or hooks that the worker's own `git` uses.
 4. The tool runs (ADR-0030).
-5. The patch is the difference to that commit. The folder is deleted.
+5. The worker computes the patch against the recorded state, with external diff and text conversion programs switched off. The folder is deleted.
 
 Unpacking refuses absolute paths, `..`, device files, hard links, links that leave the folder, more than 50,000 files or 500 MiB unpacked [placeholders]. The archive package of the standard library does not make all these checks by itself, so each has a test.
 
