@@ -473,9 +473,11 @@ func TestMC_ShowCannotBeFaked(t *testing.T) {
 
 		"GET /v1/jobs/job_1/attempts": `200 {"job_id":"` + evil + `","attempts":[` + att + `]}`,
 		"GET /v1/jobs/job_2/attempts": `200 {"job_id":"` + evil + `","attempts":[` + att + `]}`,
+		"GET /v1/jobs/job_3":          `200 {"id":"job_3","state":"FAILED"}`,
+		"GET /v1/jobs/job_3/attempts": `200 {"attempts":[{"attempt_no":1,"error_class":"` + evil + `"}]}`, // a class without a text
 	})
 	mcEnv(t, url)
-	for _, cmd := range []string{"show job_1", "show job_2", "get job_2", "attempts job_1"} {
+	for _, cmd := range []string{"show job_1", "show job_2", "get job_2", "get job_3", "attempts job_1"} {
 		out, errs, code := run(t, dispatch, strings.Fields(cmd)...)
 		if code != 0 || strings.ContainsAny(out+errs, "\x1b\x07\r\u202e\u009b") {
 			t.Errorf("mc %s: exit %d, or a raw control character: %q", cmd, code, out+errs)
