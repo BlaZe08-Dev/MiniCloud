@@ -26,6 +26,7 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 |---|---|---|---|---|---|
 | V3-RELEASE-DOCS | Prepare v1.5.0: release notes, CHANGELOG, version, checklist, state documents, finished V3 tasks out of Active (docs and version string only) | Claude Code (claude) | Gemini | agent/claude/V3-release-docs | done, awaiting audit |
 | V3-RELEASE-DOCS-audit | Audit v1.5.0 release docs, apply R1-R3 fixes, verify behaviour changes, constants, CHANGELOG, TASKS.md, checklist, and live upgrade/auth-on | Gemini (gemini) | — | agent/gemini/V3-release-docs-audit | done |
+| V4-0-DESIGN | V4 plan ready for the owner's decisions: ADR drafts 0029 to 0032, load plan, `mc` commands, slices, threats, 12 questions (docs only) | Claude Code (claude) | Gemini | agent/claude/V4-0-design | done, awaiting audit and owner answers; merge after the `v1.5.0` tag |
 
 ### V3-RELEASE-DOCS — Prepare v1.5.0 (docs and version string only)
 - Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V3-release-docs`, from `agent/claude/V3-gate-g1` (`74e9196`). Status: done, awaiting audit.
@@ -36,6 +37,11 @@ Report file rule (AGENTS.md section 8): Every agent, before its final chat messa
 - Builder/Auditor: Gemini (`gemini`). Branch: `agent/gemini/V3-release-docs-audit`, from `agent/claude/V3-release-docs` (`6099488`). Status: done (Verdict: APPROVE WITH FIXES APPLIED).
 - Goal: Apply R1 (`docs/release/v1.5.0-notes.md` open test-plan items), R2 (`docs/runbooks/coordinator.md` Section 6 stop-before-migrate order), and R3 (`docs/schema.md` correcting note for `000013`, `000016`, `000017`); verify every Behaviour changes row and constant against `v1.4.0`..`HEAD`, run live Upgrade + Turn authentication on on loopback (`minicloud_gemini_test`), verify CHANGELOG PRs/commits and `TASKS.md` sorted diff, and verify `RELEASE_CHECKLIST.md`.
 - Owned files: `docs/release/v1.5.0-notes.md`, `docs/runbooks/coordinator.md`, `docs/schema.md`, `docs/agents/TASKS.md`, `docs/agents/reviews/V3-release-docs-audit.md`, `reports/gemini/V3-release-docs-audit.md`.
+
+### V4-0-DESIGN — The V4 plan, ready for the owner's decisions (docs only)
+- Builder: Claude Code (`claude`). Auditor: Gemini (`gemini`). Branch: `agent/claude/V4-0-design`, from `origin/main` (`0165f8a`). Status: done, awaiting audit and the owner's answers. Merge after the `v1.5.0` tag.
+- Goal: correct what is out of date in `docs/post-v1/` since V3; draft ADR-0029 (workflows, workspaces, artifacts), ADR-0030 (CLI adapters, approval), ADR-0031 (built-in planner), ADR-0032 (backup coordinator, emergency key); load plan with thresholds fixed before the measurement; `mc` command table; slices with gate rows; V4 threat table; at most 12 owner questions. No code, no migration, no dependency.
+- Owned files: `docs/post-v1/` (all), `docs/adr/0029-workflows-workspaces-artifacts.md`, `docs/adr/0030-cli-adapters-and-approval.md`, `docs/adr/0031-built-in-planner.md`, `docs/adr/0032-backup-coordinator-and-emergency-key.md`, `docs/agents/TASKS.md`, `reports/claude/V4-0-design.md`.
 
 ## Done
 
