@@ -277,7 +277,7 @@ Lists the caller's own jobs, newest first. Read-only; additive.
 
 **Errors:** `400 INVALID_REQUEST` (a value outside the rules above), `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `503 SERVICE_UNAVAILABLE`. A coordinator before V4-S1 answers `405`.
 
-**Cost:** an owner's list uses the indexes of migration `000018` ([schema.md](schema.md) Section 17). With `off`, or with `all=true`, a `state` that few jobs have reads the whole table (62 ms with 1,000,000 jobs, `reports/claude/V4-S1-commands.md`).
+**Cost:** an owner's list uses the indexes of migration `000018` ([schema.md](schema.md) Section 17). With `off`, or with `all=true`, a `state` that few jobs have reads the whole table (about 60 ms with 1,000,000 jobs). So does, in the worst case, the list of a client that owns a large share of all jobs but none of the recent ones (131 ms). Measured in `reports/claude/V4-S1-commands.md`.
 
 ---
 
