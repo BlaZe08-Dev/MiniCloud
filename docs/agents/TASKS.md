@@ -1379,6 +1379,6 @@ Task entries moved here from Active by GO-127 (text unchanged, except the MOD-PA
 - Files: `internal/api/joblist_audit_test.go`, `cmd/mc/short_audit_test.go`, `internal/api/connlimit_audit_test.go`, `docs/runbooks/coordinator-compromised.md`, `docs/runbooks/coordinator.md`, `docs/runbooks/restore.md`, `docs/agents/reviews/V4-S1-audit.md`, `docs/agents/TASKS.md` (END), `reports/gemini/V4-S1-audit.md`.
 
 ### LOAD-1 — How many workers can one coordinator serve (R-16)
-- Builder: Claude Code (`claude`). Branch: `agent/claude/LOAD-1`, from `origin/main` (`4a60af6`). Status: tool built, dry run done; the measurement waits for the owner's "run it".
+- Builder: Claude Code (`claude`). Branch: `agent/claude/LOAD-1`, from `origin/main` (`4a60af6`). Status: done, waits for the audit. Measured on 2026-12-24 at `a002641`, results in `docs/benchmarks/README.md` (load results).
 - Goal: a scenario `load` in `cmd/mcbench` (real worker agents against a real coordinator process and PostgreSQL), then the measurement of M1 to M5 for 2 to 1,000 workers. No product code, no migration, no new dependency, no target size.
 - Owned files: `cmd/mcbench/load*.go`, `cmd/mcbench/lockstat_overlay.txt`, `cmd/mcbench/main.go`, `docs/benchmarks/`, `docs/security/risk-register.md` (R-16), `docs/agents/TASKS.md` (END), `reports/claude/LOAD-1.md`.
