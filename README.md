@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/BlaZe08-Dev/MiniCloud/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/release-v1.4.0-8DA697?style=flat-square&labelColor=171b1a" alt="Release v1.4.0"/></a>
+  <a href="https://github.com/BlaZe08-Dev/MiniCloud/releases/tag/v1.5.0"><img src="https://img.shields.io/badge/release-v1.5.0-8DA697?style=flat-square&labelColor=171b1a" alt="Release v1.5.0"/></a>
   <img src="https://img.shields.io/badge/Go-1.27.4-71A8A0?style=flat-square&labelColor=171b1a" alt="Go 1.27.4"/>
   <img src="https://img.shields.io/badge/PostgreSQL-16-2F32FE?style=flat-square&labelColor=171b1a" alt="PostgreSQL 16"/>
   <img src="https://img.shields.io/badge/status-pre--production-EDA231?style=flat-square&labelColor=171b1a" alt="Pre-production"/>
@@ -106,8 +106,8 @@ Every change passes formatting, vet, build, docs checks, race-detector and per-a
 
 ## Status
 
-- **Release:** v1.4.0 released (tag `v1.4.0`, 2026-12-08; commit `3a8b91b`): [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.4.0-notes.md](docs/release/v1.4.0-notes.md). `v1.5.0` (V3) is being prepared and is not released: V3 is implemented, its gate is pending ([draft notes](docs/release/v1.5.0-notes.md)).
-- **Living status & roadmap:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/roadmap.md](docs/roadmap.md) (V1 and V2 released in `v1.4.0` except V2-4 [Redis, deferred]; V3 implemented, gate pending; V4 design only).
+- **Release:** v1.5.0 released (tag `v1.5.0`, 2026-12-24; commit `0165f8a`): [download](https://github.com/BlaZe08-Dev/MiniCloud/releases/tag/v1.5.0), [CHANGELOG.md](CHANGELOG.md) and [docs/release/v1.5.0-notes.md](docs/release/v1.5.0-notes.md). Previous release: `v1.4.0` (2026-12-08, `3a8b91b`, [notes](docs/release/v1.4.0-notes.md)).
+- **Living status & roadmap:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/roadmap.md](docs/roadmap.md) (V1, V2 except V2-4 [Redis, deferred], and V3 released in `v1.5.0`; next is V4-0, design only).
 - **Operations:** [Runbook Index](docs/runbooks/README.md) · [Coordinator](docs/runbooks/coordinator.md) · [Remote Worker](docs/runbooks/remote-worker.md) · [Remote Access](docs/runbooks/remote-access.md) · [Backup](docs/runbooks/backup.md) · [Restore](docs/runbooks/restore.md) · [Metrics](docs/runbooks/metrics.md) · [Two-Place Network](docs/runbooks/two-place-network.md)
 
 ## Documentation
