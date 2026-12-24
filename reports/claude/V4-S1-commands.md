@@ -208,3 +208,81 @@ It is running: the worker stops it at its next check-in, unless it ends first. N
 - **Not tested:** a hostile coordinator beyond hostile text; Windows and macOS; timing differences of `GET /v1/jobs` between clients.
 - **Finding S1-1 (info, `[Executed]`):** with `off`, everybody on the machine sees and can stop every job without an owner, as before this task (SEC-004). `mc list` makes that easier.
 - **Finding S1-2 (minor, `[Executed]`):** a client with `jobs:read` can repeat a list that takes 50 to 150 ms per million jobs in the cases above. The request limits of `on` apply.
+
+
+# Fix round 1 (2026-12-24)
+
+Task: V4-S1-fix1. Work tip before this section: `3bcf5a4`. The audit branch (`bf1a374`) is merged; it already contained `origin/main` (`3cf2539`), so the second merge had nothing to do and `docs/agents/TASKS.md` keeps all entries.
+
+| Point | What changed | Commit | Test that fails without it |
+|---|---|---|---|
+| `mc stop` (owner, answer C) | `mc stop last` shows ID, task and state and asks (`y` or `yes`; without a terminal an error unless `--yes`). A short or whole ID stops at once. The stop goes to the job shown; `last` is not read again. A job that ended meanwhile (409): "ended as SUCCEEDED in the meantime; nothing was stopped", exit 1. | `67bd7ae` | `TestMC_StopLast` |
+| F-V4S1-1 | IDs, states, classes, task and worker names in `show`, `get` and `attempts` stay on one line. In the output, the error text and the failure reason, control characters become visible, line breaks and tabs stay. | `756b687`, `3bcf5a4` | `TestMC_ShowCannotBeFaked` |
+| F-V4S1-2 | `mc machines remove` also takes a whole worker ID or a unique machine name. Several matches are listed and nothing is done. `approve` takes machine IDs only. | `841611c` | `TestMC_MachinesRemoveByWorkerOrName` |
+| F-V4S1-3 | `mc people remove` says plainly when the person is the only enabled administrator, names Part C of `docs/runbooks/restore.md`, and `--yes` then needs `--last-admin`. `mc admin client revoke` is unchanged. | `c6b53eb` | `TestMC_LastAdministrator` |
+| F-V4S1-5 | A settings file that links to a missing file is an error; a link to a valid file still works; `mc setup` replaces the link. | `bd3f716` | `TestAudit_V4S1_Settings_Attacks` |
+
+Help, `docs/configuration.md`, `CHANGELOG.md` and the task entry are updated (`c83d01d` and with the code).
+
+## Decisions
+- **Further lines are indented only in `mc show`.** Indenting in `mc get` changes the recorded output of a normal two-line result, so there a job's output can still contain a line that looks like a field. The recorded older commands are unchanged byte for byte (`TestMC_OldCommandsUnchanged`).
+- **A whole machine ID wins over a name**, because a machine chooses its own name and could copy another machine's ID. An empty argument never matches a machine without a name.
+- **A removed machine still counts for "unique name".** A name shared by a removed and a new machine is ambiguous: both are listed with their state, and the ID is needed.
+- **"Enabled administrator"** means a client with `admin` that is not disabled, the rule of `BootstrapAdmin`. An administrator whose tokens have all expired still counts, so there is no warning then.
+- **Two of the auditor's tests are stricter now:** the notes about the link and the missing warning in `cmd/mc/short_audit_test.go` became assertions.
+
+## Mutation proofs (executed, throwaway worktree, removed): 27 mutants, 27 KILLED at the end
+- `mc stop`: "does not ask", "resolves `last` again after the answer", asks for a named job too, end in the meantime not said.
+- `machines remove`: worker ID ignored, name ignored, empty name matches, whole ID does not win; `approve` accepts names.
+- Only administrator: no warning, `--yes` alone enough, a disabled administrator counts.
+- `show`, `get`, `attempts`: each cleaned field raw again, no indent in `show` (text; reason), indent in `get`.
+- Settings: a link to nothing is no settings.
+
+One survived at first (an error class without an error text); `3bcf5a4` covers it.
+
+## Commands run (on `3bcf5a4`)
+```
+make gate                      GATE PASSED   PASS 1272  SKIP 281  FAIL 0
+flock ... make test-db         exit 0        PASS 435   SKIP 0    FAIL 0
+flock ... make test-security   exit 0        PASS 93    SKIP 0    FAIL 0
+```
+The gate runs without a database: "DB COVERAGE OK: 851 database skips, each in exactly one target" (that number includes subtests). `make test-docs` ran last, after this section was written. Not run: `make test-docker`, `make test-stress`, `make test-compat`, `make test-mixed-fleet`, `make test-outage`.
+
+## Real terminal output
+Own coordinator in memory, own temporary home, `off` mode; the two questions were answered through a pseudo-terminal (`script`).
+```
+$ mc run sleep 10s
+Started job job_1_b7808c0f7d0a (sleep)
+See it: mc show b7808c0f7d0a
+[exit 0]
+
+$ mc stop last
+Error: this command asks first and there is no terminal; add --yes to go on without the question. Nothing was changed
+[exit 1]
+
+$ mc stop last      (terminal, answer n)
+Stop job job_1_b7808c0f7d0a (sleep, RUNNING)? [y/N] n
+Error: not confirmed; nothing was changed
+[exit 1]
+
+$ mc stop last      (terminal, answer y)
+Stop job job_1_b7808c0f7d0a (sleep, RUNNING)? [y/N] y
+Stopping job job_1_b7808c0f7d0a (sleep, RUNNING)
+It is running: the worker stops it at its next check-in, unless it ends first. Now CANCEL_REQUESTED.
+[exit 0]
+
+$ mc run sleep 10s
+Started job job_2_c6de25d5d93c (sleep)
+See it: mc show c6de25d5d93c
+[exit 0]
+
+$ mc stop c6de25d5d93c
+Stopping job job_2_c6de25d5d93c (sleep, QUEUED)
+Stopped.
+[exit 0]
+```
+
+## Security review
+- **Attacks tried** `[Executed]`: a newer job started while the question is open; a job that ends while it is open; `y` piped without a terminal; a machine named like another machine's ID or worker; an empty machine argument with `--yes`; output and error text that imitate a field and a table row; control characters in every printed field of `show`, `get` and `attempts`.
+- **Finding S1-3 (info, confirmed by code reading, not changed):** the older `mc submit` prints the job ID and state, and `mc workers` the worker status, without cleaning. Only a hostile coordinator could use that. Outside this fix round.
+- **Not tested:** a very long line that the terminal wraps to the left edge in `mc show`; two administrators who remove each other at the same moment (the coordinator does not guard the last one).
