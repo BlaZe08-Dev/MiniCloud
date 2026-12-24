@@ -141,6 +141,8 @@ func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(
 type e2eEnv struct {
 	t        *testing.T
 	repo     *storage.InMemoryRepository
+	svc      *coordinator.Service
+	slots    int
 	url      string
 	caFile   string
 	stateDir string
@@ -149,6 +151,14 @@ type e2eEnv struct {
 
 // newE2EEnv starts the coordinator with auth on and the container setting true.
 func newE2EEnv(t *testing.T) *e2eEnv {
+	t.Helper()
+	repo := storage.NewInMemoryRepository()
+	return newE2EEnvWithRepo(t, repo, repo)
+}
+
+// newE2EEnvWithRepo is newE2EEnv with a separate Repository passed to coordinator.Service (e.g., to
+// override reported node memory in deterministic capacity tests) while keeping repo for auth/audit.
+func newE2EEnvWithRepo(t *testing.T, repo *storage.InMemoryRepository, svcRepo storage.Repository) *e2eEnv {
 	t.Helper()
 	now, dir := time.Now(), t.TempDir()
 	ca := pkitest.NewCA(t, now)
@@ -163,8 +173,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := storage.NewInMemoryRepository()
-	svc := coordinator.NewService(repo, scheduler.NewRoundRobinScheduler(), coordinator.NewTaskRegistry(true, true, []string{e2eImage}), 10*time.Second)
+	svc := coordinator.NewService(svcRepo, scheduler.NewRoundRobinScheduler(), coordinator.NewTaskRegistry(true, true, []string{e2eImage}), 10*time.Second)
 	if err := svc.SetDispatchPolicy(domain.DispatchPolicyFifoPull); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +190,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &e2eEnv{t: t, repo: repo, url: srv.URL, caFile: caF.Cert, stateDir: filepath.Join(dir, "state"), client: &http.Client{Transport: rt, Timeout: 30 * time.Second}}
+	return &e2eEnv{t: t, repo: repo, svc: svc, url: srv.URL, caFile: caF.Cert, stateDir: filepath.Join(dir, "state"), client: &http.Client{Transport: rt, Timeout: 30 * time.Second}}
 }
 
 // token creates a client with scopes and returns a raw bearer token.
@@ -223,7 +232,7 @@ func (e *e2eEnv) workerEnv() []string {
 		"MINICLOUD_NODE_STATE_DIR=" + e.stateDir,
 		"MINICLOUD_NODE_REPORTING_ENABLED=true",
 		"MINICLOUD_WORKER_ID=" + e2eWorkerID,
-		"MINICLOUD_WORKER_SLOTS=1",
+		fmt.Sprintf("MINICLOUD_WORKER_SLOTS=%d", max(e.slots, 1)),
 		"MINICLOUD_WORKER_CONTAINER_ENABLED=true",
 		"MINICLOUD_WORKER_DOCKER_HOST=" + os.Getenv("DOCKER_HOST"),
 		"MINICLOUD_WORKER_CONTAINER_IMAGES=" + e2eImage,

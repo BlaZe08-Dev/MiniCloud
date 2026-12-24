@@ -39,7 +39,7 @@ Sources: `docs/roadmap.md` section 2a (V3-1 row) and section 6 item 3; ADR-0024 
 | G-04 | Memory, CPU and process limits | `TestDocker_Limit_OOMBomb`, `TestDocker_Limit_TmpfsOverMemory`, `TestDocker_Limit_CPUSpin`, `TestDocker_Limit_ForkBomb`, `TestDocker_Limit_OversizedRequest` | met |
 | G-05 | Output and disk limits | `TestDocker_Limit_OutputFlood`, `TestDocker_Limit_DiskFill` | met |
 | G-06 | Only the payload's environment reaches the job; no host secret does | `TestDocker_Escape_HostEnvironment`; `TestExecute_WorkerEnvNotInherited`, `TestValidate_EnvRules` (`make gate`) | met |
-| G-07 | Each attempt has its own workspace, which goes with the container | `/work` is a new `tmpfs` per container (ADR-0024 Section 6.1); writes shown by `TestDocker_Escape_WriteBarrier`. No test checks that attempt 2 cannot see attempt 1's files [confirmed by reading the ADR, not tested] | met, disclose |
+| G-07 | Each attempt has its own workspace, which goes with the container | `/work` is a new `tmpfs` per container (ADR-0024 Section 6.1); writes shown by `TestDocker_Escape_WriteBarrier`. No test checks that attempt 2 cannot see attempt 1's files [confirmed by reading the ADR, not tested]. *Note (2026-12-24, post-`v1.5.0`):* `TestDocker_AttemptIsolation_KilledAttemptFilesInvisible` (`internal/executor/container/isolation_attempt_docker_test.go`) was added and executed as `mcworker` (`PASS`, 1.19s; killed attempt 1 files in `/work`, `/tmp`, and `/dev/shm` were absent in attempt 2). | met, disclose |
 | G-08 | Process tree ends, and cleanup after success, failure, cancel and timeout | `TestDocker_RunnerEndToEnd`, `TestDocker_Lifecycle_CommandNotFound`, `TestDocker_Lifecycle_CancelMidRun`, `TestDocker_Lifecycle_Timeout`, `TestDocker_StopIgnoresSIGTERM`; orphans: `TestDocker_StartupReaper`, `TestDocker_DeadlineReaper` | met |
 | G-09 | Refuse when isolation cannot be set up | `TestDocker_VerifyCatchesMissingFlag`, `TestDocker_Lifecycle_VerifyMismatch`, `TestDocker_Lifecycle_DaemonUnreachable`; `TestSelfCheck_Failures`, `TestVerify_GoodPasses_EachMutationFails` (`make gate`) | met |
 | G-10 | Containers run only behind authentication, with real binaries and a real SIGKILL | `TestDocker_E2E_ContainerJobAuthOn`; `TestContainer_SubmitScope`, `TestConfig_ContainerJobs_Coordinator`, `TestGuard_OD30C_WorkerBuildsContainerTaskOnlyWithMTLSAndSetting` (`make gate`); `TestPostgresDecline_ContainerUnavailable` (`make test-db`) | met |
@@ -130,7 +130,7 @@ Each AM-n was compared with its target file [confirmed by reading]. Not listed m
 
 ADR-0026: AM-1 to AM-7 are all applied.
 
-Rows of the test plan that belong to no amendment but still say "designed, not executed": Go native fuzzing, the 1 MiB body row, and three V1 robustness rows in its section 1.4. They are V1 rows and do not block V3. Proposal: disclose, or remove the ones that other tests now cover.
+Rows of the test plan that belong to no amendment but still say "designed, not executed": Go native fuzzing, the 1 MiB body row, and three V1 robustness rows in its section 1.4. They are V1 rows and do not block V3. Proposal: disclose, or remove the ones that other tests now cover. *Note (2026-12-24, post-`v1.5.0`):* Go native fuzzing now has five executed targets covering decoders and address/URL parsers (`FuzzDecodeJSONBody`, `FuzzDecodeRequirements`, `FuzzDecodeAndValidate`, `FuzzParseHTTPAddrs`, `FuzzParseCoordinatorURLs`; `2m` each, 0 crashes), not the full HTTP API; see `docs/security/test-plan.md` Section 1.1.
 
 ## 4. Numbers and steps a V3 release would still carry
 

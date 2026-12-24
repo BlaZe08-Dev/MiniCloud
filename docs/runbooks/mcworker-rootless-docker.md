@@ -7,6 +7,8 @@ This runbook sets up a dedicated rootless Docker daemon under a separate system 
 - `mcworker` has **no `sudo` rights**, is **not in group `docker`**, and cannot read the owner's home directory or `.env` files.
 - The `sudoers` rule allows the owner's account to run **only** `/usr/local/libexec/minicloud/mc-test-as-mcworker` as `mcworker` (no root access, no other user, no other command).
 
+**Trust boundary:** A container is not a virtual machine; it shares the host kernel. Rootless Docker under `mcworker` reduces privilege if an escape happens, but does not provide a separate kernel boundary. Run only work you or your organization trust — MiniCloud is not made for code from hostile strangers.
+
 Run these steps from the repository root (`~/MiniCloud`). Where a step says **Paste back**, copy the exact command output for the orchestrator so the measured facts can be recorded in ADR-0024 Section 10.3.
 
 ---
