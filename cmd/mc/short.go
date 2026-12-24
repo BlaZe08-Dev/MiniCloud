@@ -58,7 +58,7 @@ Machines (administrators; everybody with cluster:read sees the list)
   mc machines approve <machine>            shows the fingerprint and asks
   mc machines pause <machine> [--wait]     no new jobs; running ones finish
   mc machines resume <machine>
-  mc machines remove <machine>             asks first
+  mc machines remove <machine>             asks first; also takes a worker ID or the name
 
 People (administrators)
   mc people add <name>                     prints the person's token once
@@ -669,7 +669,7 @@ func cmdMachines(args []string) error {
 		if err != nil {
 			return err
 		}
-		node, err := resolveNode(arg)
+		node, err := resolveNode(arg, nil)
 		if err != nil {
 			return err
 		}
@@ -705,7 +705,13 @@ func cmdMachines(args []string) error {
 		if err != nil {
 			return err
 		}
-		node, err := resolveNode(arg)
+		workers, _, err := listWorkers()
+		if err != nil {
+			return err
+		}
+		node, err := resolveNode(arg, func(n nodeView) bool {
+			return arg != "" && n.DisplayName == arg || slices.ContainsFunc(workers, func(w workerRow) bool { return w.ID == arg && w.NodeID == n.NodeID })
+		})
 		if err != nil {
 			return err
 		}
@@ -780,21 +786,26 @@ func nilIfEmpty(s string) any {
 }
 
 // resolveNode finds one machine by its ID or the start of it. Node IDs are random UUIDs, so their first
-// characters differ, unlike those of job IDs.
-func resolveNode(arg string) (*nodeView, error) {
+// characters differ, unlike those of job IDs. also, if not nil, accepts more machines; a whole machine ID
+// wins over it, because a machine chooses its own name.
+func resolveNode(arg string, also func(nodeView) bool) (*nodeView, error) {
 	nodes, err := listNodes()
 	if err != nil {
 		return nil, err
 	}
 	var found []nodeView
 	for _, n := range nodes {
-		if n.NodeID == arg || len(arg) >= 4 && strings.HasPrefix(n.NodeID, strings.ToLower(arg)) {
+		if n.NodeID == arg {
+			found = []nodeView{n}
+			break
+		}
+		if len(arg) >= 4 && strings.HasPrefix(n.NodeID, strings.ToLower(arg)) || also != nil && also(n) {
 			found = append(found, n)
 		}
 	}
 	switch len(found) {
 	case 0:
-		return nil, fmt.Errorf("no machine matches %q (4 or more characters from the start of its ID); see mc machines", arg)
+		return nil, fmt.Errorf("no machine matches %q; see mc machines", arg)
 	case 1:
 		_, err := checkedID(found[0].NodeID)
 		return &found[0], err
@@ -804,7 +815,7 @@ func resolveNode(arg string) (*nodeView, error) {
 		rows = append(rows, []string{n.NodeID, n.DisplayName, n.State})
 	}
 	printTable(stderr, "MACHINE\tNAME\tACCESS", rows)
-	return nil, fmt.Errorf("%d machines match %q; nothing was done, give more characters", len(found), arg)
+	return nil, fmt.Errorf("%d machines match %q; nothing was done, give more of the machine ID", len(found), arg)
 }
 
 // resolveWorker finds the worker to pause or resume: a whole worker ID, or a machine that runs one worker.

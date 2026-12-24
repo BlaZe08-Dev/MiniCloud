@@ -384,6 +384,49 @@ type readFunc func([]byte) (int, error)
 
 func (f readFunc) Read(p []byte) (int, error) { return f(p) }
 
+// TestMC_MachinesRemoveByWorkerOrName (F-V4S1-2): a whole worker ID or a unique name finds the machine; the
+// question shows it. Several matches do nothing, a whole machine ID wins over a name, approve takes IDs only.
+func TestMC_MachinesRemoveByWorkerOrName(t *testing.T) {
+	const c, d = "2222cccc-1111-4111-8111-111111111111", "3333dddd-1111-4111-8111-111111111111"
+	url, requests := replyServer(t, map[string]string{
+		"GET /v1/workers": `200 {"workers":[{"id":"mint-1","node_id":"` + nodeA + `"},{"id":"both","node_id":"` + nodeA + `"},{"id":"loose"}]}`,
+		"GET /v1/admin/nodes/credentials": `200 {"nodes":[{"node_id":"` + nodeA + `","display_name":"desk","state":"approved"},{"node_id":"` + nodeB + `","display_name":"both"},` +
+			`{"node_id":"` + c + `","display_name":"twin"},{"node_id":"` + d + `","display_name":"twin"},{"node_id":"4444eeee-1111-4111-8111-111111111111","display_name":"` + c + `"},{"node_id":"5555ffff-1111-4111-8111-111111111111"}]}`,
+		"POST /v1/admin/nodes/" + nodeA + "/revoke": `200 {}`,
+		"POST /v1/admin/nodes/" + c + "/revoke":     `200 {}`,
+	})
+	mcEnv(t, url)
+	for arg, node := range map[string]string{"mint-1": nodeA, "desk": nodeA, nodeA: nodeA, c: c} {
+		answer(t, true, "n\n")
+		if _, errs, code := run(t, dispatch, "machines", "remove", arg); code != 1 || !strings.Contains(errs, "Remove machine "+node) || strings.Contains(strings.Join(requests(), "\n"), "POST") {
+			t.Errorf("remove %s, answer no: %d %q", arg, code, errs)
+		}
+		answer(t, true, "y\n")
+		if _, errs, code := run(t, dispatch, "machines", "remove", arg); code != 0 || !strings.Contains(strings.Join(requests(), "\n"), "POST /v1/admin/nodes/"+node+"/revoke") {
+			t.Errorf("remove %s: %d %q", arg, code, errs)
+		}
+	}
+	for arg, want := range map[string]string{
+		"twin": c + " " + d + " nothing was done", "both": nodeA + " " + nodeB + " nothing was done",
+		"loose": "no machine", "mint": "no machine", "MINT-1": "no machine", "des": "no machine", "": "no machine",
+	} {
+		_, errs, code := run(t, dispatch, "machines", "remove", arg, "--yes")
+		for _, w := range append(strings.Fields(strings.TrimSuffix(want, " nothing was done")), "") {
+			if !strings.Contains(errs, w) {
+				t.Errorf("remove %q: %q lacks %q", arg, errs, w)
+			}
+		}
+		if code != 1 || strings.Contains(strings.Join(requests(), "\n"), "POST") {
+			t.Errorf("remove %q: exit %d %q, or something was removed", arg, code, errs)
+		}
+	}
+	for _, arg := range []string{"mint-1", "desk"} {
+		if _, errs, code := run(t, dispatch, "machines", "approve", arg, "--yes", "--fingerprint", "sha256:ab"); code != 1 || !strings.Contains(errs, "no machine") {
+			t.Errorf("approve %s: %d %q", arg, code, errs)
+		}
+	}
+}
+
 // TestMC_ShowCannotBeFaked (F-V4S1-1): fields and cells of show, get and attempts hold one line; the output
 // and error text of a job keep their lines in show, but none can look like a field or a table row.
 func TestMC_ShowCannotBeFaked(t *testing.T) {
