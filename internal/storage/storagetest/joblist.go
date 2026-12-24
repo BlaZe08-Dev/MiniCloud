@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,7 +67,7 @@ func RunJobListConformance(t *testing.T, factory func(t *testing.T) AuthRepo) {
 	for _, size := range []int{1, 2, 4} { // every page border falls inside a group of equal times for some size
 		var got []string
 		q := storage.JobListQuery{Owner: &a.ID, Limit: size}
-		for {
+		for len(got) <= len(wantA) { // a page that repeats ends here too
 			page := list(q)
 			if len(page) == 0 {
 				break
@@ -91,6 +92,14 @@ func RunJobListConformance(t *testing.T, factory func(t *testing.T) AuthRepo) {
 	nobody := "cl_nobody"
 	if got := list(storage.JobListQuery{Owner: &nobody, Limit: 200}); len(got) != 0 {
 		t.Fatalf("unknown owner = %v", ids(got))
+	}
+	// The state filter keeps the owner filter: a, b and nobody all have QUEUED jobs.
+	for prefix, q := range map[string]storage.JobListQuery{"job_a": {Owner: &a.ID}, "job_b": {Owner: &b.ID}, "job_n": {}} {
+		q.State, q.Limit = domain.StateQueued, 200
+		got := ids(list(q))
+		if len(got) == 0 || slices.ContainsFunc(got, func(id string) bool { return !strings.HasPrefix(id, prefix) }) {
+			t.Fatalf("QUEUED jobs of %s* = %v", prefix, got)
+		}
 	}
 	for _, n := range []int{-1, 0, storage.MaxJobPageSize + 1} {
 		if _, err := repo.ListJobs(ctx, storage.JobListQuery{Limit: n}); !errors.Is(err, domain.ErrInvalidRequest) {
