@@ -115,3 +115,25 @@ Status: the table mixes labels on purpose. [Decided] rows cite their source; [Pr
 ## V1 controls remain
 
 Preserve the existing V1, V2 and V3 limits, lease semantics, state-machine validation, database lock ordering, secret redaction, security test workflow, and break-before-fix process. New AI execution must not weaken them.
+
+## V4 threats (proposed)
+
+Status: **[Proposed]**, designed, not executed. Added by V4-0-DESIGN, 2026-12-24. Every test is planned; none exists. Slices: [`V4_SLICES.md`](V4_SLICES.md). "Left over" is what stays possible even when the control works.
+
+| # | Threat | Control | Left over | Test (all planned) | Slice |
+|---|---|---|---|---|---|
+| T1 | **Prompt injection:** a file in the project tells the AI to do something else | no commands and no web access for the AI; project settings ignored; every change needs a yes | a wrong but harmless-looking change that a person approves; the AI can write what it read into its report | `TestAICLI_ProjectSettingsIgnored` (planned) and a project full of hostile texts | S9, S10 |
+| T2 | **Hostile output of a tool:** terminal codes, endless text, false success, broken JSON | cleaned before display, size limit, five conditions for success | misleading plain text | `TestAICLI_FloodingOutputStopped` (planned), `TestAICLI_SuccessNeedsAllChecks` (planned) | S8 |
+| T3 | **Way out of the workspace:** links, `..`, archives, Git hooks | strict unpacking; Git data outside the workspace; own account; `bubblewrap` | an error in the tool, in `bubblewrap` or in the kernel | `TestSnapshot_UnpackRefusesEscapes` (planned), `TestAICLI_CannotReadNodeKey` (planned) | S7, S8 |
+| T4 | **Stolen planner key** | the key is only on the user's computer; file mode 0600; monthly limit at the provider | use up to that limit until it is noticed; a program running as the user can read it | `TestPlanner_KeyNeverInOutputOrRequestToCoordinator` (planned) | S11 |
+| T5 | **Malicious or broken plan** | nine checks for every plan, whoever wrote it; approval bound to the content; cost limit | a valid but foolish plan | `TestPlan_CheckTable` (planned), `FuzzPlanParse` (planned) | S6 |
+| T6 | **AI writes a command into a plan** | the planner's form has no command field, only names from the project's list | a hostile project's own list; shown before the yes, runs in a container without network | `TestPlan_ModelCannotAddCommand` (planned) | S11 |
+| T7 | **Split brain:** two leaders | one lock per database; terms; workers refuse a lower term; partners ask each other | an isolated old leader and its local worker go on; a job can run twice | `TestSplit_WorkerRefusesLowerTerm_AfterRestart` (planned), `TestSplit_IsolatedLeaderGoesOn` (planned) | S13 |
+| T8 | **A bad worker switches off the leader** with an invented term | only the partner's own certificate counts | none known | `TestSplit_WorkerCannotDemoteLeader` (planned) | S13 |
+| T9 | **Database copy as a new door:** a second port, everything readable on machine 2 | private address, TLS with certificates, one account that can only replicate | whoever controls machine 2 has all data | connection test from an address and an account that are not allowed (planned) | S14 |
+| T10 | **Emergency notice** forged, changed or replayed | signature over the whole text; names one CA; no "start again" message | whoever steals the ready notice can stop all workers once | `TestNotice_WrongCA_WrongKey_ChangedByte_TooLarge` (planned) | S12 |
+| T11 | **Emergency channel blocked** | warning in log and `mc machines`; notice by hand | workers go on until then | `TestNotice_ChannelDownKeepsWorking` (planned) | S12 |
+| T12 | **Approval for something else:** the change is swapped after it was shown | the yes carries the hash of what was shown | a program that runs as the user can approve | `TestApproval_StaleHashRefused` (planned) | S10 |
+| T13 | **Files of another person or attempt** | only the own workflow (404), certificate and lease for workers, rows only with the accepted result | the coordinator's administrator can read all files | `TestArtifact_LateAttemptGetsNoRow` (planned), cross-owner test (planned) | S5 |
+| T14 | **Disk or money used up** | limits for each file, workflow, folder and plan; at most two attempts for AI steps | cost of a killed attempt; the tool's own limit is not exact | `TestArtifact_FolderFullRefusesNew` (planned), `TestPlanner_NothingSentAboveCostLimit` (planned) | S5, S11 |
+| T15 | **Secrets in the snapshot** | only files that Git tracks; `.env` is normally ignored | a secret that was committed goes to the worker and to the AI provider | `TestSnapshot_IgnoredFilesNotIncluded` (planned) | S7 |
