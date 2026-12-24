@@ -17,6 +17,7 @@ Index of operational runbooks, ordered by **what do you want to do?**. Each runb
 | Run the restore drill or restore the database | [Database Restore & Drill](restore.md) |
 | Scrape `/metrics` with Prometheus on machine 2 | [Metrics & Prometheus](metrics.md) |
 | Pull the audit log off the coordinator onto machine 2 | [Off-Machine Audit Log Pull](audit-pull.md) |
+| Run the planned maintenance checks on both laptops | [Planned Owner Session Checklist](owner-session.md) |
 | Build a reproducible release from a clean checkout | [Release Checklist](../release/RELEASE_CHECKLIST.md) |
 
 ---
