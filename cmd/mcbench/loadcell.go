@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -71,6 +72,7 @@ func (l *agentLog) Handle(_ context.Context, r slog.Record) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	switch {
+	case strings.HasPrefix(r.Message, "MINICLOUD_NODE_STATE_DIR is ignored"): // set by the harness, not by a user
 	case r.Level >= slog.LevelWarn:
 		l.msgs[generalise(r.Message+detail)]++
 	case r.Message == "executing job assignment":
@@ -539,10 +541,10 @@ func (e *loadEnv) runCell(ctx context.Context, cell Cell) (r CellResult, err err
 	if err := r.readJobs(ctx, db); err != nil {
 		return r, err
 	}
-	stopAgents()
-	log.mu.Lock()
-	r.ReportMs, r.WorkerMsgs = log.report, log.msgs
+	log.mu.Lock() // before the agents are stopped: their "context canceled" is not a finding
+	r.ReportMs, r.WorkerMsgs = slices.Clone(log.report), maps.Clone(log.msgs)
 	log.mu.Unlock()
+	stopAgents()
 	r.CoordMsgs = coordinatorWarnings(c.logFile())
 	r.fill(a, b)
 	r.Broken = brokenReason(r)

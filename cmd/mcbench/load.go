@@ -361,7 +361,9 @@ func runLoad(args []string, stdout io.Writer) error {
 	if *withTLS {
 		est += estimate(plainCells([]int{50, ns[len(ns)-1]}, tlsKinds, *reps, true), *window)
 	}
-	fmt.Fprintf(stdout, "%d cells without TLS%s: at most about %s\n", len(cells), map[bool]string{true: ", then the mTLS cells"}[*withTLS], est.Round(time.Minute))
+	if !*limits {
+		fmt.Fprintf(stdout, "%d cells without TLS%s: about %s\n", len(cells), map[bool]string{true: ", then the mTLS cells"}[*withTLS], est.Round(time.Minute))
+	}
 	if *plan {
 		return nil
 	}

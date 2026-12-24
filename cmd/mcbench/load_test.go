@@ -261,18 +261,24 @@ func TestLoad_CellsFile(t *testing.T) {
 
 func TestLoad_Guards(t *testing.T) {
 	own := "postgres://u:p@127.0.0.1:5433/minicloud_claude_test?sslmode=disable"
-	for name, args := range map[string][]string{
-		"owner's database":      {"-db-url", strings.Replace(own, "minicloud_claude_test", "minicloud", 1), "-allowed-db", "minicloud"},
-		"not the allowed name":  {"-db-url", strings.Replace(own, "minicloud_claude_test", "minicloud", 1), "-allowed-db", "minicloud_claude_test"},
-		"other server":          {"-db-url", strings.Replace(own, "5433", "5432", 1), "-allowed-db", "minicloud_claude_test"},
-		"dry run into the docs": {"-db-url", own, "-allowed-db", "minicloud_claude_test", "-dry-run", "-out", "../../docs/benchmarks"},
-		"unknown load":          {"-load-kinds", "idle,rate9"},
-		"too many workers":      {"-load-workers", "2,1001"},
-		"no repetition":         {"-load-reps", "0"},
-		"machine not idle":      {"-db-url", own, "-allowed-db", "minicloud_claude_test", "-max-load", "-1"},
+	dry := t.TempDir()
+	// Every case also has an impossible -max-load, so a missing guard never starts a cell; the message
+	// shows which refusal answered.
+	for _, c := range []struct {
+		want string
+		args []string
+	}{
+		{"must end in _test", []string{"-db-url", strings.Replace(own, "minicloud_claude_test", "minicloud", 1), "-allowed-db", "minicloud"}},
+		{"is not the allowed database", []string{"-db-url", strings.Replace(own, "minicloud_claude_test", "minicloud", 1), "-allowed-db", "minicloud_claude_test"}},
+		{"database host must be", []string{"-db-url", strings.Replace(own, "5433", "5432", 1), "-allowed-db", "minicloud_claude_test"}},
+		{"refusing to write a dry run", []string{"-db-url", own, "-allowed-db", "minicloud_claude_test", "-dry-run", "-out", "../../docs/benchmarks"}},
+		{"-load-kinds", []string{"-load-kinds", "idle,rate9"}},
+		{"-load-workers", []string{"-load-workers", "2,1001"}},
+		{"-load-reps", []string{"-load-reps", "0"}},
+		{"machine is not idle", []string{"-db-url", own, "-allowed-db", "minicloud_claude_test", "-out", dry}},
 	} {
-		if err := runLoad(args, io.Discard); err == nil {
-			t.Errorf("%s: accepted", name)
+		if err := runLoad(append(c.args, "-max-load", "-1"), io.Discard); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: %v, want a refusal with %q", c.args, err, c.want)
 		}
 	}
 	for _, args := range [][]string{{"-scenario", "load"}, {"--scenario=load", "-out", "x"}} {

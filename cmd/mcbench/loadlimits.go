@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -92,6 +93,9 @@ func (e *loadEnv) connLimit(ctx context.Context, w io.Writer, ip, title string, 
 		stop := startAgents(ctx, cfgs, log)
 		ok := sleepCtx(ctx, 15*time.Second)
 		n, err := c.api.WorkerCount("sim-")
+		log.mu.Lock()
+		msgs := maps.Clone(log.msgs)
+		log.mu.Unlock()
 		stop()
 		if !ok {
 			return errInterrupted
@@ -100,7 +104,7 @@ func (e *loadEnv) connLimit(ctx context.Context, w io.Writer, ip, title string, 
 			return err
 		}
 		fmt.Fprintf(w, "\n## Connections: %s\n%d of %d workers registered after 15 s\n", title, n, workers)
-		printCounts(w, "worker log", log.msgs)
+		printCounts(w, "worker log", msgs)
 		printCounts(w, "coordinator log", coordinatorWarnings(c.logFile()))
 		return nil
 	})
