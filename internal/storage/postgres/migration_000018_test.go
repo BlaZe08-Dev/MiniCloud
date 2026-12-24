@@ -10,6 +10,7 @@ import (
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/postgres"
 	"github.com/BlaZe08-Dev/MiniCloud/internal/storage/storagetest"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestPostgres_ListJobs(t *testing.T) {
@@ -52,6 +53,13 @@ func TestMigration000018_UpgradeFrom17AddsListIndexes(t *testing.T) {
 	}
 }
 
+// explainer returns the plan of a statement instead of its rows.
+type explainer struct{ conn *pgx.Conn }
+
+func (e explainer) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	return e.conn.Query(ctx, "EXPLAIN "+sql, args...)
+}
+
 // TestListJobs_PlannerUsesOwnerIndexes: among 20000 finished jobs of another client, the list of a
 // client with few or no jobs, and a state filter that matches nothing, never read the whole table.
 func TestListJobs_PlannerUsesOwnerIndexes(t *testing.T) {
@@ -76,8 +84,15 @@ func TestListJobs_PlannerUsesOwnerIndexes(t *testing.T) {
 		"none":       {storage.JobListQuery{Owner: &none, Limit: 50}, "idx_jobs_owner_created"},
 		"big state":  {storage.JobListQuery{Owner: &big, State: domain.StateCancelled, Limit: 50}, "idx_jobs_owner_state_created"},
 	} {
-		sql, args := postgres.ListJobsSQL(tc.q)
-		plan := strings.Join(scanStrings(t, conn, "EXPLAIN "+sql, args...), "\n")
+		rows, err := postgres.QueryJobList(ctx, explainer{conn}, tc.q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := strings.Join(lines, "\n")
 		if !strings.Contains(plan, tc.index+" ") || strings.Contains(plan, "Seq Scan") || strings.Contains(plan, "Sort") {
 			t.Errorf("%s: plan does not read %s in order:\n%s", name, tc.index, plan)
 		}
